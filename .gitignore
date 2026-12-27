@@ -1,0 +1,12 @@
+# Signing keystore (NUNCA subir a chave privada para o GitHub!)
+*.jks
+*.keystore
+
+# Build outputs & compiled APKs (APKs vão nos GitHub Releases, não no código-fonte)
+build/
+*.apk
+*.idsig
+
+# Local emulator helper / OS artifacts
+.DS_Store
+Thumbs.db

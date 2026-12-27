@@ -1,0 +1,1499 @@
+package com.regiscar.launcher;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class ConfigActivity extends Activity {
+    public static final String EXTRA_INITIAL_TAB = "initial_tab";
+    public static final int TAB_GARAGE = 0;
+    public static final int TAB_VEHICLE = 1;
+    public static final int TAB_FUEL = 2;
+    public static final int TAB_REPORTS = 3;
+    public static final int TAB_SYSTEM = 4;
+    public static final int TAB_UPDATES = 5;
+
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService bg = Executors.newFixedThreadPool(4);
+
+    private ThemeConfig themeConfig;
+    private ThemeConfig.ThemePalette palette;
+    private CarCatalog carCatalog;
+    private TripComputerStore store;
+    private AppRegistry appRegistry;
+    private UpdateManager updateManager;
+
+    private int activeTab = TAB_GARAGE;
+    private LinearLayout sidebarMenu;
+    private FrameLayout contentPane;
+    private TextView tvSearchStatus;
+    private LinearLayout searchResultsBox;
+    private TextView tvUpdateStatus;
+    private ProgressBar pbUpdateDownload;
+    private LinearLayout updatesListBox;
+    private List<UpdateManager.ReleaseInfo> cachedReleases = null;
+    private boolean isDownloadingUpdate = false;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        themeConfig = new ThemeConfig(this);
+        palette = themeConfig.getCurrent();
+        carCatalog = new CarCatalog(this);
+        store = new TripComputerStore(this);
+        appRegistry = new AppRegistry(this);
+        updateManager = new UpdateManager(this);
+
+        if (getIntent() != null) {
+            activeTab = getIntent().getIntExtra(EXTRA_INITIAL_TAB, TAB_GARAGE);
+        }
+
+        buildShell();
+        selectTab(activeTab);
+    }
+
+    @Override
+    protected void onDestroy() {
+        bg.shutdownNow();
+        super.onDestroy();
+    }
+
+    private void buildShell() {
+        palette = themeConfig.getCurrent();
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setBackgroundColor(palette.bg);
+        root.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        // --- LEFT SIDEBAR ---
+        LinearLayout leftCol = new LinearLayout(this);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
+        leftCol.setPadding(dp(12), dp(14), dp(12), dp(14));
+        leftCol.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 16, 1));
+        leftCol.setLayoutParams(new LinearLayout.LayoutParams(dp(236), ViewGroup.LayoutParams.MATCH_PARENT));
+
+        TextView brand = new TextView(this);
+        brand.setText("REGISCAR");
+        brand.setTextColor(palette.accent);
+        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        brand.setTypeface(null, Typeface.BOLD);
+        leftCol.addView(brand);
+
+        TextView sub = new TextView(this);
+        sub.setText("CONFIGURAÇÕES & BORDO");
+        sub.setTextColor(palette.textSecondary);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        sub.setPadding(0, 0, 0, dp(14));
+        leftCol.addView(sub);
+
+        sidebarMenu = new LinearLayout(this);
+        sidebarMenu.setOrientation(LinearLayout.VERTICAL);
+        sidebarMenu.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        leftCol.addView(sidebarMenu);
+
+        Button btnBack = makeBtn("← Voltar à Tela Principal", palette.btnBg, palette.textPrimary);
+        btnBack.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        btnBack.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { finish(); }
+        });
+        leftCol.addView(btnBack);
+
+        root.addView(leftCol);
+
+        // --- RIGHT CONTENT PANE ---
+        contentPane = new FrameLayout(this);
+        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        cpLp.leftMargin = dp(12);
+        contentPane.setLayoutParams(cpLp);
+        contentPane.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 16, 1));
+        contentPane.setPadding(dp(18), dp(14), dp(18), dp(14));
+        root.addView(contentPane);
+
+        setContentView(root);
+    }
+
+    private void rebuildSidebar() {
+        sidebarMenu.removeAllViews();
+        final String[] items = new String[]{
+                "Garagem & Busca Online",
+                "Meu Veículo",
+                "Abastecimentos",
+                "Trajetos & Relatórios",
+                "Sistema & Temas",
+                "Atualizações (GitHub)"
+        };
+        for (int i = 0; i < items.length; i++) {
+            final int tabIdx = i;
+            boolean sel = (i == activeTab);
+            TextView tv = new TextView(this);
+            tv.setText(items[i]);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            tv.setTypeface(null, Typeface.BOLD);
+            tv.setGravity(Gravity.CENTER_VERTICAL);
+            tv.setPadding(dp(12), dp(12), dp(12), dp(12));
+            tv.setTextColor(sel ? Color.parseColor("#0A0E14") : palette.textPrimary);
+            tv.setBackground(makeRounded(sel ? palette.accent : palette.btnBg, sel ? palette.accent : palette.cardStroke, 12, 1));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) lp.topMargin = dp(8);
+            tv.setLayoutParams(lp);
+            tv.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { selectTab(tabIdx); }
+            });
+            sidebarMenu.addView(tv);
+        }
+    }
+
+    private void selectTab(int tab) {
+        activeTab = tab;
+        rebuildSidebar();
+        contentPane.removeAllViews();
+
+        ScrollView sv = new ScrollView(this);
+        sv.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sv.addView(body);
+        contentPane.addView(sv);
+
+        if (tab == TAB_GARAGE) buildGarageTab(body);
+        else if (tab == TAB_VEHICLE) buildVehicleTab(body);
+        else if (tab == TAB_FUEL) buildFuelTab(body);
+        else if (tab == TAB_REPORTS) buildReportsTab(body);
+        else if (tab == TAB_SYSTEM) buildSystemTab(body);
+        else buildUpdatesTab(body);
+    }
+
+    // =========================================================================
+    // TAB 0: GARAGE & ONLINE REAR-VIEW CAR SEARCH
+    // =========================================================================
+    private void buildGarageTab(LinearLayout body) {
+        body.addView(makePageHeader("Garagem de Carros & Busca Online",
+                "Pesquise qualquer modelo na internet para baixar fotos da traseira e escolher na tela principal."));
+
+        // Search bar
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        srLp.topMargin = dp(10);
+        searchRow.setLayoutParams(srLp);
+
+        final EditText etQuery = makeInput("Ex: Honda Fit 2007 prata, Corolla 2020 preto, Civic branco...");
+        etQuery.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1f));
+        searchRow.addView(etQuery);
+
+        Button btnSearch = makeBtn("Buscar Traseira Online", palette.accent, Color.parseColor("#0A0E14"));
+        LinearLayout.LayoutParams bsLp = new LinearLayout.LayoutParams(dp(210), dp(46));
+        bsLp.leftMargin = dp(10);
+        btnSearch.setLayoutParams(bsLp);
+        searchRow.addView(btnSearch);
+        body.addView(searchRow);
+
+        // Quick Top 50 Brazil 2026 selector button (1-tap search for any model in the 50 list)
+        Button btnTop50 = makeBtn("Catálogo Top 50 Brasil 2026 (Escolher modelo para buscar foto)", palette.btnBg, palette.accent2);
+        LinearLayout.LayoutParams t50Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        t50Lp.topMargin = dp(8);
+        btnTop50.setLayoutParams(t50Lp);
+        btnTop50.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final String[] top50 = new String[]{
+                        "Fiat Strada vermelho", "Volkswagen Polo azul", "Volkswagen Tera branco", "Fiat Argo cinza",
+                        "Volkswagen T-Cross prata", "Chevrolet Onix preto", "BYD Dolphin Mini verde", "Hyundai HB20 azul",
+                        "Hyundai Creta branco", "Volkswagen Saveiro prata", "Fiat Mobi vermelho", "Renault Kwid laranja",
+                        "Chevrolet Tracker azul", "Toyota Yaris Cross cinza", "Jeep Compass verde", "Volkswagen Nivus cinza",
+                        "Fiat Fastback preto", "Toyota Hilux branco", "Fiat Toro vinho", "Toyota Corolla Cross azul",
+                        "Jeep Renegade laranja", "Nissan Kicks vermelho", "Fiat Pulse azul", "Chevrolet Onix Plus prata",
+                        "Fiat Cronos branco", "Honda HR-V azul", "Toyota Corolla preto", "Volkswagen Virtus cinza",
+                        "BYD Song Plus azul", "GWM Haval H6 cinza", "Caoa Chery Tiggo 7 vermelho", "Renault Kardian laranja",
+                        "Ford Ranger azul", "Chevrolet S10 cinza", "Ram Rampage vermelho", "Chevrolet Montana verde",
+                        "Citroen Basalt vermelho", "BYD Dolphin azul", "Peugeot 2008 cinza", "Chevrolet Spin branco",
+                        "Honda City cinza", "Honda City Hatch vermelho", "Jeep Commander marrom", "Renault Duster verde",
+                        "Peugeot 208 azul", "Citroen C3 azul", "Caoa Chery Tiggo 5X branco", "BYD King preto",
+                        "Nissan Versa vermelho", "Mitsubishi Triton laranja"
+                };
+                new AlertDialog.Builder(ConfigActivity.this)
+                        .setTitle("Top 50 Mais Vendidos Brasil 2026")
+                        .setItems(top50, new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int which) {
+                                etQuery.setText(top50[which]);
+                                btnSearch.performClick();
+                            }
+                        })
+                        .setNegativeButton("Fechar", null)
+                        .show();
+            }
+        });
+        body.addView(btnTop50);
+
+        tvSearchStatus = new TextView(this);
+        tvSearchStatus.setTextColor(palette.textSecondary);
+        tvSearchStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvSearchStatus.setPadding(0, dp(6), 0, dp(6));
+        body.addView(tvSearchStatus);
+
+        searchResultsBox = new LinearLayout(this);
+        searchResultsBox.setOrientation(LinearLayout.VERTICAL);
+        body.addView(searchResultsBox);
+
+        btnSearch.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final String q = etQuery.getText().toString().trim();
+                if (q.isEmpty()) {
+                    Toast.makeText(ConfigActivity.this, "Digite o nome/modelo do carro (ex: Honda Fit 2007 prata)", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                tvSearchStatus.setText("Buscando fotos da traseira de \"" + q + "\" na internet...");
+                searchResultsBox.removeAllViews();
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        final List<CarImageSearcher.SearchResult> found = CarImageSearcher.searchRearCarImages(q);
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() { renderSearchResults(q, found); }
+                        });
+                    }
+                });
+            }
+        });
+
+        // Installed / Saved Garage section
+        TextView sec = new TextView(this);
+        sec.setText("CARROS NA SUA GARAGEM (TOQUE PARA USAR NA TELA PRINCIPAL)");
+        sec.setTextColor(palette.accent);
+        sec.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        sec.setTypeface(null, Typeface.BOLD);
+        sec.setPadding(0, dp(14), 0, dp(8));
+        body.addView(sec);
+
+        List<CarCatalog.CarModel> cars = carCatalog.getAllCars();
+        String curId = carCatalog.getSelectedCarId();
+        int cols = 3;
+        for (int i = 0; i < cars.size(); i += cols) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = dp(10);
+            row.setLayoutParams(rlp);
+
+            for (int c = 0; c < cols; c++) {
+                int idx = i + c;
+                if (idx >= cars.size()) {
+                    View sp = new View(this);
+                    sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                    row.addView(sp);
+                    continue;
+                }
+                final CarCatalog.CarModel car = cars.get(idx);
+                boolean selected = car.id.equals(curId);
+
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(dp(8), dp(8), dp(8), dp(8));
+                card.setBackground(makeRounded(palette.bg, selected ? palette.accent : palette.cardStroke, 12, selected ? 2 : 1));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (c > 0) clp.leftMargin = dp(8);
+                card.setLayoutParams(clp);
+
+                ImageView iv = new ImageView(this);
+                iv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(126)));
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                Bitmap bmp = carCatalog.loadBitmap(car, 260);
+                if (bmp != null) iv.setImageBitmap(bmp);
+                card.addView(iv);
+
+                TextView tvName = new TextView(this);
+                tvName.setText(car.name + (selected ? "  [ATIVO]" : ""));
+                tvName.setTextColor(selected ? palette.accent : palette.textPrimary);
+                tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                tvName.setTypeface(null, Typeface.BOLD);
+                tvName.setSingleLine(true);
+                tvName.setEllipsize(TextUtils.TruncateAt.END);
+                tvName.setPadding(0, dp(6), 0, dp(4));
+                card.addView(tvName);
+
+                LinearLayout actRow = new LinearLayout(this);
+                actRow.setOrientation(LinearLayout.HORIZONTAL);
+                Button bUse = makeBtn(selected ? "Selecionado" : "Usar na Home",
+                        selected ? palette.accent : palette.btnBg,
+                        selected ? Color.parseColor("#0A0E14") : palette.textPrimary);
+                bUse.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                bUse.setLayoutParams(new LinearLayout.LayoutParams(0, dp(34), 1f));
+                bUse.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        carCatalog.setSelectedCarId(car.id);
+                        Toast.makeText(ConfigActivity.this, "Carro ativo: " + car.name, Toast.LENGTH_SHORT).show();
+                        selectTab(TAB_GARAGE);
+                    }
+                });
+                actRow.addView(bUse);
+
+                if (car.customFilePath != null) {
+                    Button bDel = makeBtn("✕", palette.btnBg, Color.parseColor("#FF5252"));
+                    bDel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(38), dp(34));
+                    dlp.leftMargin = dp(6);
+                    bDel.setLayoutParams(dlp);
+                    bDel.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            new File(car.customFilePath).delete();
+                            Toast.makeText(ConfigActivity.this, "Removido da garagem", Toast.LENGTH_SHORT).show();
+                            selectTab(TAB_GARAGE);
+                        }
+                    });
+                    actRow.addView(bDel);
+                }
+                card.addView(actRow);
+                row.addView(card);
+            }
+            body.addView(row);
+        }
+    }
+
+    private void renderSearchResults(final String queryName, List<CarImageSearcher.SearchResult> found) {
+        searchResultsBox.removeAllViews();
+        if (found == null || found.isEmpty()) {
+            tvSearchStatus.setText("Nenhuma foto encontrada para \"" + queryName + "\". Tente outro nome ou verifique o Wi-Fi.");
+            return;
+        }
+        tvSearchStatus.setText("Encontradas " + found.size() + " fotos! Toque em qualquer foto para adicionar à sua garagem:");
+
+        int cols = 3;
+        for (int i = 0; i < found.size(); i += cols) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = dp(8);
+            row.setLayoutParams(rlp);
+
+            for (int c = 0; c < cols; c++) {
+                int idx = i + c;
+                if (idx >= found.size()) {
+                    View sp = new View(this);
+                    sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                    row.addView(sp);
+                    continue;
+                }
+                final CarImageSearcher.SearchResult res = found.get(idx);
+                LinearLayout tile = new LinearLayout(this);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setPadding(dp(6), dp(6), dp(6), dp(6));
+                tile.setBackground(makeRounded(palette.bg, palette.accent2, 10, 1));
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (c > 0) tlp.leftMargin = dp(8);
+                tile.setLayoutParams(tlp);
+
+                final ImageView iv = new ImageView(this);
+                iv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(115)));
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                iv.setBackgroundColor(Color.parseColor("#0A0F18"));
+                tile.addView(iv);
+
+                Button btnAdd = makeBtn("+ Adicionar à Garagem", palette.accent, Color.parseColor("#0A0E14"));
+                btnAdd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
+                alp.topMargin = dp(6);
+                btnAdd.setLayoutParams(alp);
+                tile.addView(btnAdd);
+
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        final Bitmap tb = CarImageSearcher.downloadBitmap(res.thumbUrl, 260);
+                        if (tb != null) {
+                            uiHandler.post(new Runnable() {
+                                @Override public void run() { iv.setImageBitmap(tb); }
+                            });
+                        }
+                    }
+                });
+
+                View.OnClickListener saveClick = new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        tvSearchStatus.setText("Baixando e salvando \"" + queryName + "\" na garagem...");
+                        bg.execute(new Runnable() {
+                            @Override public void run() {
+                                final File saved = CarImageSearcher.saveCarToGarage(queryName, res.fullUrl, res.thumbUrl);
+                                uiHandler.post(new Runnable() {
+                                    @Override public void run() {
+                                        if (saved != null) {
+                                            carCatalog.setSelectedCarId("custom:" + saved.getAbsolutePath());
+                                            Toast.makeText(ConfigActivity.this,
+                                                    "Salvo na garagem e aplicado na Home: " + queryName,
+                                                    Toast.LENGTH_LONG).show();
+                                            selectTab(TAB_GARAGE);
+                                        } else {
+                                            Toast.makeText(ConfigActivity.this, "Falha ao baixar esta imagem; tente outra foto", Toast.LENGTH_SHORT).show();
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                    }
+                };
+                iv.setOnClickListener(saveClick);
+                btnAdd.setOnClickListener(saveClick);
+                row.addView(tile);
+            }
+            searchResultsBox.addView(row);
+        }
+    }
+
+    // =========================================================================
+    // TAB 1: VEHICLE PROFILE REGISTRATION
+    // =========================================================================
+    private void buildVehicleTab(LinearLayout body) {
+        body.addView(makePageHeader("Cadastro do Veículo (Computador de Bordo)",
+                "Cadastre os dados do seu carro para cálculos precisos de autonomia, custo/km e odômetro."));
+
+        final TripComputerStore.VehicleProfile v = store.loadVehicle();
+
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(14), dp(12), dp(14), dp(14));
+        form.setBackground(makeRounded(palette.bg, palette.cardStroke, 14, 1));
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        flp.topMargin = dp(12);
+        form.setLayoutParams(flp);
+
+        final EditText etModel = makeInput("Ex: Honda Fit 1.4 LX");
+        etModel.setText(v.model);
+        final EditText etYear = makeNumberInput("Ex: 2007", false);
+        etYear.setText(v.year);
+        form.addView(makeFormPair("Modelo do Carro", etModel, "Ano", etYear));
+
+        final EditText etPlate = makeInput("Ex: ABC-1D23");
+        etPlate.setText(v.plate);
+        final EditText etOdo = makeNumberInput("Ex: 145000", true);
+        etOdo.setText(v.currentOdometerKm > 0 ? String.format(Locale.US, "%.1f", v.currentOdometerKm) : "");
+        form.addView(makeFormPair("Placa", etPlate, "Quilometragem Atual (km)", etOdo));
+
+        final EditText etTank = makeNumberInput("Ex: 42", true);
+        etTank.setText(String.format(Locale.US, "%.0f", v.tankCapacityL));
+        final EditText etPrice = makeNumberInput("Ex: 5.99", true);
+        etPrice.setText(String.format(Locale.US, "%.2f", v.lastFuelPrice));
+        form.addView(makeFormPair("Capacidade do Tanque (Litros)", etTank, "Valor do Litro (R$)", etPrice));
+
+        // Fuel type pills
+        TextView lblFuel = new TextView(this);
+        lblFuel.setText("Tipo de Combustível Principal");
+        lblFuel.setTextColor(palette.textSecondary);
+        lblFuel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        lblFuel.setPadding(0, dp(10), 0, dp(6));
+        form.addView(lblFuel);
+
+        final String[] chosenFuel = new String[]{v.defaultFuel};
+        final LinearLayout fuelRow = new LinearLayout(this);
+        fuelRow.setOrientation(LinearLayout.HORIZONTAL);
+        fuelRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        final String[] fuelOpts = new String[]{"Gasolina", "Etanol", "Diesel", "Flex"};
+        renderFuelSelector(fuelRow, fuelOpts, chosenFuel);
+        form.addView(fuelRow);
+
+        Button btnSave = makeBtn("Salvar Dados do Veículo", palette.accent, Color.parseColor("#0A0E14"));
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+        svLp.topMargin = dp(16);
+        btnSave.setLayoutParams(svLp);
+        btnSave.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                v.model = etModel.getText().toString().trim();
+                v.year = etYear.getText().toString().trim();
+                v.plate = etPlate.getText().toString().trim().toUpperCase(Locale.US);
+                v.defaultFuel = chosenFuel[0];
+                v.tankCapacityL = parseDoubleSafe(etTank.getText().toString(), 42.0);
+                v.lastFuelPrice = parseDoubleSafe(etPrice.getText().toString(), 5.99);
+                v.currentOdometerKm = parseDoubleSafe(etOdo.getText().toString(), v.currentOdometerKm);
+                store.saveVehicle(v);
+                Toast.makeText(ConfigActivity.this, "Veículo salvo em /sdcard/RegisCar/veiculo.json!", Toast.LENGTH_SHORT).show();
+            }
+        });
+        form.addView(btnSave);
+        body.addView(form);
+    }
+
+    private void renderFuelSelector(final LinearLayout row, final String[] opts, final String[] holder) {
+        row.removeAllViews();
+        for (int i = 0; i < opts.length; i++) {
+            final String opt = opts[i];
+            boolean act = opt.equalsIgnoreCase(holder[0]);
+            Button b = makeBtn(opt, act ? palette.accent : palette.btnBg, act ? Color.parseColor("#0A0E14") : palette.textPrimary);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(8);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View vw) {
+                    holder[0] = opt;
+                    renderFuelSelector(row, opts, holder);
+                }
+            });
+            row.addView(b);
+        }
+    }
+
+    // =========================================================================
+    // TAB 2: FUELING LOGS
+    // =========================================================================
+    private void buildFuelTab(LinearLayout body) {
+        body.addView(makePageHeader("Controle de Abastecimentos",
+                "Registre cada abastecimento (Gasolina, Etanol ou Diesel) para calcular consumo real em km/L."));
+
+        Button btnAdd = makeBtn("+ Registrar Novo Abastecimento", palette.accent, Color.parseColor("#0A0E14"));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        alp.topMargin = dp(10);
+        alp.bottomMargin = dp(12);
+        btnAdd.setLayoutParams(alp);
+        btnAdd.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openAddFuelDialog(); }
+        });
+        body.addView(btnAdd);
+
+        List<TripComputerStore.FuelEntry> list = store.loadFuelEntries();
+        if (list.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Nenhum abastecimento registrado ainda.\nToque no botão acima para lançar o primeiro abastecimento com a quilometragem atual!");
+            empty.setTextColor(palette.textSecondary);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            empty.setPadding(dp(12), dp(24), dp(12), dp(12));
+            empty.setGravity(Gravity.CENTER);
+            body.addView(empty);
+            return;
+        }
+
+        Locale br = new Locale("pt", "BR");
+        for (int i = list.size() - 1; i >= 0; i--) {
+            final TripComputerStore.FuelEntry e = list.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(makeRounded(palette.bg, palette.cardStroke, 12, 1));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = dp(8);
+            row.setLayoutParams(rlp);
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView t1 = new TextView(this);
+            t1.setText(e.dateStr + "  •  " + e.fuelType.toUpperCase(br)
+                    + (e.computedKmPerL > 0 ? String.format(br, "  •  %.1f km/L", e.computedKmPerL) : ""));
+            t1.setTextColor(e.computedKmPerL > 0 ? palette.accent : palette.textPrimary);
+            t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            t1.setTypeface(null, Typeface.BOLD);
+            info.addView(t1);
+
+            TextView t2 = new TextView(this);
+            t2.setText(String.format(br, "%.2f L  ×  R$ %.2f/L  =  R$ %.2f   |   Odômetro: %.1f km",
+                    e.liters, e.pricePerLiter, e.totalCost, e.odometerKm));
+            t2.setTextColor(palette.textSecondary);
+            t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            t2.setPadding(0, dp(3), 0, 0);
+            info.addView(t2);
+            row.addView(info);
+
+            Button bDel = makeBtn("✕", palette.btnBg, Color.parseColor("#FF5252"));
+            bDel.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(36)));
+            bDel.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    store.deleteFuelEntry(e.id);
+                    selectTab(TAB_FUEL);
+                }
+            });
+            row.addView(bDel);
+            body.addView(row);
+        }
+    }
+
+    private void openAddFuelDialog() {
+        final TripComputerStore.VehicleProfile v = store.loadVehicle();
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+        box.setBackgroundColor(palette.bg);
+        sv.addView(box);
+
+        final String[] chosenFuel = new String[]{
+                ("Etanol".equalsIgnoreCase(v.defaultFuel) || "Diesel".equalsIgnoreCase(v.defaultFuel)) ? v.defaultFuel : "Gasolina"
+        };
+        LinearLayout fuelRow = new LinearLayout(this);
+        fuelRow.setOrientation(LinearLayout.HORIZONTAL);
+        fuelRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+        renderFuelSelector(fuelRow, new String[]{"Gasolina", "Etanol", "Diesel"}, chosenFuel);
+        box.addView(fuelRow);
+
+        String nowStr = new SimpleDateFormat("dd/MM/yyyy HH:mm", new Locale("pt", "BR")).format(new Date());
+        final EditText etDate = makeInput("dd/MM/yyyy HH:mm");
+        etDate.setText(nowStr);
+        final EditText etOdo = makeNumberInput("Km atual do carro", true);
+        if (v.currentOdometerKm > 0) etOdo.setText(String.format(Locale.US, "%.1f", v.currentOdometerKm));
+        box.addView(makeFormPair("Data / Hora", etDate, "Quilometragem (km)", etOdo));
+
+        final EditText etPrice = makeNumberInput("Ex: 5.99", true);
+        if (v.lastFuelPrice > 0) etPrice.setText(String.format(Locale.US, "%.2f", v.lastFuelPrice));
+        final EditText etLiters = makeNumberInput("Ex: 35.0", true);
+        box.addView(makeFormPair("Preço por Litro (R$)", etPrice, "Litros Abastecidos (L)", etLiters));
+
+        final EditText etTotal = makeNumberInput("Calculado automaticamente", true);
+        box.addView(makeLabeledField("Valor Total (R$)", etTotal));
+
+        final boolean[] updating = new boolean[]{false};
+        TextWatcher recalc = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (updating[0]) return;
+                double p = parseDoubleSafe(etPrice.getText().toString(), 0);
+                double l = parseDoubleSafe(etLiters.getText().toString(), 0);
+                if (p > 0 && l > 0) {
+                    updating[0] = true;
+                    etTotal.setText(String.format(Locale.US, "%.2f", p * l));
+                    updating[0] = false;
+                }
+            }
+        };
+        etPrice.addTextChangedListener(recalc);
+        etLiters.addTextChangedListener(recalc);
+
+        final CheckBox cbFull = new CheckBox(this);
+        cbFull.setText("Tanque completo (melhora precisão da média km/L)");
+        cbFull.setTextColor(palette.textPrimary);
+        cbFull.setChecked(true);
+        cbFull.setPadding(0, dp(8), 0, 0);
+        box.addView(cbFull);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Novo Abastecimento")
+                .setView(sv)
+                .setPositiveButton("Salvar Abastecimento", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        double price = parseDoubleSafe(etPrice.getText().toString(), 0);
+                        double liters = parseDoubleSafe(etLiters.getText().toString(), 0);
+                        double total = parseDoubleSafe(etTotal.getText().toString(), price * liters);
+                        if (liters <= 0 && price > 0 && total > 0) liters = total / price;
+                        if (total <= 0 && price > 0 && liters > 0) total = price * liters;
+                        double odo = parseDoubleSafe(etOdo.getText().toString(), v.currentOdometerKm);
+
+                        if (liters <= 0 && total <= 0) {
+                            Toast.makeText(ConfigActivity.this, "Informe os litros ou o valor total", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        TripComputerStore.FuelEntry e = new TripComputerStore.FuelEntry();
+                        e.timestampMs = System.currentTimeMillis();
+                        e.dateStr = etDate.getText().toString().trim();
+                        e.fuelType = chosenFuel[0];
+                        e.pricePerLiter = price;
+                        e.liters = liters;
+                        e.totalCost = total;
+                        e.odometerKm = odo;
+                        e.fullTank = cbFull.isChecked();
+                        store.addFuelEntry(e);
+                        Toast.makeText(ConfigActivity.this, "Abastecimento salvo!", Toast.LENGTH_SHORT).show();
+                        selectTab(TAB_FUEL);
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    // =========================================================================
+    // TAB 3: TRIPS & CONSUMPTION REPORTS
+    // =========================================================================
+    private void buildReportsTab(LinearLayout body) {
+        body.addView(makePageHeader("Relatórios de Consumo & Trajetos",
+                "Resumo automático de km/L, custo por km, autonomia estimada e histórico de percursos."));
+
+        TripComputerStore.ConsumptionSummary sum = store.computeSummary();
+        TripComputerStore.VehicleProfile v = store.loadVehicle();
+        Locale br = new Locale("pt", "BR");
+
+        // 4 KPI Cards Row
+        LinearLayout kpiRow = new LinearLayout(this);
+        kpiRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        klp.topMargin = dp(10);
+        kpiRow.setLayoutParams(klp);
+
+        kpiRow.addView(makeKpiBox("MÉDIA GERAL",
+                sum.avgKmPerLAll > 0 ? String.format(br, "%.1f km/L", sum.avgKmPerLAll) : "-- km/L",
+                sum.estimatedRangeKm > 0 ? String.format(br, "Autonomia ~%.0f km", sum.estimatedRangeKm) : "Cadastre 2 abastecimentos",
+                palette.accent, false));
+        kpiRow.addView(makeKpiBox("CUSTO / KM",
+                sum.costPerKm > 0 ? String.format(br, "R$ %.2f", sum.costPerKm) : "--",
+                String.format(br, "Odômetro: %.0f km", v.currentOdometerKm),
+                palette.accent2, true));
+        kpiRow.addView(makeKpiBox("TOTAL GASTO",
+                String.format(br, "R$ %.2f", sum.totalSpent),
+                String.format(br, "%.1f L (%d abast.)", sum.totalLiters, sum.fuelCount),
+                palette.textPrimary, true));
+        kpiRow.addView(makeKpiBox("PERCURSOS",
+                String.format(br, "%.1f km", sum.totalTripKm),
+                sum.tripCount + " trajetos • " + TripComputerStore.formatDuration(sum.totalTripSec),
+                palette.accent, true));
+        body.addView(kpiRow);
+
+        // Fuel breakdown line
+        if (sum.avgKmPerLGasolina > 0 || sum.avgKmPerLEtanol > 0 || sum.avgKmPerLDiesel > 0) {
+            StringBuilder fb = new StringBuilder("Por combustível:  ");
+            if (sum.avgKmPerLGasolina > 0) fb.append(String.format(br, "Gasolina %.1f km/L   ", sum.avgKmPerLGasolina));
+            if (sum.avgKmPerLEtanol > 0) fb.append(String.format(br, "Etanol %.1f km/L   ", sum.avgKmPerLEtanol));
+            if (sum.avgKmPerLDiesel > 0) fb.append(String.format(br, "Diesel %.1f km/L", sum.avgKmPerLDiesel));
+            TextView tvBreak = new TextView(this);
+            tvBreak.setText(fb.toString());
+            tvBreak.setTextColor(palette.textPrimary);
+            tvBreak.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tvBreak.setPadding(dp(10), dp(8), dp(10), dp(8));
+            tvBreak.setBackground(makeRounded(palette.bg, palette.cardStroke, 10, 1));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.topMargin = dp(8);
+            tvBreak.setLayoutParams(blp);
+            body.addView(tvBreak);
+        }
+
+        // Action Row: Export Report + Manual Trip entry
+        LinearLayout actRow = new LinearLayout(this);
+        actRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams arlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        arlp.topMargin = dp(10);
+        arlp.bottomMargin = dp(12);
+        actRow.setLayoutParams(arlp);
+
+        Button btnExport = makeBtn("Exportar Relatório (CSV + TXT)", palette.accent, Color.parseColor("#0A0E14"));
+        btnExport.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.2f));
+        btnExport.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                File rep = store.exportReportFiles();
+                if (rep != null) {
+                    Toast.makeText(ConfigActivity.this,
+                            "Salvo em " + rep.getParent() + " (relatorio_regiscar.txt e abastecimentos.csv)",
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(ConfigActivity.this, "Erro ao exportar relatório", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        actRow.addView(btnExport);
+
+        Button btnManualTrip = makeBtn("+ Registrar Trajeto Manual", palette.btnBg, palette.textPrimary);
+        LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        mtLp.leftMargin = dp(8);
+        btnManualTrip.setLayoutParams(mtLp);
+        btnManualTrip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) { openManualTripDialog(); }
+        });
+        actRow.addView(btnManualTrip);
+        body.addView(actRow);
+
+        // Trips History
+        TextView hTrips = new TextView(this);
+        hTrips.setText("HISTÓRICO DE TRAJETOS REGISTRADOS (INÍCIO → TÉRMINO)");
+        hTrips.setTextColor(palette.accent);
+        hTrips.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        hTrips.setTypeface(null, Typeface.BOLD);
+        hTrips.setPadding(0, dp(4), 0, dp(8));
+        body.addView(hTrips);
+
+        List<TripComputerStore.TripRecord> trips = store.loadTrips();
+        if (trips.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Nenhum percurso registrado ainda.\nOs trajetos são gravados automaticamente pelo GPS assim que você dirigir o carro (ou use '+ Registrar Trajeto Manual' para testar).");
+            empty.setTextColor(palette.textSecondary);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            empty.setPadding(dp(8), dp(16), dp(8), dp(8));
+            empty.setGravity(Gravity.CENTER);
+            body.addView(empty);
+            return;
+        }
+
+        SimpleDateFormat dfStart = new SimpleDateFormat("dd/MM/yyyy HH:mm", br);
+        SimpleDateFormat dfEnd = new SimpleDateFormat("HH:mm", br);
+        for (int i = trips.size() - 1; i >= 0; i--) {
+            TripComputerStore.TripRecord t = trips.get(i);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(12), dp(10), dp(12), dp(10));
+            card.setBackground(makeRounded(palette.bg, palette.cardStroke, 12, 1));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.bottomMargin = dp(8);
+            card.setLayoutParams(clp);
+
+            TextView l1 = new TextView(this);
+            l1.setText(dfStart.format(new Date(t.startTimeMs)) + "  →  " + dfEnd.format(new Date(t.endTimeMs))
+                    + String.format(br, "   |   %.2f km   •   %s", t.distanceKm, TripComputerStore.formatDuration(t.durationSec)));
+            l1.setTextColor(palette.textPrimary);
+            l1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            l1.setTypeface(null, Typeface.BOLD);
+            card.addView(l1);
+
+            String estCost = (sum.costPerKm > 0) ? String.format(br, "   •   Custo est.: R$ %.2f", t.distanceKm * sum.costPerKm) : "";
+            TextView l2 = new TextView(this);
+            l2.setText(String.format(br, "Vel. média: %.0f km/h   •   Máx: %.0f km/h%s",
+                    t.avgSpeedKmh, t.maxSpeedKmh, estCost));
+            l2.setTextColor(palette.textSecondary);
+            l2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            l2.setPadding(0, dp(3), 0, 0);
+            card.addView(l2);
+            body.addView(card);
+        }
+    }
+
+    private void openManualTripDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+        box.setBackgroundColor(palette.bg);
+
+        final EditText etDist = makeNumberInput("Ex: 14.5", true);
+        final EditText etMins = makeNumberInput("Ex: 25", false);
+        box.addView(makeFormPair("Distância percorrida (km)", etDist, "Tempo gasto (minutos)", etMins));
+
+        new AlertDialog.Builder(this)
+                .setTitle("Registrar Trajeto Manual")
+                .setView(box)
+                .setPositiveButton("Salvar Trajeto", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        double dist = parseDoubleSafe(etDist.getText().toString(), 0);
+                        long mins = Math.max(1, Math.round(parseDoubleSafe(etMins.getText().toString(), 10)));
+                        if (dist <= 0) {
+                            Toast.makeText(ConfigActivity.this, "Informe a distância em km", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        long end = System.currentTimeMillis();
+                        long durSec = mins * 60L;
+                        TripComputerStore.TripRecord rec = new TripComputerStore.TripRecord();
+                        rec.startTimeMs = end - durSec * 1000L;
+                        rec.endTimeMs = end;
+                        rec.distanceKm = dist;
+                        rec.durationSec = durSec;
+                        rec.avgSpeedKmh = dist / (durSec / 3600.0);
+                        rec.maxSpeedKmh = rec.avgSpeedKmh * 1.3;
+                        store.addTrip(rec);
+                        Toast.makeText(ConfigActivity.this, "Trajeto salvo!", Toast.LENGTH_SHORT).show();
+                        selectTab(TAB_REPORTS);
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    // =========================================================================
+    // TAB 4: SYSTEM & THEMES
+    // =========================================================================
+    private void buildSystemTab(LinearLayout body) {
+        body.addView(makePageHeader("Sistema, Temas & Arquivos",
+                "Personalize as cores do RegisCar Launcher e acesse as configurações da central."));
+
+        TextView tTheme = new TextView(this);
+        tTheme.setText("TEMA VISUAL DO PAINEL");
+        tTheme.setTextColor(palette.accent);
+        tTheme.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tTheme.setTypeface(null, Typeface.BOLD);
+        tTheme.setPadding(0, dp(12), 0, dp(8));
+        body.addView(tTheme);
+
+        LinearLayout themeRow = new LinearLayout(this);
+        themeRow.setOrientation(LinearLayout.HORIZONTAL);
+        themeRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        for (int i = 0; i < ThemeConfig.THEMES.length; i++) {
+            final ThemeConfig.ThemePalette tp = ThemeConfig.THEMES[i];
+            boolean sel = tp.id.equals(palette.id);
+            Button b = makeBtn(tp.name, sel ? tp.accent : palette.btnBg, sel ? Color.parseColor("#0A0E14") : tp.accent);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(8);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    themeConfig.setTheme(tp.id);
+                    buildShell();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            themeRow.addView(b);
+        }
+        body.addView(themeRow);
+
+        Button bCarSet = makeBtn("Abrir Ajustes da Central Android", palette.btnBg, palette.textPrimary);
+        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        l1.topMargin = dp(16);
+        bCarSet.setLayoutParams(l1);
+        bCarSet.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { appRegistry.launchPackage("com.android.car.setting", "com.android.settings"); }
+        });
+        body.addView(bCarSet);
+
+        Button bNotif = makeBtn("Ativar Leitura de Capa/Música (Acesso a Notificações)", palette.btnBg, palette.accent);
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        l2.topMargin = dp(10);
+        bNotif.setLayoutParams(l2);
+        bNotif.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { MediaMonitorService.openNotificationAccessSettings(ConfigActivity.this); }
+        });
+        body.addView(bNotif);
+
+        TextView pathInfo = new TextView(this);
+        pathInfo.setText("Pasta de dados salvos: " + store.getStorageDir().getAbsolutePath()
+                + "\n• veiculo.json, abastecimentos.json, trajetos.json\n• cars/ (fotos da garagem)\n• videos/ (vídeos MP4 locais)");
+        pathInfo.setTextColor(palette.textSecondary);
+        pathInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        pathInfo.setPadding(dp(12), dp(14), dp(12), dp(14));
+        pathInfo.setBackground(makeRounded(palette.bg, palette.cardStroke, 12, 1));
+        LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        l3.topMargin = dp(16);
+        pathInfo.setLayoutParams(l3);
+        body.addView(pathInfo);
+    }
+
+    // =========================================================================
+    // TAB 5: GITHUB OTA UPDATES & VERSION ROLLBACK
+    // =========================================================================
+    private void buildUpdatesTab(LinearLayout body) {
+        body.addView(makePageHeader("Atualizações & Versões (GitHub)",
+                "Verifique novas versões do RegisCar Launcher ou volte para qualquer versão anterior direto pelo Wi-Fi."));
+
+        // Info & Actions Card
+        LinearLayout infoCard = new LinearLayout(this);
+        infoCard.setOrientation(LinearLayout.VERTICAL);
+        infoCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        infoCard.setBackground(makeRounded(palette.bg, palette.cardStroke, 12, 1));
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        icLp.topMargin = dp(10);
+        infoCard.setLayoutParams(icLp);
+
+        TextView tvVer = new TextView(this);
+        tvVer.setText("Versão instalada agora:  v" + updateManager.getInstalledVersionName()
+                + "    |    Repositório:  github.com/" + updateManager.getRepo());
+        tvVer.setTextColor(palette.textPrimary);
+        tvVer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvVer.setTypeface(null, Typeface.BOLD);
+        infoCard.addView(tvVer);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        brLp.topMargin = dp(10);
+        btnRow.setLayoutParams(brLp);
+
+        Button btnCheck = makeBtn("Verificar Atualizações no GitHub", palette.accent, Color.parseColor("#0A0E14"));
+        btnCheck.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.5f));
+        btnCheck.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { checkGithubReleases(); }
+        });
+        btnRow.addView(btnCheck);
+
+        Button btnRepo = makeBtn("Alterar Repositório", palette.btnBg, palette.textPrimary);
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.8f);
+        rLp.leftMargin = dp(8);
+        btnRepo.setLayoutParams(rLp);
+        btnRepo.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openChangeRepoDialog(); }
+        });
+        btnRow.addView(btnRepo);
+        infoCard.addView(btnRow);
+        body.addView(infoCard);
+
+        tvUpdateStatus = new TextView(this);
+        tvUpdateStatus.setTextColor(palette.textSecondary);
+        tvUpdateStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvUpdateStatus.setPadding(0, dp(8), 0, dp(4));
+        body.addView(tvUpdateStatus);
+
+        pbUpdateDownload = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pbUpdateDownload.setMax(100);
+        pbUpdateDownload.setProgress(0);
+        pbUpdateDownload.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(14));
+        pbLp.bottomMargin = dp(8);
+        pbUpdateDownload.setLayoutParams(pbLp);
+        body.addView(pbUpdateDownload);
+
+        updatesListBox = new LinearLayout(this);
+        updatesListBox.setOrientation(LinearLayout.VERTICAL);
+        body.addView(updatesListBox);
+
+        if (cachedReleases != null) {
+            renderReleasesList(cachedReleases);
+        } else {
+            checkGithubReleases();
+        }
+    }
+
+    private void openChangeRepoDialog() {
+        final EditText et = makeInput("usuario/repositorio");
+        et.setText(updateManager.getRepo());
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(8));
+        box.addView(et);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Repositório GitHub de Versões")
+                .setMessage("Informe no formato usuario/repositorio (ex: regisba-ops/regiscar-launcher):")
+                .setView(box)
+                .setPositiveButton("Salvar e Verificar", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        updateManager.setRepo(et.getText().toString());
+                        cachedReleases = null;
+                        selectTab(TAB_UPDATES);
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void checkGithubReleases() {
+        if (tvUpdateStatus != null) {
+            tvUpdateStatus.setText("Consultando versões disponíveis em github.com/" + updateManager.getRepo() + "...");
+            tvUpdateStatus.setTextColor(palette.accent);
+        }
+        if (updatesListBox != null) updatesListBox.removeAllViews();
+
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                final List<UpdateManager.ReleaseInfo> list = updateManager.fetchReleases();
+                final String err = updateManager.getLastError();
+                uiHandler.post(new Runnable() {
+                    @Override public void run() {
+                        if (activeTab != TAB_UPDATES || tvUpdateStatus == null) return;
+                        if (!err.isEmpty()) {
+                            tvUpdateStatus.setText(err);
+                            tvUpdateStatus.setTextColor(Color.parseColor("#FF7043"));
+                            return;
+                        }
+                        cachedReleases = list;
+                        renderReleasesList(list);
+                    }
+                });
+            }
+        });
+    }
+
+    private void renderReleasesList(List<UpdateManager.ReleaseInfo> list) {
+        if (updatesListBox == null || tvUpdateStatus == null) return;
+        updatesListBox.removeAllViews();
+
+        if (list == null || list.isEmpty()) {
+            tvUpdateStatus.setText("Nenhuma versão com arquivo APK encontrada nos Releases deste repositório.");
+            tvUpdateStatus.setTextColor(palette.textSecondary);
+            return;
+        }
+
+        int newerCount = 0;
+        for (UpdateManager.ReleaseInfo r : list) {
+            if (r.compareToInstalled > 0) newerCount++;
+        }
+        if (newerCount > 0) {
+            tvUpdateStatus.setText("Há " + newerCount + " atualização(ões) mais nova(s) disponível(is)! Total de versões publicadas: " + list.size());
+            tvUpdateStatus.setTextColor(Color.parseColor("#2EE59D"));
+        } else {
+            tvUpdateStatus.setText("Você já está na versão mais recente (v" + updateManager.getInstalledVersionName()
+                    + "). Total de " + list.size() + " versões disponíveis para reinstalar ou voltar:");
+            tvUpdateStatus.setTextColor(palette.accent);
+        }
+
+        for (final UpdateManager.ReleaseInfo rel : list) {
+            boolean isNewer = rel.compareToInstalled > 0;
+            boolean isCurrent = rel.compareToInstalled == 0;
+
+            int borderColor = isNewer ? Color.parseColor("#2EE59D")
+                    : (isCurrent ? palette.accent : palette.cardStroke);
+
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(14), dp(12), dp(14), dp(12));
+            card.setBackground(makeRounded(palette.bg, borderColor, 12, isNewer || isCurrent ? 2 : 1));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.bottomMargin = dp(10);
+            card.setLayoutParams(clp);
+
+            // Top row: Version Title + Status Badge + Action Button
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+
+            LinearLayout titleCol = new LinearLayout(this);
+            titleCol.setOrientation(LinearLayout.VERTICAL);
+            titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            LinearLayout tagLine = new LinearLayout(this);
+            tagLine.setOrientation(LinearLayout.HORIZONTAL);
+            tagLine.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView tvTitle = new TextView(this);
+            tvTitle.setText(rel.tagName + "  —  " + rel.title);
+            tvTitle.setTextColor(palette.textPrimary);
+            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            tvTitle.setTypeface(null, Typeface.BOLD);
+            tagLine.addView(tvTitle);
+
+            TextView badge = new TextView(this);
+            if (isNewer) {
+                badge.setText(" NOVA ATUALIZAÇÃO ");
+                badge.setTextColor(Color.parseColor("#0A0E14"));
+                badge.setBackground(makeRounded(Color.parseColor("#2EE59D"), Color.parseColor("#2EE59D"), 8, 1));
+            } else if (isCurrent) {
+                badge.setText(" INSTALADA ");
+                badge.setTextColor(Color.parseColor("#0A0E14"));
+                badge.setBackground(makeRounded(palette.accent, palette.accent, 8, 1));
+            } else {
+                badge.setText(" ANTERIOR ");
+                badge.setTextColor(Color.parseColor("#FFB74D"));
+                badge.setBackground(makeRounded(Color.parseColor("#2A2115"), Color.parseColor("#FFB74D"), 8, 1));
+            }
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            badge.setTypeface(null, Typeface.BOLD);
+            badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bLp.leftMargin = dp(8);
+            badge.setLayoutParams(bLp);
+            tagLine.addView(badge);
+            titleCol.addView(tagLine);
+
+            String meta = (rel.publishedDate.isEmpty() ? "" : "Publicado em " + rel.publishedDate)
+                    + (rel.apkSizeBytes > 0 ? "   •   " + UpdateManager.formatSize(rel.apkSizeBytes) : "")
+                    + "   •   " + rel.apkName;
+            TextView tvMeta = new TextView(this);
+            tvMeta.setText(meta);
+            tvMeta.setTextColor(palette.textSecondary);
+            tvMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tvMeta.setPadding(0, dp(2), 0, 0);
+            titleCol.addView(tvMeta);
+            top.addView(titleCol);
+
+            String btnLabel;
+            int btnBg;
+            int btnFg;
+            if (isNewer) {
+                btnLabel = "Baixar e Atualizar";
+                btnBg = Color.parseColor("#2EE59D");
+                btnFg = Color.parseColor("#0A0E14");
+            } else if (isCurrent) {
+                btnLabel = "Reinstalar";
+                btnBg = palette.btnBg;
+                btnFg = palette.textPrimary;
+            } else {
+                btnLabel = "Voltar p/ " + rel.tagName;
+                btnBg = Color.parseColor("#3B2B16");
+                btnFg = Color.parseColor("#FFB74D");
+            }
+            Button btnAct = makeBtn(btnLabel, btnBg, btnFg);
+            btnAct.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(dp(168), dp(42));
+            aLp.leftMargin = dp(10);
+            btnAct.setLayoutParams(aLp);
+            btnAct.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { startDownloadAndInstall(rel); }
+            });
+            top.addView(btnAct);
+            card.addView(top);
+
+            if (rel.body != null && !rel.body.isEmpty()) {
+                TextView tvNotes = new TextView(this);
+                tvNotes.setText(rel.body);
+                tvNotes.setTextColor(palette.textSecondary);
+                tvNotes.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                tvNotes.setPadding(0, dp(8), 0, 0);
+                card.addView(tvNotes);
+            }
+
+            updatesListBox.addView(card);
+        }
+    }
+
+    private void startDownloadAndInstall(final UpdateManager.ReleaseInfo rel) {
+        if (isDownloadingUpdate) {
+            Toast.makeText(this, "Aguarde o download atual terminar...", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        isDownloadingUpdate = true;
+        if (pbUpdateDownload != null) {
+            pbUpdateDownload.setVisibility(View.VISIBLE);
+            pbUpdateDownload.setProgress(0);
+        }
+        if (tvUpdateStatus != null) {
+            tvUpdateStatus.setText("Baixando " + rel.apkName + "...");
+            tvUpdateStatus.setTextColor(palette.accent);
+        }
+
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                final File apk = updateManager.downloadApk(rel, new UpdateManager.DownloadProgressListener() {
+                    @Override
+                    public void onProgress(final int percent, final long downloadedBytes, final long totalBytes) {
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                if (pbUpdateDownload != null && percent >= 0) {
+                                    pbUpdateDownload.setProgress(percent);
+                                }
+                                if (tvUpdateStatus != null) {
+                                    String pctTxt = (percent >= 0) ? (" " + percent + "%") : "";
+                                    tvUpdateStatus.setText("Baixando " + rel.apkName + pctTxt
+                                            + " (" + UpdateManager.formatSize(downloadedBytes) + ")...");
+                                }
+                            }
+                        });
+                    }
+                });
+                final String err = updateManager.getLastError();
+                uiHandler.post(new Runnable() {
+                    @Override public void run() {
+                        isDownloadingUpdate = false;
+                        if (pbUpdateDownload != null) pbUpdateDownload.setVisibility(View.GONE);
+                        if (apk == null) {
+                            if (tvUpdateStatus != null) {
+                                tvUpdateStatus.setText(err.isEmpty() ? "Falha ao baixar o APK." : err);
+                                tvUpdateStatus.setTextColor(Color.parseColor("#FF5252"));
+                            }
+                            Toast.makeText(ConfigActivity.this, "Erro no download: " + err, Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        if (tvUpdateStatus != null) {
+                            tvUpdateStatus.setText("Download concluído em: " + apk.getAbsolutePath());
+                            tvUpdateStatus.setTextColor(Color.parseColor("#2EE59D"));
+                        }
+
+                        if (rel.compareToInstalled < 0) {
+                            showDowngradeDialog(rel, apk);
+                        } else {
+                            proceedInstallApk(apk);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void proceedInstallApk(final File apk) {
+        if (!updateManager.canInstallPackages(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Permissão para Instalar Atualizações")
+                    .setMessage("Ative a opção \"Permitir desta fonte\" para o RegisCar Launcher conseguir instalar atualizações automaticamente.\n\nDepois volte e toque no botão novamente.")
+                    .setPositiveButton("Abrir Permissão", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            updateManager.openUnknownSourcesSettings(ConfigActivity.this);
+                        }
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+            return;
+        }
+        if (!updateManager.launchApkInstaller(this, apk)) {
+            Toast.makeText(this, "APK salvo em " + apk.getAbsolutePath() + ". Instale pelo Gerenciador de Arquivos.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showDowngradeDialog(final UpdateManager.ReleaseInfo rel, final File apk) {
+        new AlertDialog.Builder(this)
+                .setTitle("Voltar para " + rel.tagName + " (Versão Anterior)")
+                .setMessage("O arquivo " + apk.getName() + " foi baixado em:\n"
+                        + apk.getAbsolutePath() + "\n\n"
+                        + "Por segurança do Android, para voltar a uma versão mais antiga:\n"
+                        + "1) Desinstale a versão atual (seus carros, abastecimentos e trajetos em /sdcard/RegisCar/ continuam 100% salvos!)\n"
+                        + "2) Abra a pasta Download no Gerenciador de Arquivos e toque em " + apk.getName() + ".\n\n"
+                        + "O que deseja fazer agora?")
+                .setPositiveButton("Desinstalar Versão Atual", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        updateManager.launchUninstallCurrent(ConfigActivity.this);
+                    }
+                })
+                .setNeutralButton("Tentar Instalar Direto", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        proceedInstallApk(apk);
+                    }
+                })
+                .setNegativeButton("Fechar", null)
+                .show();
+    }
+
+    // ---- UI HELPERS ----
+    private LinearLayout makePageHeader(String title, String subtitle) {
+        LinearLayout h = new LinearLayout(this);
+        h.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(palette.textPrimary);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        t.setTypeface(null, Typeface.BOLD);
+        h.addView(t);
+        TextView s = new TextView(this);
+        s.setText(subtitle);
+        s.setTextColor(palette.textSecondary);
+        s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        s.setPadding(0, dp(2), 0, 0);
+        h.addView(s);
+        return h;
+    }
+
+    private LinearLayout makeKpiBox(String label, String val, String sub, int valColor, boolean marginLeft) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setPadding(dp(12), dp(10), dp(12), dp(10));
+        b.setBackground(makeRounded(palette.bg, palette.cardStroke, 12, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (marginLeft) lp.leftMargin = dp(8);
+        b.setLayoutParams(lp);
+
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextColor(palette.textSecondary);
+        l.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        l.setTypeface(null, Typeface.BOLD);
+        b.addView(l);
+
+        TextView v = new TextView(this);
+        v.setText(val);
+        v.setTextColor(valColor);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        v.setTypeface(null, Typeface.BOLD);
+        v.setPadding(0, dp(3), 0, dp(2));
+        b.addView(v);
+
+        TextView s = new TextView(this);
+        s.setText(sub);
+        s.setTextColor(palette.textSecondary);
+        s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        s.setSingleLine(true);
+        s.setEllipsize(TextUtils.TruncateAt.END);
+        b.addView(s);
+        return b;
+    }
+
+    private LinearLayout makeFormPair(String l1, View v1, String l2, View v2) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(8);
+        row.setLayoutParams(rlp);
+
+        LinearLayout left = makeLabeledField(l1, v1);
+        left.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(left);
+
+        LinearLayout right = makeLabeledField(l2, v2);
+        LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        rightLp.leftMargin = dp(10);
+        right.setLayoutParams(rightLp);
+        row.addView(right);
+        return row;
+    }
+
+    private LinearLayout makeLabeledField(String label, View field) {
+        LinearLayout ll = new LinearLayout(this);
+        ll.setOrientation(LinearLayout.VERTICAL);
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(palette.textSecondary);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setPadding(0, 0, 0, dp(4));
+        ll.addView(tv);
+        ll.addView(field);
+        return ll;
+    }
+
+    private EditText makeInput(String hint) {
+        EditText et = new EditText(this);
+        et.setHint(hint);
+        et.setHintTextColor(Color.parseColor("#6B7B94"));
+        et.setTextColor(palette.textPrimary);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        et.setSingleLine(true);
+        et.setPadding(dp(12), dp(8), dp(12), dp(8));
+        et.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 10, 1));
+        et.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        return et;
+    }
+
+    private EditText makeNumberInput(String hint, boolean decimal) {
+        EditText et = makeInput(hint);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER | (decimal ? InputType.TYPE_NUMBER_FLAG_DECIMAL : 0));
+        return et;
+    }
+
+    private Button makeBtn(String text, int bgColor, int fgColor) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(fgColor);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setBackground(makeRounded(bgColor, palette.cardStroke, 10, 1));
+        return b;
+    }
+
+    private GradientDrawable makeRounded(int fillColor, int strokeColor, int radiusDp, int strokeDp) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(fillColor);
+        gd.setCornerRadius(dp(radiusDp));
+        gd.setStroke(dp(strokeDp), strokeColor);
+        return gd;
+    }
+
+    private double parseDoubleSafe(String s, double def) {
+        if (TextUtils.isEmpty(s)) return def;
+        try {
+            return Double.parseDouble(s.trim().replace(',', '.'));
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

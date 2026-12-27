@@ -1,0 +1,3087 @@
+package com.regiscar.launcher;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.provider.Settings;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.GeolocationPermissions;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import android.widget.VideoView;
+
+import com.nwd.radio.service.RadioCallback;
+import com.nwd.radio.service.RadioFeature;
+import com.nwd.radio.service.data.Frequency;
+import com.nwd.radio.service.data.RadioPoint;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.TreeSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity {
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService bg = Executors.newFixedThreadPool(2);
+
+    private ThemeConfig themeConfig;
+    private ThemeConfig.ThemePalette palette;
+    private AppRegistry appRegistry;
+    private CarCatalog carCatalog;
+    private MediaSlotConfig mediaSlots;
+    private TripComputerStore tripStore;
+    private TripTracker tripTracker;
+    private String lastAppliedThemeId = "";
+    private AudioManager audioManager;
+    private LocationManager locationManager;
+    private RadioFeature radioFeature;
+    private boolean isRadioBound = false;
+
+    // Live state
+    private byte curRadioBand = 0;
+    private int curRadioFreqRaw = 10670;
+    private String curRadioPs = "";
+    private int curSpeedKmh = 0;
+    private Double lastGpsLat = null;
+    private Double lastGpsLon = null;
+    private boolean weatherFetchedWithGps = false;
+    private String weatherDisplay = "Carregando clima...";
+    private String centerWeatherMain = "Carregando clima...";
+    private String centerWeatherSub = "Aguardando GPS / Rede";
+
+    // Views
+    private LinearLayout rootLayout;
+    private LinearLayout tripBannerRow;
+    private TextView tvTripBannerText, tvBordoPill;
+    private TextView tvClock, tvDate, tvWeather, tvThemeBtn;
+    private TextView tvLeftHeaderTitle, tvLeftHeaderBtn;
+    private LinearLayout leftTabsRow, leftActionRow;
+    private FrameLayout leftContentFrame;
+    private WebView navWebView;
+    private TextView tvSpeedValue, tvSpeedUnit, tvCarNameBadge, tvNavSpeedBadge;
+    private CarRoadView carRoadView;
+    private Bitmap currentCarBitmap;
+
+    // Center Card Views (Clock + GPS Weather + Audio Source)
+    private TextView tvCenterClock, tvCenterDate, tvCenterWeatherMain, tvCenterWeatherSub;
+    private LinearLayout audioTabsRow;
+    private ImageView ivRadioLogo;
+    private TextView tvRadioPlaceholder, tvRadioFreq, tvRadioStation, tvAudioPermHint;
+    private Button btnAudioPrev, btnAudioCenter, btnAudioPlayPause, btnAudioNext;
+
+    // Right Card Views (Mini Video + Controls)
+    private FrameLayout miniVideoContainer;
+    private WebView miniWebView;
+    private boolean miniWebActive = false;
+    private VideoView miniVideoView;
+    private TextView tvVideoHeaderTitle, tvVideoStatus, tvVideoTitleOverlay;
+    private ImageView ivVideoThumb;
+    private LinearLayout videoActionBar;
+    private TextView tvVolumeLabel;
+    private Button btnMuteCtrl;
+    private int nwdCurVolume = -1;
+    private boolean nwdIsMuted = false;
+    private LinearLayout dockRow;
+    private int mediaTickCounter = 0;
+
+    private final Runnable clockTicker = new Runnable() {
+        @Override
+        public void run() {
+            updateClock();
+            mediaTickCounter++;
+            if (mediaTickCounter % 2 == 0) {
+                updateCenterAudioWidget();
+                updateVideoAppMetaIfNeeded();
+            }
+            uiHandler.postDelayed(this, 1000);
+        }
+    };
+
+    private final LocationListener gpsListener = new LocationListener() {
+        @Override
+        public void onLocationChanged(Location loc) {
+            if (loc == null) return;
+            lastGpsLat = loc.getLatitude();
+            lastGpsLon = loc.getLongitude();
+            if (!weatherFetchedWithGps) {
+                weatherFetchedWithGps = true;
+                refreshWeatherAsync();
+            }
+            if (navWebView != null) {
+                final String js = String.format(Locale.US, "if(window.setGpsPos){window.setGpsPos(%.6f,%.6f);}", lastGpsLat, lastGpsLon);
+                navWebView.post(new Runnable() {
+                    @Override public void run() {
+                        if (navWebView != null) navWebView.evaluateJavascript(js, null);
+                    }
+                });
+            }
+            if (loc.hasSpeed()) {
+                int kmh = Math.max(0, Math.round(loc.getSpeed() * 3.6f));
+                if (kmh < 2) kmh = 0;
+                curSpeedKmh = kmh;
+                if (tvSpeedValue != null) tvSpeedValue.setText(String.valueOf(curSpeedKmh));
+                if (tvNavSpeedBadge != null) tvNavSpeedBadge.setText(curSpeedKmh + " km/h");
+                if (carRoadView != null) carRoadView.setSpeedKmh(curSpeedKmh);
+            }
+            if (tripTracker != null) {
+                tripTracker.onLocation(loc);
+            }
+        }
+        @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+        @Override public void onProviderEnabled(String provider) {}
+        @Override public void onProviderDisabled(String provider) {}
+    };
+
+    private final RadioCallback.Stub radioCallback = new RadioCallback.Stub() {
+        @Override public void notifyState(byte state) {}
+        @Override
+        public void notifyCurrentFrequency(final byte band, final int freq, final String psName, final int index) {
+            uiHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    curRadioBand = band;
+                    if (freq > 0) curRadioFreqRaw = freq;
+                    curRadioPs = psName == null ? "" : psName.trim();
+                    updateRadioWidget();
+                }
+            });
+        }
+        @Override public void notifyNearOn(boolean on) {}
+        @Override public void notifyStereo(boolean hasStereo) {}
+        @Override public void notifyStereoOn(boolean on) {}
+        @Override public void notifyRDSStateChange() {}
+        @Override public void notifyCurrentPTYType(byte pty) {}
+        @Override public void notifyPrefabFrequency(Frequency[] freqs) {}
+        @Override public void notifyPrefabPTYType(byte pty) {}
+        @Override public void notifyRadioPoint(RadioPoint[] points) {}
+        @Override public void notifyCurrentIsTA(boolean isTa) {}
+        @Override public void notifyRdsShowState(boolean show) {}
+        @Override public void notifyRtMessage(String rt) {}
+        @Override public void notifyRadioScanState(int state) {}
+    };
+
+    private final ServiceConnection radioConn = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder service) {
+            radioFeature = RadioFeature.Stub.asInterface(service);
+            isRadioBound = true;
+            try {
+                radioFeature.registCallback(radioCallback);
+                Frequency f = radioFeature.getCurrentFrequency();
+                if (f != null && f.getFrequency() > 0) {
+                    curRadioBand = f.getBandType();
+                    curRadioFreqRaw = f.getFrequency();
+                    curRadioPs = f.getPSName() == null ? "" : f.getPSName().trim();
+                }
+            } catch (Exception ignored) {}
+            updateRadioWidget();
+        }
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            radioFeature = null;
+            isRadioBound = false;
+        }
+    };
+
+    private final BroadcastReceiver radioBroadcast = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String act = intent.getAction();
+            if ("com.nwd.action.ACTION_VOLUME_STATE_CHANGE".equals(act)) {
+                int v = intent.getIntExtra("extra_volume_value", -1);
+                if (v < 0) v = intent.getIntExtra("extra_volume", -1);
+                if (v >= 0) {
+                    nwdCurVolume = v;
+                    updateVolumeLabel();
+                }
+                return;
+            }
+            if ("com.nwd.ACTION_MUTE_STATE_CHANGE".equals(act)) {
+                int ms = intent.getIntExtra("extra_mute_state", -1);
+                if (ms >= 0) {
+                    nwdIsMuted = (ms == 1);
+                } else {
+                    nwdIsMuted = intent.getBooleanExtra("extra_mute", nwdIsMuted);
+                }
+                updateVolumeLabel();
+                return;
+            }
+            int freq = intent.getIntExtra("extra_radio_frequence", 0);
+            if (freq > 0) {
+                curRadioFreqRaw = freq;
+                updateRadioWidget();
+            }
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        themeConfig = new ThemeConfig(this);
+        palette = themeConfig.getCurrent();
+        lastAppliedThemeId = palette.id;
+        appRegistry = new AppRegistry(this);
+        carCatalog = new CarCatalog(this);
+        mediaSlots = new MediaSlotConfig(this);
+        tripStore = new TripComputerStore(this);
+        tripTracker = new TripTracker(tripStore);
+        tripTracker.setListener(new TripTracker.Listener() {
+            @Override
+            public void onTripStarted(final TripComputerStore.TripRecord previousTrip) {
+                uiHandler.post(new Runnable() {
+                    @Override public void run() { showLastTripBanner(previousTrip, true); }
+                });
+            }
+            @Override
+            public void onTripUpdated(final double distanceKm, final long durationSec, final boolean active) {
+                uiHandler.post(new Runnable() {
+                    @Override public void run() { updateBordoPill(distanceKm, durationSec, active); }
+                });
+            }
+            @Override
+            public void onTripFinished(final TripComputerStore.TripRecord savedTrip) {
+                uiHandler.post(new Runnable() {
+                    @Override public void run() {
+                        updateBordoPill(0, 0, false);
+                        Toast.makeText(MainActivity.this,
+                                String.format(new Locale("pt", "BR"), "Trajeto salvo: %.2f km (%s)",
+                                        savedTrip.distanceKm, TripComputerStore.formatDuration(savedTrip.durationSec)),
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+
+        buildDashboard();
+        requestPermissionsIfNeeded();
+        startGpsSpeedometer();
+        bindRadioService();
+        registerRadioReceiver();
+        refreshWeatherAsync();
+
+        // Show last recorded trip summary briefly on startup if available
+        TripComputerStore.TripRecord last = tripStore.getLastTrip();
+        if (last != null) {
+            showLastTripBanner(last, false);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (themeConfig != null && !themeConfig.getCurrent().id.equals(lastAppliedThemeId)) {
+            lastAppliedThemeId = themeConfig.getCurrent().id;
+            buildDashboard();
+        } else {
+            applySelectedCar();
+        }
+        uiHandler.removeCallbacks(clockTicker);
+        uiHandler.post(clockTicker);
+        if (carRoadView != null) carRoadView.setAnimating(true);
+        if (miniWebView != null) { try { miniWebView.onResume(); } catch (Exception ignored) {} }
+        if (navWebView != null) { try { navWebView.onResume(); } catch (Exception ignored) {} }
+        updateCenterAudioWidget();
+        updateVideoAppMetaIfNeeded();
+        updateVolumeLabel();
+        rebuildDock();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        uiHandler.removeCallbacks(clockTicker);
+        if (carRoadView != null) carRoadView.setAnimating(false);
+        if (miniWebView != null) {
+            try {
+                if (Build.VERSION.SDK_INT >= 21) CookieManager.getInstance().flush();
+                miniWebView.onPause();
+            } catch (Exception ignored) {}
+        }
+        if (navWebView != null) {
+            try { navWebView.onPause(); } catch (Exception ignored) {}
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (miniWebView != null && miniWebView.canGoBack()) {
+            miniWebView.goBack();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        uiHandler.removeCallbacks(clockTicker);
+        if (tripTracker != null && tripTracker.isActive()) {
+            tripTracker.finishCurrentTrip();
+        }
+        releaseNavWebView();
+        releaseMiniVideoViews();
+        try { unregisterReceiver(radioBroadcast); } catch (Exception ignored) {}
+        try { if (locationManager != null) locationManager.removeUpdates(gpsListener); } catch (Exception ignored) {}
+        if (isRadioBound) {
+            try { if (radioFeature != null) radioFeature.unRegistCallback(radioCallback); } catch (Exception ignored) {}
+            try { unbindService(radioConn); } catch (Exception ignored) {}
+            isRadioBound = false;
+        }
+        bg.shutdownNow();
+        super.onDestroy();
+    }
+
+    private void requestPermissionsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 23) {
+            if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+                    || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{
+                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                }, 201);
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        startGpsSpeedometer();
+        applyCustomWallpaperIfPresent();
+        updateRadioWidget();
+    }
+
+    private void startGpsSpeedometer() {
+        if (locationManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT < 23
+                    || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                Location last = null;
+                if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                    locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 1, gpsListener);
+                    last = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                }
+                if (last == null && locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                    locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 50, gpsListener);
+                    last = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                }
+                if (last != null) {
+                    lastGpsLat = last.getLatitude();
+                    lastGpsLon = last.getLongitude();
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void bindRadioService() {
+        try {
+            Intent intent = new Intent("com.nwd.radio.service.ACTION_RADIO_SERVICE");
+            intent.setComponent(new ComponentName("com.nwd.radio.service", "com.nwd.radio.service.RadioService"));
+            bindService(intent, radioConn, Context.BIND_AUTO_CREATE);
+        } catch (Exception ignored) {}
+    }
+
+    private void registerRadioReceiver() {
+        IntentFilter f = new IntentFilter();
+        f.addAction("com.nwd.action.ACTION_SEND_RADIO_FREQUENCE");
+        f.addAction("com.nwd.action.ACTION_SEND_RADIO_FREQUENCE_NEW");
+        f.addAction("com.nwd.action.ACTION_VOLUME_STATE_CHANGE");
+        f.addAction("com.nwd.ACTION_MUTE_STATE_CHANGE");
+        registerReceiver(radioBroadcast, f);
+        try {
+            int muteSetting = Settings.System.getInt(getContentResolver(), "mcu_mute_state", 0);
+            nwdIsMuted = (muteSetting == 1);
+        } catch (Exception ignored) {}
+    }
+
+    private void refreshWeatherAsync() {
+        final Double latSnap = lastGpsLat;
+        final Double lonSnap = lastGpsLon;
+        bg.execute(new Runnable() {
+            @Override
+            public void run() {
+                final WeatherService.WeatherInfo info = WeatherService.fetchCurrentWeather(latSnap, lonSnap);
+                uiHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (lastGpsLat == null && (Math.abs(info.lat) > 0.001 || Math.abs(info.lon) > 0.001)) {
+                            lastGpsLat = info.lat;
+                            lastGpsLon = info.lon;
+                        }
+                        if (info.tempC != Integer.MIN_VALUE) {
+                            String sym = TextUtils.isEmpty(info.iconSymbol) ? "" : (info.iconSymbol + " ");
+                            String city = TextUtils.isEmpty(info.city) ? info.condition : info.city;
+                            weatherDisplay = sym + info.tempC + "°C • " + city;
+                            centerWeatherMain = sym + info.tempC + "°C • " + city;
+                            StringBuilder sb = new StringBuilder();
+                            sb.append(info.condition);
+                            if (info.humidity >= 0) sb.append(" • Umid ").append(info.humidity).append("%");
+                            if (!TextUtils.isEmpty(info.source)) sb.append(" • ").append(info.source);
+                            centerWeatherSub = sb.toString();
+                        } else {
+                            weatherDisplay = "Clima offline";
+                            centerWeatherMain = "Clima offline";
+                            centerWeatherSub = "Toque para atualizar";
+                        }
+                        if (tvWeather != null) tvWeather.setText(weatherDisplay);
+                        if (tvCenterWeatherMain != null) tvCenterWeatherMain.setText(centerWeatherMain);
+                        if (tvCenterWeatherSub != null) tvCenterWeatherSub.setText(centerWeatherSub);
+                    }
+                });
+            }
+        });
+    }
+
+    private void updateClock() {
+        Date now = new Date();
+        Locale br = new Locale("pt", "BR");
+        SimpleDateFormat tf = new SimpleDateFormat("HH:mm", br);
+        SimpleDateFormat tfs = new SimpleDateFormat("HH:mm:ss", br);
+        SimpleDateFormat df = new SimpleDateFormat("EEE, dd MMM", br);
+        String hm = tf.format(now);
+        String hms = tfs.format(now);
+        String dt = df.format(now).toUpperCase(br);
+        if (tvClock != null) tvClock.setText(hm);
+        if (tvDate != null) tvDate.setText(dt);
+        if (tvCenterClock != null) tvCenterClock.setText(hms);
+        if (tvCenterDate != null) tvCenterDate.setText(dt);
+    }
+
+    private void updateVolumeLabel() {
+        if (tvVolumeLabel == null) return;
+        if (nwdCurVolume >= 0) {
+            tvVolumeLabel.setText(nwdIsMuted ? ("Mudo • Vol " + nwdCurVolume) : ("Vol " + nwdCurVolume));
+        } else if (audioManager != null) {
+            int cur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+            int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            tvVolumeLabel.setText(nwdIsMuted ? ("Mudo • Vol " + cur + "/" + max) : ("Vol " + cur + "/" + max));
+        }
+        if (btnMuteCtrl != null) {
+            btnMuteCtrl.setText(nwdIsMuted ? "Ativar Som" : "Mudo");
+        }
+    }
+
+    private boolean isNwdHeadUnit() {
+        return appRegistry != null && (appRegistry.isInstalled("com.nwd.volumeview")
+                || appRegistry.isInstalled("com.nwd.radio")
+                || appRegistry.isInstalled("com.nwd.audioset"));
+    }
+
+    private void adjustVolume(int direction) {
+        // 1. Native K4811 NWD MCU hardware volume broadcast (exact protocol from NWD Launcher BaseInterface)
+        try {
+            if (direction == AudioManager.ADJUST_RAISE) {
+                nwdIsMuted = false;
+                Intent unmute = new Intent("com.nwd.action.ACTION_SET_MUTE");
+                unmute.putExtra("extra_mute", false);
+                sendBroadcast(unmute);
+            }
+            Intent nwd = new Intent("com.nwd.action.ACTION_KEY_VALUE");
+            nwd.putExtra("extra_key_type", (byte) 0);
+            nwd.putExtra("extra_key_value", (byte) (direction == AudioManager.ADJUST_RAISE ? 14 : 15));
+            sendBroadcast(nwd);
+        } catch (Exception ignored) {}
+
+        // 2. Also adjust Android STREAM_MUSIC with native UI bar
+        if (audioManager != null) {
+            try {
+                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI);
+            } catch (Exception ignored) {}
+        }
+        updateVolumeLabel();
+    }
+
+    private void toggleMute() {
+        nwdIsMuted = !nwdIsMuted;
+        // 1. Native K4811 NWD MCU hardware mute broadcast (exact protocol from KernelUtils.requestSetMute)
+        try {
+            Intent nwd = new Intent("com.nwd.action.ACTION_SET_MUTE");
+            nwd.putExtra("extra_mute", nwdIsMuted);
+            sendBroadcast(nwd);
+        } catch (Exception ignored) {}
+
+        // 2. Also toggle Android STREAM_MUSIC mute
+        if (audioManager != null) {
+            try {
+                if (Build.VERSION.SDK_INT >= 23) {
+                    audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                            nwdIsMuted ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE,
+                            AudioManager.FLAG_SHOW_UI);
+                } else {
+                    audioManager.setStreamMute(AudioManager.STREAM_MUSIC, nwdIsMuted);
+                }
+            } catch (Exception ignored) {}
+        }
+        updateVolumeLabel();
+    }
+
+    private void updateRadioWidget() {
+        updateCenterAudioWidget();
+    }
+
+    private void updateCenterAudioWidget() {
+        if (tvRadioFreq == null || mediaSlots == null) return;
+        String mode = mediaSlots.getAudioMode();
+
+        if (MediaSlotConfig.AUDIO_RADIO.equals(mode)) {
+            boolean am = curRadioBand >= 3;
+            String freqDisp;
+            if (am) {
+                freqDisp = String.valueOf(curRadioFreqRaw);
+            } else {
+                int scale = (curRadioFreqRaw > 20000) ? 1000 : 100;
+                freqDisp = String.format(Locale.US, "%.1f", curRadioFreqRaw / (double) scale);
+            }
+            tvRadioFreq.setText(freqDisp + (am ? " kHz" : " MHz"));
+            tvRadioStation.setText(!TextUtils.isEmpty(curRadioPs) ? curRadioPs : (am ? "Rádio AM" : "K4811 Rádio FM"));
+            if (tvAudioPermHint != null) tvAudioPermHint.setVisibility(View.GONE);
+            if (btnAudioPlayPause != null) btnAudioPlayPause.setVisibility(View.GONE);
+            if (btnAudioCenter != null) btnAudioCenter.setText("Abrir Rádio");
+
+            String fileName = (am ? "AM_" : "FM_") + freqDisp + ".png";
+            File logoFile = new File(Environment.getExternalStorageDirectory(), "K4811/radio/" + fileName);
+            if (logoFile.exists() && logoFile.length() > 100) {
+                Bitmap bmp = BitmapFactory.decodeFile(logoFile.getAbsolutePath());
+                if (bmp != null) {
+                    ivRadioLogo.setImageBitmap(bmp);
+                    ivRadioLogo.setVisibility(View.VISIBLE);
+                    tvRadioPlaceholder.setVisibility(View.GONE);
+                    return;
+                }
+            }
+            ivRadioLogo.setVisibility(View.GONE);
+            tvRadioPlaceholder.setText(freqDisp + "\n" + (am ? "AM" : "FM"));
+            tvRadioPlaceholder.setVisibility(View.VISIBLE);
+            return;
+        }
+
+        // Audio app mode (Spotify, YouTube Music, MP3, or Custom Audio App)
+        String pkg = mediaSlots.getPreferredAudioPackage();
+        String friendly = getAudioModeFriendlyName(mode, pkg);
+        MediaMonitorService.NowPlaying np = MediaMonitorService.querySession(this, pkg);
+        if (!np.hasActiveSession) {
+            // Also check any active audio session if specific package isn't reporting
+            MediaMonitorService.NowPlaying any = MediaMonitorService.querySession(this, "");
+            if (any.hasActiveSession && !isLikelyVideoPackage(any.packageName)) {
+                np = any;
+            }
+        }
+
+        if (btnAudioPlayPause != null) {
+            btnAudioPlayPause.setVisibility(View.VISIBLE);
+            btnAudioPlayPause.setText(np.isPlaying ? "⏸" : "▶");
+        }
+        if (btnAudioCenter != null) {
+            btnAudioCenter.setText("Abrir " + friendly);
+        }
+
+        if (np.hasActiveSession && !TextUtils.isEmpty(np.title)) {
+            tvRadioFreq.setText(np.title);
+            tvRadioStation.setText(!TextUtils.isEmpty(np.artist) ? np.artist : friendly);
+        } else {
+            tvRadioFreq.setText(friendly);
+            tvRadioStation.setText(MediaMonitorService.isNotificationAccessEnabled(this)
+                    ? "Toque em ▶ ou Abrir para reproduzir"
+                    : "Controles ativos • toque abaixo para capas");
+        }
+
+        if (tvAudioPermHint != null) {
+            boolean needPerm = !MediaMonitorService.isNotificationAccessEnabled(this);
+            tvAudioPermHint.setVisibility(needPerm ? View.VISIBLE : View.GONE);
+        }
+
+        if (np.artwork != null) {
+            ivRadioLogo.setImageBitmap(np.artwork);
+            ivRadioLogo.setVisibility(View.VISIBLE);
+            tvRadioPlaceholder.setVisibility(View.GONE);
+        } else {
+            Drawable appIcon = !TextUtils.isEmpty(pkg) ? appRegistry.getAppIcon(pkg) : null;
+            if (appIcon != null) {
+                ivRadioLogo.setImageDrawable(appIcon);
+                ivRadioLogo.setVisibility(View.VISIBLE);
+                tvRadioPlaceholder.setVisibility(View.GONE);
+            } else {
+                ivRadioLogo.setVisibility(View.GONE);
+                tvRadioPlaceholder.setText(friendly);
+                tvRadioPlaceholder.setVisibility(View.VISIBLE);
+            }
+        }
+    }
+
+    private String getAudioModeFriendlyName(String mode, String pkg) {
+        if (MediaSlotConfig.AUDIO_SPOTIFY.equals(mode)) return "Spotify";
+        if (MediaSlotConfig.AUDIO_YTMUSIC.equals(mode)) return "YT Music";
+        if (MediaSlotConfig.AUDIO_MP3.equals(mode)) return "MP3";
+        if (MediaSlotConfig.AUDIO_CUSTOM.equals(mode) && !TextUtils.isEmpty(pkg)) {
+            return appRegistry.getAppLabel(pkg);
+        }
+        return "Rádio";
+    }
+
+    private boolean isLikelyVideoPackage(String pkg) {
+        if (TextUtils.isEmpty(pkg)) return false;
+        String p = pkg.toLowerCase(Locale.US);
+        return p.contains("youtube") && !p.contains("music")
+                || p.contains("netflix") || p.contains("globo") || p.contains("sbt")
+                || p.contains("tv") || p.contains("video") || p.contains("disney")
+                || p.contains("prime") || p.contains("hbo") || p.contains("max");
+    }
+
+    private void applyCustomWallpaperIfPresent() {
+        if (rootLayout == null) return;
+        File dir = new File(Environment.getExternalStorageDirectory(), "RegisCar");
+        File[] files = new File[]{new File(dir, "wallpaper.jpg"), new File(dir, "wallpaper.png")};
+        for (File f : files) {
+            if (f.exists() && f.length() > 1024) {
+                Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath());
+                if (bmp != null) {
+                    rootLayout.setBackground(new BitmapDrawable(getResources(), bmp));
+                    return;
+                }
+            }
+        }
+        rootLayout.setBackgroundColor(palette.bg);
+    }
+
+    // ---- BUILD DASHBOARD UI ----
+    private void buildDashboard() {
+        releaseNavWebView();
+        releaseMiniVideoViews();
+        palette = themeConfig.getCurrent();
+
+        rootLayout = new LinearLayout(this);
+        rootLayout.setOrientation(LinearLayout.VERTICAL);
+        rootLayout.setBackgroundColor(palette.bg);
+        rootLayout.setPadding(dp(18), dp(12), dp(18), dp(12));
+        applyCustomWallpaperIfPresent();
+
+        // 1. TOP STATUS BAR
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView brand = new TextView(this);
+        brand.setText("REGISCAR");
+        brand.setTextColor(palette.accent);
+        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        brand.setTypeface(null, Typeface.BOLD);
+        topBar.addView(brand);
+
+        // Quick System Controls in Top Bar: Apagar Tela | Limpar RAM | Reiniciar | Desligar
+        TextView btnScreenOff = makeTopPill("Tela Off", palette.cardBg, palette.textPrimary);
+        addMarginStart(btnScreenOff, 12);
+        btnScreenOff.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { triggerScreenOff(); }
+        });
+        topBar.addView(btnScreenOff);
+
+        TextView btnClearRam = makeTopPill("Limpar RAM", palette.cardBg, palette.accent);
+        addMarginStart(btnClearRam, 6);
+        btnClearRam.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { triggerClearMemoryAndCache(); }
+        });
+        topBar.addView(btnClearRam);
+
+        TextView btnPowerOff = makeTopPill("Desligar", Color.parseColor("#2A1218"), Color.parseColor("#FF6B6B"));
+        addMarginStart(btnPowerOff, 6);
+        btnPowerOff.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmPowerOffHeadUnit(); }
+        });
+        topBar.addView(btnPowerOff);
+
+        View sp1 = new View(this);
+        sp1.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        topBar.addView(sp1);
+
+        tvWeather = makeTopPill(weatherDisplay, palette.cardBg, palette.textPrimary);
+        tvWeather.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { refreshWeatherAsync(); Toast.makeText(MainActivity.this, "Atualizando clima...", Toast.LENGTH_SHORT).show(); }
+        });
+        topBar.addView(tvWeather);
+
+        tvThemeBtn = null;
+
+        tvBordoPill = makeTopPill("Bordo", palette.cardBg, palette.accent2);
+        addMarginStart(tvBordoPill, 6);
+        tvBordoPill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_REPORTS); }
+        });
+        topBar.addView(tvBordoPill);
+
+        TextView btnCfg = makeTopPill("Config.", palette.cardBg, palette.textPrimary);
+        addMarginStart(btnCfg, 6);
+        btnCfg.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_GARAGE); }
+        });
+        topBar.addView(btnCfg);
+
+        tvDate = new TextView(this);
+        tvDate.setTextColor(palette.textSecondary);
+        tvDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvDate.setPadding(dp(12), 0, dp(8), 0);
+        topBar.addView(tvDate);
+
+        tvClock = new TextView(this);
+        tvClock.setTextColor(palette.textPrimary);
+        tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        tvClock.setTypeface(null, Typeface.BOLD);
+        topBar.addView(tvClock);
+
+        rootLayout.addView(topBar);
+
+        // 1.5 LAST-TRIP BANNER (shown automatically when starting a new trip or on boot if a trip exists)
+        tripBannerRow = new LinearLayout(this);
+        tripBannerRow.setOrientation(LinearLayout.HORIZONTAL);
+        tripBannerRow.setGravity(Gravity.CENTER_VERTICAL);
+        tripBannerRow.setPadding(dp(14), dp(7), dp(10), dp(7));
+        tripBannerRow.setBackground(makeRounded(Color.parseColor("#162338"), palette.accent, 12, 1));
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tbLp.topMargin = dp(8);
+        tripBannerRow.setLayoutParams(tbLp);
+        tripBannerRow.setVisibility(View.GONE);
+
+        tvTripBannerText = new TextView(this);
+        tvTripBannerText.setTextColor(palette.textPrimary);
+        tvTripBannerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvTripBannerText.setTypeface(null, Typeface.BOLD);
+        tvTripBannerText.setSingleLine(true);
+        tvTripBannerText.setEllipsize(TextUtils.TruncateAt.END);
+        tvTripBannerText.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tripBannerRow.addView(tvTripBannerText);
+
+        TextView btnVerRel = new TextView(this);
+        btnVerRel.setText("Relatório");
+        btnVerRel.setTextColor(Color.parseColor("#0A0E14"));
+        btnVerRel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        btnVerRel.setTypeface(null, Typeface.BOLD);
+        btnVerRel.setPadding(dp(10), dp(4), dp(10), dp(4));
+        btnVerRel.setBackground(makeRounded(palette.accent, palette.accent, 8, 1));
+        btnVerRel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_REPORTS); }
+        });
+        tripBannerRow.addView(btnVerRel);
+
+        TextView btnDismissBanner = new TextView(this);
+        btnDismissBanner.setText("  ✕  ");
+        btnDismissBanner.setTextColor(palette.textSecondary);
+        btnDismissBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btnDismissBanner.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { tripBannerRow.setVisibility(View.GONE); }
+        });
+        tripBannerRow.addView(btnDismissBanner);
+        rootLayout.addView(tripBannerRow);
+
+        // 2. MAIN 3-CARD DASHBOARD
+        LinearLayout cardsRow = new LinearLayout(this);
+        cardsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        crLp.topMargin = dp(12);
+        crLp.bottomMargin = dp(12);
+        cardsRow.setLayoutParams(crLp);
+
+        // --- CARD 1: SWITCHABLE CAR / WAZE / GOOGLE MAPS + SPEEDOMETER ---
+        LinearLayout leftCard = makeDashCard();
+        leftCard.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        leftCard.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        // Card 1 top header row
+        LinearLayout speedHeader = new LinearLayout(this);
+        speedHeader.setOrientation(LinearLayout.HORIZONTAL);
+        speedHeader.setGravity(Gravity.CENTER_VERTICAL);
+        speedHeader.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        tvLeftHeaderTitle = new TextView(this);
+        tvLeftHeaderTitle.setText("VELOCÍMETRO & GPS");
+        tvLeftHeaderTitle.setTextColor(palette.textSecondary);
+        tvLeftHeaderTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvLeftHeaderTitle.setTypeface(null, Typeface.BOLD);
+        tvLeftHeaderTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        speedHeader.addView(tvLeftHeaderTitle);
+
+        tvLeftHeaderBtn = new TextView(this);
+        tvLeftHeaderBtn.setText("Trocar Carro");
+        tvLeftHeaderBtn.setTextColor(palette.accent);
+        tvLeftHeaderBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvLeftHeaderBtn.setTypeface(null, Typeface.BOLD);
+        tvLeftHeaderBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+        tvLeftHeaderBtn.setBackground(makeRounded(palette.btnBg, palette.cardStroke, 10, 1));
+        tvLeftHeaderBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (MediaSlotConfig.LEFT_CAR.equals(mediaSlots.getLeftMode())) {
+                    openCarPickerDialog();
+                } else {
+                    renderLeftCardSlot();
+                    Toast.makeText(MainActivity.this, "Centralizando mapa no GPS...", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        speedHeader.addView(tvLeftHeaderBtn);
+        leftCard.addView(speedHeader);
+
+        // Quick 1-tap switcher: Carro | Waze | Maps (with colorful brand icons)
+        leftTabsRow = new LinearLayout(this);
+        leftTabsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams ltrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        ltrLp.topMargin = dp(8);
+        leftTabsRow.setLayoutParams(ltrLp);
+        leftCard.addView(leftTabsRow);
+        rebuildLeftTabs();
+
+        // Dynamic main area (Car on Highway OR Embedded Waze Live Map OR Embedded Google Maps)
+        leftContentFrame = new FrameLayout(this);
+        LinearLayout.LayoutParams rsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        rsLp.topMargin = dp(8);
+        rsLp.bottomMargin = dp(8);
+        leftContentFrame.setLayoutParams(rsLp);
+        leftCard.addView(leftContentFrame);
+
+        // Bottom action bar for Card 1
+        leftActionRow = new LinearLayout(this);
+        leftActionRow.setOrientation(LinearLayout.HORIZONTAL);
+        leftActionRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        leftCard.addView(leftActionRow);
+
+        cardsRow.addView(leftCard);
+        renderLeftCardSlot();
+
+        // --- CARD 2: CLOCK + GPS WEATHER + AUDIO HUB + CAR SHORTCUTS + VOLUME ---
+        LinearLayout centerCard = makeDashCard();
+        LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.12f);
+        ccLp.leftMargin = dp(12);
+        ccLp.rightMargin = dp(12);
+        centerCard.setLayoutParams(ccLp);
+        centerCard.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        // Header row: title + Trocar Áudio pill
+        LinearLayout audioHeader = new LinearLayout(this);
+        audioHeader.setOrientation(LinearLayout.HORIZONTAL);
+        audioHeader.setGravity(Gravity.CENTER_VERTICAL);
+        audioHeader.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView lblAudio = new TextView(this);
+        lblAudio.setText("ÁUDIO & CONTROLES");
+        lblAudio.setTextColor(palette.textSecondary);
+        lblAudio.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        lblAudio.setTypeface(null, Typeface.BOLD);
+        lblAudio.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        audioHeader.addView(lblAudio);
+
+        TextView btnSwitchAudio = new TextView(this);
+        btnSwitchAudio.setText("Trocar Áudio");
+        btnSwitchAudio.setTextColor(palette.accent);
+        btnSwitchAudio.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        btnSwitchAudio.setTypeface(null, Typeface.BOLD);
+        btnSwitchAudio.setPadding(dp(10), dp(4), dp(10), dp(4));
+        btnSwitchAudio.setBackground(makeRounded(palette.btnBg, palette.cardStroke, 10, 1));
+        btnSwitchAudio.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openAudioSourceDialog(); }
+        });
+        audioHeader.addView(btnSwitchAudio);
+        centerCard.addView(audioHeader);
+
+        tvCenterClock = null;
+        tvCenterDate = null;
+        tvCenterWeatherMain = null;
+        tvCenterWeatherSub = null;
+
+        // Quick 1-tap Audio Source Tabs (Rádio | Spotify | YT Music | MP3 with colorful brand icons)
+        audioTabsRow = new LinearLayout(this);
+        audioTabsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams atrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        atrLp.topMargin = dp(8);
+        audioTabsRow.setLayoutParams(atrLp);
+        centerCard.addView(audioTabsRow);
+        rebuildAudioTabs();
+
+        // Spacious Radio / Album Art + Frequency/Title display
+        LinearLayout nowPlayingRow = new LinearLayout(this);
+        nowPlayingRow.setOrientation(LinearLayout.VERTICAL);
+        nowPlayingRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams nprLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        nprLp.topMargin = dp(8);
+        nprLp.bottomMargin = dp(8);
+        nowPlayingRow.setLayoutParams(nprLp);
+        nowPlayingRow.setPadding(dp(10), dp(8), dp(10), dp(8));
+        nowPlayingRow.setBackground(makeRounded(palette.bg, palette.cardStroke, 14, 1));
+
+        FrameLayout logoFrame = new FrameLayout(this);
+        LinearLayout.LayoutParams lfLp = new LinearLayout.LayoutParams(dp(104), dp(104));
+        logoFrame.setLayoutParams(lfLp);
+        logoFrame.setBackground(makeRounded(palette.cardBg, palette.accent, 16, 2));
+        logoFrame.setPadding(dp(6), dp(6), dp(6), dp(6));
+        logoFrame.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openCurrentAudioApp(); }
+        });
+
+        ivRadioLogo = new ImageView(this);
+        ivRadioLogo.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ivRadioLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logoFrame.addView(ivRadioLogo);
+
+        tvRadioPlaceholder = new TextView(this);
+        tvRadioPlaceholder.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        tvRadioPlaceholder.setGravity(Gravity.CENTER);
+        tvRadioPlaceholder.setTextColor(palette.accent);
+        tvRadioPlaceholder.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        tvRadioPlaceholder.setTypeface(null, Typeface.BOLD);
+        logoFrame.addView(tvRadioPlaceholder);
+        nowPlayingRow.addView(logoFrame);
+
+        tvRadioFreq = new TextView(this);
+        tvRadioFreq.setTextColor(palette.textPrimary);
+        tvRadioFreq.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        tvRadioFreq.setTypeface(null, Typeface.BOLD);
+        tvRadioFreq.setGravity(Gravity.CENTER);
+        tvRadioFreq.setSingleLine(true);
+        tvRadioFreq.setEllipsize(TextUtils.TruncateAt.END);
+        tvRadioFreq.setPadding(0, dp(6), 0, 0);
+        tvRadioFreq.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tvRadioFreq.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openCurrentAudioApp(); }
+        });
+        nowPlayingRow.addView(tvRadioFreq);
+
+        tvRadioStation = new TextView(this);
+        tvRadioStation.setTextColor(palette.textSecondary);
+        tvRadioStation.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvRadioStation.setGravity(Gravity.CENTER);
+        tvRadioStation.setSingleLine(true);
+        tvRadioStation.setEllipsize(TextUtils.TruncateAt.END);
+        tvRadioStation.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        nowPlayingRow.addView(tvRadioStation);
+
+        tvAudioPermHint = new TextView(this);
+        tvAudioPermHint.setText("Ativar capa/título ao vivo");
+        tvAudioPermHint.setTextColor(palette.accent2);
+        tvAudioPermHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvAudioPermHint.setTypeface(null, Typeface.BOLD);
+        tvAudioPermHint.setPadding(dp(8), dp(3), dp(8), dp(3));
+        tvAudioPermHint.setBackground(makeRounded(palette.btnBg, palette.cardStroke, 8, 1));
+        LinearLayout.LayoutParams phLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        phLp.topMargin = dp(4);
+        tvAudioPermHint.setLayoutParams(phLp);
+        tvAudioPermHint.setVisibility(View.GONE);
+        tvAudioPermHint.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Toast.makeText(MainActivity.this, "Ative 'RegisCar Mídia' para mostrar capa e título ao vivo", Toast.LENGTH_LONG).show();
+                MediaMonitorService.openNotificationAccessSettings(MainActivity.this);
+            }
+        });
+        nowPlayingRow.addView(tvAudioPermHint);
+        centerCard.addView(nowPlayingRow);
+
+        // Radio / Audio controls row (<< | Play/Pause | Abrir Rádio | >>)
+        LinearLayout radioCtrls = new LinearLayout(this);
+        radioCtrls.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rcLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        rcLp.bottomMargin = dp(6);
+        radioCtrls.setLayoutParams(rcLp);
+
+        btnAudioPrev = makeTileBtn("<<", palette.btnBg, palette.textPrimary);
+        btnAudioPrev.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f));
+        btnAudioPrev.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { handleAudioPrev(); }
+        });
+
+        btnAudioPlayPause = makeTileBtn("▶", palette.btnBg, palette.accent);
+        LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
+        ppLp.leftMargin = dp(5);
+        btnAudioPlayPause.setLayoutParams(ppLp);
+        btnAudioPlayPause.setVisibility(View.GONE);
+        btnAudioPlayPause.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { handleAudioPlayPause(); }
+        });
+
+        btnAudioCenter = makeTileBtn("Abrir Rádio", palette.accent, Color.parseColor("#0A0E14"));
+        LinearLayout.LayoutParams boLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.8f);
+        boLp.leftMargin = dp(5); boLp.rightMargin = dp(5);
+        btnAudioCenter.setLayoutParams(boLp);
+        btnAudioCenter.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openCurrentAudioApp(); }
+        });
+
+        btnAudioNext = makeTileBtn(">>", palette.btnBg, palette.textPrimary);
+        btnAudioNext.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f));
+        btnAudioNext.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { handleAudioNext(); }
+        });
+
+        radioCtrls.addView(btnAudioPrev);
+        radioCtrls.addView(btnAudioPlayPause);
+        radioCtrls.addView(btnAudioCenter);
+        radioCtrls.addView(btnAudioNext);
+        centerCard.addView(radioCtrls);
+
+        // MOVED TO CENTER CARD: Bluetooth | CarPlay | DSP
+        LinearLayout carRow = new LinearLayout(this);
+        carRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams carLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        carLp.bottomMargin = dp(4);
+        carRow.setLayoutParams(carLp);
+
+        Button bBt = makeCompactBtn("Bluetooth", palette.btnBg, palette.accent);
+        bBt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bBt.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                appRegistry.launchPackage("com.nwd.android.phone", "com.nwd.bt.music");
+            }
+        });
+
+        Button bZlink = makeCompactBtn("CarPlay", palette.btnBg, palette.textPrimary);
+        LinearLayout.LayoutParams zlLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        zlLp.leftMargin = dp(6); zlLp.rightMargin = dp(6);
+        bZlink.setLayoutParams(zlLp);
+        bZlink.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!appRegistry.launchPackage("com.zjinnova.zlink")) {
+                    Toast.makeText(MainActivity.this, "ZLink não encontrado", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+
+        Button bDsp = makeCompactBtn("DSP", palette.btnBg, palette.textPrimary);
+        bDsp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bDsp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { appRegistry.launchPackage("com.nwd.audioset"); }
+        });
+
+        carRow.addView(bBt);
+        carRow.addView(bZlink);
+        carRow.addView(bDsp);
+        centerCard.addView(carRow);
+
+        // MOVED TO CENTER CARD: Volume label + Vol - | Mudo | Vol +
+        tvVolumeLabel = new TextView(this);
+        tvVolumeLabel.setTextColor(palette.textSecondary);
+        tvVolumeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvVolumeLabel.setGravity(Gravity.CENTER);
+        centerCard.addView(tvVolumeLabel);
+
+        LinearLayout volRow = new LinearLayout(this);
+        volRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams vrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        vrLp.topMargin = dp(2);
+        volRow.setLayoutParams(vrLp);
+
+        Button bVolDown = makeTileBtn("Vol -", palette.btnBg, palette.textPrimary);
+        bVolDown.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bVolDown.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { adjustVolume(AudioManager.ADJUST_LOWER); } });
+
+        btnMuteCtrl = makeTileBtn("Mudo", palette.btnBg, palette.accent2);
+        LinearLayout.LayoutParams muLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        muLp.leftMargin = dp(6); muLp.rightMargin = dp(6);
+        btnMuteCtrl.setLayoutParams(muLp);
+        btnMuteCtrl.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleMute(); } });
+
+        Button bVolUp = makeTileBtn("Vol +", palette.btnBg, palette.accent);
+        bVolUp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bVolUp.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { adjustVolume(AudioManager.ADJUST_RAISE); } });
+
+        volRow.addView(bVolDown);
+        volRow.addView(btnMuteCtrl);
+        volRow.addView(bVolUp);
+        centerCard.addView(volRow);
+
+        cardsRow.addView(centerCard);
+
+        // --- CARD 3: LARGE DEDICATED MINI-VIDEO WINDOW ---
+        LinearLayout rightCard = makeDashCard();
+        rightCard.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f));
+
+        // Header row: title + Escolher Vídeo pill
+        LinearLayout vidHeader = new LinearLayout(this);
+        vidHeader.setOrientation(LinearLayout.HORIZONTAL);
+        vidHeader.setGravity(Gravity.CENTER_VERTICAL);
+        vidHeader.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        tvVideoHeaderTitle = new TextView(this);
+        tvVideoHeaderTitle.setText("VÍDEO");
+        tvVideoHeaderTitle.setTextColor(palette.textSecondary);
+        tvVideoHeaderTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvVideoHeaderTitle.setTypeface(null, Typeface.BOLD);
+        tvVideoHeaderTitle.setSingleLine(true);
+        tvVideoHeaderTitle.setEllipsize(TextUtils.TruncateAt.END);
+        tvVideoHeaderTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        vidHeader.addView(tvVideoHeaderTitle);
+
+        TextView btnPickVideo = new TextView(this);
+        btnPickVideo.setText("Escolher Vídeo");
+        btnPickVideo.setTextColor(palette.accent);
+        btnPickVideo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        btnPickVideo.setTypeface(null, Typeface.BOLD);
+        btnPickVideo.setPadding(dp(10), dp(4), dp(10), dp(4));
+        btnPickVideo.setBackground(makeRounded(palette.btnBg, palette.cardStroke, 10, 1));
+        btnPickVideo.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openVideoPickerDialog(); }
+        });
+        vidHeader.addView(btnPickVideo);
+        rightCard.addView(vidHeader);
+
+        // Expanded large Mini-video display container (fills almost the entire Card 3!)
+        miniVideoContainer = new FrameLayout(this);
+        miniVideoContainer.setBackground(makeRounded(Color.parseColor("#070A10"), palette.cardStroke, 12, 1));
+        miniVideoContainer.setPadding(dp(2), dp(2), dp(2), dp(2));
+        LinearLayout.LayoutParams mvLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        mvLp.topMargin = dp(8);
+        mvLp.bottomMargin = dp(8);
+        miniVideoContainer.setLayoutParams(mvLp);
+        rightCard.addView(miniVideoContainer);
+
+        // Mini-video quick action bar
+        videoActionBar = new LinearLayout(this);
+        videoActionBar.setOrientation(LinearLayout.HORIZONTAL);
+        videoActionBar.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        rightCard.addView(videoActionBar);
+
+        cardsRow.addView(rightCard);
+
+        renderMiniVideoSlot();
+
+        rootLayout.addView(cardsRow);
+
+        // 3. BOTTOM CUSTOMIZABLE DOCK BAR
+        dockRow = new LinearLayout(this);
+        dockRow.setOrientation(LinearLayout.HORIZONTAL);
+        dockRow.setGravity(Gravity.CENTER_VERTICAL);
+        dockRow.setPadding(dp(12), dp(8), dp(12), dp(8));
+        dockRow.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 18, 1));
+        dockRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(88)));
+        rootLayout.addView(dockRow);
+
+        setContentView(rootLayout);
+        updateClock();
+        updateRadioWidget();
+        updateVolumeLabel();
+        rebuildDock();
+    }
+
+    private void rebuildDock() {
+        if (dockRow == null) return;
+        dockRow.removeAllViews();
+
+        for (int i = 0; i < AppRegistry.DOCK_SLOTS; i++) {
+            final int slot = i;
+            final String pkg = appRegistry.getDockPackage(slot);
+            String label = appRegistry.getAppLabel(pkg);
+            Drawable icon = appRegistry.getAppIcon(pkg);
+
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            item.setLayoutParams(lp);
+
+            if (icon != null) {
+                ImageView iv = new ImageView(this);
+                iv.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+                iv.setImageDrawable(icon);
+                item.addView(iv);
+            } else {
+                TextView badge = new TextView(this);
+                badge.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+                badge.setGravity(Gravity.CENTER);
+                badge.setText(label.length() > 0 ? label.substring(0, 1).toUpperCase(Locale.US) : "+");
+                badge.setTextColor(palette.textSecondary);
+                badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+                badge.setTypeface(null, Typeface.BOLD);
+                badge.setBackground(makeRounded(palette.btnBg, palette.cardStroke, 12, 1));
+                item.addView(badge);
+            }
+
+            TextView tv = new TextView(this);
+            tv.setText(label);
+            tv.setTextColor(palette.textPrimary);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tv.setSingleLine(true);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(dp(4), dp(2), dp(4), 0);
+            item.addView(tv);
+
+            item.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (!appRegistry.launchPackage(pkg)) {
+                        openDockAppPicker(slot);
+                    }
+                }
+            });
+            item.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    openDockAppPicker(slot);
+                    return true;
+                }
+            });
+            dockRow.addView(item);
+        }
+
+        // Last slot: All Apps Drawer button
+        LinearLayout allBtn = new LinearLayout(this);
+        allBtn.setOrientation(LinearLayout.VERTICAL);
+        allBtn.setGravity(Gravity.CENTER);
+        allBtn.setBackground(makeRounded(palette.btnBg, palette.accent, 14, 1));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
+        alp.leftMargin = dp(8);
+        allBtn.setLayoutParams(alp);
+
+        TextView gridSym = new TextView(this);
+        gridSym.setText("APPS");
+        gridSym.setTextColor(palette.accent);
+        gridSym.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        gridSym.setTypeface(null, Typeface.BOLD);
+        gridSym.setGravity(Gravity.CENTER);
+        allBtn.addView(gridSym);
+
+        TextView gridSub = new TextView(this);
+        gridSub.setText("Todos");
+        gridSub.setTextColor(palette.textSecondary);
+        gridSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        gridSub.setGravity(Gravity.CENTER);
+        allBtn.addView(gridSub);
+
+        allBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openAllAppsDrawer(); }
+        });
+        dockRow.addView(allBtn);
+    }
+
+    // ---- LEFT CARD (CAR / WAZE / MAPS) METHODS ----
+    private void releaseNavWebView() {
+        if (navWebView != null) {
+            try {
+                navWebView.stopLoading();
+                navWebView.loadUrl("about:blank");
+                navWebView.destroy();
+            } catch (Exception ignored) {}
+            navWebView = null;
+        }
+    }
+
+    private LinearLayout makeBrandTabButton(String iconKey, String label, boolean active) {
+        LinearLayout tab = new LinearLayout(this);
+        tab.setOrientation(LinearLayout.HORIZONTAL);
+        tab.setGravity(Gravity.CENTER);
+        tab.setPadding(dp(4), dp(2), dp(4), dp(2));
+        int bg = active ? Color.argb(48, Color.red(palette.accent), Color.green(palette.accent), Color.blue(palette.accent)) : palette.btnBg;
+        tab.setBackground(makeRounded(bg, active ? palette.accent : palette.cardStroke, 10, active ? 2 : 1));
+
+        ImageView iv = new ImageView(this);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        ilp.rightMargin = dp(5);
+        iv.setLayoutParams(ilp);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setImageDrawable(BrandIcons.getTabIcon(this, appRegistry, iconKey, dp(24)));
+        tab.addView(iv);
+
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setSingleLine(true);
+        tv.setTextColor(active ? palette.textPrimary : palette.textSecondary);
+        tab.addView(tv);
+        return tab;
+    }
+
+    private void rebuildLeftTabs() {
+        if (leftTabsRow == null || mediaSlots == null) return;
+        leftTabsRow.removeAllViews();
+        String curMode = mediaSlots.getLeftMode();
+        final String[][] tabs = new String[][]{
+                {MediaSlotConfig.LEFT_CAR, "car", "Carro"},
+                {MediaSlotConfig.LEFT_WAZE, "waze", "Waze"},
+                {MediaSlotConfig.LEFT_MAPS, "maps", "Maps"}
+        };
+        for (int i = 0; i < tabs.length; i++) {
+            final String modeId = tabs[i][0];
+            String iconKey = tabs[i][1];
+            String label = tabs[i][2];
+            boolean active = modeId.equals(curMode);
+            LinearLayout tab = makeBrandTabButton(iconKey, label, active);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            tab.setLayoutParams(lp);
+            tab.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    mediaSlots.setLeftMode(modeId);
+                    rebuildLeftTabs();
+                    renderLeftCardSlot();
+                }
+            });
+            leftTabsRow.addView(tab);
+        }
+    }
+
+    private void renderLeftCardSlot() {
+        if (leftContentFrame == null || leftActionRow == null || mediaSlots == null) return;
+        releaseNavWebView();
+        if (carRoadView != null) {
+            carRoadView.setAnimating(false);
+            carRoadView = null;
+        }
+        leftContentFrame.removeAllViews();
+        leftActionRow.removeAllViews();
+        tvSpeedValue = null;
+        tvSpeedUnit = null;
+        tvCarNameBadge = null;
+        tvNavSpeedBadge = null;
+
+        String mode = mediaSlots.getLeftMode();
+
+        if (MediaSlotConfig.LEFT_CAR.equals(mode)) {
+            if (tvLeftHeaderTitle != null) tvLeftHeaderTitle.setText("VELOCÍMETRO & GPS");
+            if (tvLeftHeaderBtn != null) tvLeftHeaderBtn.setText("Trocar Carro");
+
+            leftContentFrame.setBackground(null);
+            leftContentFrame.setPadding(0, 0, 0, 0);
+            leftContentFrame.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { openCarPickerDialog(); }
+            });
+
+            carRoadView = new CarRoadView(this);
+            carRoadView.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            carRoadView.setThemeColors(palette.accent, palette.cardBg);
+            carRoadView.setSpeedKmh(curSpeedKmh);
+            leftContentFrame.addView(carRoadView);
+
+            LinearLayout speedOverlay = new LinearLayout(this);
+            speedOverlay.setOrientation(LinearLayout.VERTICAL);
+            speedOverlay.setGravity(Gravity.CENTER_HORIZONTAL);
+            FrameLayout.LayoutParams soLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            soLp.topMargin = dp(2);
+            speedOverlay.setLayoutParams(soLp);
+
+            tvSpeedValue = new TextView(this);
+            tvSpeedValue.setText(String.valueOf(curSpeedKmh));
+            tvSpeedValue.setTextColor(palette.accent);
+            tvSpeedValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 52);
+            tvSpeedValue.setTypeface(Typeface.DEFAULT_BOLD);
+            tvSpeedValue.setIncludeFontPadding(false);
+            tvSpeedValue.setGravity(Gravity.CENTER);
+            tvSpeedValue.setShadowLayer(14f, 0f, 3f, Color.BLACK);
+            speedOverlay.addView(tvSpeedValue);
+
+            tvSpeedUnit = new TextView(this);
+            tvSpeedUnit.setText("km/h");
+            tvSpeedUnit.setTextColor(palette.textPrimary);
+            tvSpeedUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tvSpeedUnit.setTypeface(null, Typeface.BOLD);
+            tvSpeedUnit.setGravity(Gravity.CENTER);
+            tvSpeedUnit.setShadowLayer(8f, 0f, 2f, Color.BLACK);
+            speedOverlay.addView(tvSpeedUnit);
+            leftContentFrame.addView(speedOverlay);
+
+            tvCarNameBadge = new TextView(this);
+            tvCarNameBadge.setTextColor(palette.textPrimary);
+            tvCarNameBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tvCarNameBadge.setTypeface(null, Typeface.BOLD);
+            tvCarNameBadge.setPadding(dp(12), dp(4), dp(12), dp(4));
+            tvCarNameBadge.setBackground(makeRounded(Color.parseColor("#B80B1018"), palette.cardStroke, 12, 1));
+            FrameLayout.LayoutParams cbLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            cbLp.bottomMargin = dp(6);
+            tvCarNameBadge.setLayoutParams(cbLp);
+            leftContentFrame.addView(tvCarNameBadge);
+
+            applySelectedCar();
+
+            LinearLayout btnWaze = makeBrandTabButton("waze", "Waze", false);
+            btnWaze.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            btnWaze.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (!appRegistry.launchPackage("com.waze", "com.google.android.apps.maps")) {
+                        Toast.makeText(MainActivity.this, "Waze não instalado", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+            leftActionRow.addView(btnWaze);
+
+            LinearLayout btnMaps = makeBrandTabButton("maps", "Maps", false);
+            LinearLayout.LayoutParams mpLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            mpLp.leftMargin = dp(8);
+            btnMaps.setLayoutParams(mpLp);
+            btnMaps.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (!appRegistry.launchPackage("com.google.android.apps.maps", "com.waze")) {
+                        Toast.makeText(MainActivity.this, "Maps não instalado", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+            leftActionRow.addView(btnMaps);
+            return;
+        }
+
+        // Embedded Live GPS Map (Waze Dark Traffic / Google Maps Traffic) inside Card 1
+        final boolean isWaze = MediaSlotConfig.LEFT_WAZE.equals(mode);
+        if (tvLeftHeaderTitle != null) tvLeftHeaderTitle.setText(isWaze ? "WAZE • MAPA & TRÂNSITO" : "GOOGLE MAPS • AO VIVO");
+        if (tvLeftHeaderBtn != null) tvLeftHeaderBtn.setText("Centralizar GPS");
+
+        leftContentFrame.setOnClickListener(null);
+        leftContentFrame.setBackground(makeRounded(Color.parseColor("#070A10"), palette.cardStroke, 12, 1));
+        leftContentFrame.setPadding(dp(2), dp(2), dp(2), dp(2));
+
+        double lat = (lastGpsLat != null) ? lastGpsLat : -16.6869;
+        double lon = (lastGpsLon != null) ? lastGpsLon : -49.2648;
+        String mapHtml = buildLiveMiniMapHtml(lat, lon, isWaze);
+
+        navWebView = new WebView(this);
+        navWebView.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        navWebView.setBackgroundColor(Color.parseColor("#0D131F"));
+        WebSettings ws = navWebView.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setGeolocationEnabled(true);
+        ws.setCacheMode(WebSettings.LOAD_DEFAULT);
+        if (Build.VERSION.SDK_INT >= 21) {
+            ws.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        }
+        navWebView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                callback.invoke(origin, true, false);
+            }
+        });
+        navWebView.setWebViewClient(new WebViewClient());
+        navWebView.loadDataWithBaseURL("https://maps.google.com/", mapHtml, "text/html", "UTF-8", null);
+        leftContentFrame.addView(navWebView);
+
+        // Floating compact speed pill in top-left corner over the live map
+        tvNavSpeedBadge = new TextView(this);
+        tvNavSpeedBadge.setText(curSpeedKmh + " km/h");
+        tvNavSpeedBadge.setTextColor(palette.accent);
+        tvNavSpeedBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvNavSpeedBadge.setTypeface(null, Typeface.BOLD);
+        tvNavSpeedBadge.setPadding(dp(10), dp(4), dp(10), dp(4));
+        tvNavSpeedBadge.setBackground(makeRounded(Color.parseColor("#E00B1018"), palette.accent, 10, 1));
+        FrameLayout.LayoutParams sbLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        sbLp.leftMargin = dp(8);
+        sbLp.topMargin = dp(8);
+        tvNavSpeedBadge.setLayoutParams(sbLp);
+        leftContentFrame.addView(tvNavSpeedBadge);
+
+        Button btnCenterGps = makeCompactBtn("GPS", palette.btnBg, palette.textPrimary);
+        btnCenterGps.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.7f));
+        btnCenterGps.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { renderLeftCardSlot(); }
+        });
+        leftActionRow.addView(btnCenterGps);
+
+        Button btnOpenNavApp = makeTileBtn(isWaze ? "Abrir Waze (App)" : "Abrir Maps (PiP / Rota)", palette.accent, Color.parseColor("#0A0E14"));
+        LinearLayout.LayoutParams oaLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.8f);
+        oaLp.leftMargin = dp(6);
+        btnOpenNavApp.setLayoutParams(oaLp);
+        btnOpenNavApp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String primary = isWaze ? "com.waze" : "com.google.android.apps.maps";
+                String fallback = isWaze ? "com.google.android.apps.maps" : "com.waze";
+                if (!appRegistry.launchPackage(primary, fallback)) {
+                    Toast.makeText(MainActivity.this, (isWaze ? "Waze" : "Google Maps") + " não instalado", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        leftActionRow.addView(btnOpenNavApp);
+    }
+
+    private String buildLiveMiniMapHtml(double lat, double lon, boolean wazeStyle) {
+        // Pure ES5 zero-dependency live tile map compatible with Android 10 WebView (Google Streets + Live Traffic / Waze Dark Night style)
+        String filterCss = wazeStyle
+                ? "filter: invert(92%) hue-rotate(185deg) saturate(135%) brightness(92%) contrast(105%);"
+                : "filter: saturate(108%) contrast(103%);";
+        String pinColor = wazeStyle ? "#00E5FF" : "#1A73E8";
+        String badgeText = wazeStyle ? "WAZE • TRÂNSITO AO VIVO" : "GOOGLE MAPS • TRÂNSITO";
+        return "<!DOCTYPE html><html><head><meta charset='utf-8'/>"
+                + "<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'/>"
+                + "<style>"
+                + "html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0d131f;font-family:sans-serif;}"
+                + "#map{position:absolute;top:0;left:0;right:0;bottom:0;overflow:hidden;touch-action:none;}"
+                + "#tiles{position:absolute;top:0;left:0;right:0;bottom:0;" + filterCss + "}"
+                + ".tile{position:absolute;width:256px;height:256px;border:0;user-select:none;-webkit-user-drag:none;}"
+                + "#pin{position:absolute;left:50%;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;"
+                + "background:" + pinColor + ";border:3px solid #fff;box-shadow:0 0 14px " + pinColor + ",0 2px 6px rgba(0,0,0,0.7);z-index:10;}"
+                + "#pinPulse{position:absolute;left:50%;top:50%;width:42px;height:42px;margin:-21px 0 0 -21px;border-radius:50%;"
+                + "background:" + pinColor + ";opacity:0.28;z-index:9;}"
+                + "#zoomBox{position:absolute;right:8px;top:8px;z-index:20;}"
+                + ".zbtn{width:30px;height:30px;margin-bottom:5px;border-radius:8px;border:1px solid #2a394e;background:rgba(11,16,24,0.88);color:#fff;font-size:18px;font-weight:bold;line-height:28px;text-align:center;}"
+                + "#tag{position:absolute;left:8px;bottom:8px;z-index:20;background:rgba(11,16,24,0.84);color:#e2ecff;font-size:10px;font-weight:bold;padding:4px 8px;border-radius:8px;border:1px solid #26354a;}"
+                + "</style></head><body>"
+                + "<div id='map'><div id='tiles'></div><div id='pinPulse'></div><div id='pin'></div></div>"
+                + "<div id='zoomBox'><div class='zbtn' onclick='chgZ(1)'>+</div><div class='zbtn' onclick='chgZ(-1)'>-</div></div>"
+                + "<div id='tag'>" + badgeText + "</div>"
+                + "<script>"
+                + "var lat=" + String.format(Locale.US, "%.6f", lat) + ",lon=" + String.format(Locale.US, "%.6f", lon) + ",zoom=15;"
+                + "var drag=false,sx=0,sy=0,ox=0,oy=0;"
+                + "function lon2x(lo,z){return (lo+180)/360*Math.pow(2,z);}"
+                + "function lat2y(la,z){var r=la*Math.PI/180;return (1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*Math.pow(2,z);}"
+                + "function render(){"
+                + "var el=document.getElementById('tiles');el.innerHTML='';"
+                + "var w=window.innerWidth||340,h=window.innerHeight||320;"
+                + "var cx=lon2x(lon,zoom)*256-ox,cy=lat2y(lat,zoom)*256-oy;"
+                + "var tx0=Math.floor((cx-w/2)/256),tx1=Math.floor((cx+w/2)/256);"
+                + "var ty0=Math.floor((cy-h/2)/256),ty1=Math.floor((cy+h/2)/256);"
+                + "var maxT=Math.pow(2,zoom);"
+                + "for(var tx=tx0;tx<=tx1;tx++){for(var ty=ty0;ty<=ty1;ty++){"
+                + "if(ty<0||ty>=maxT)continue;"
+                + "var wx=((tx%maxT)+maxT)%maxT;"
+                + "var img=document.createElement('img');img.className='tile';"
+                + "img.style.left=Math.round(tx*256-cx+w/2)+'px';img.style.top=Math.round(ty*256-cy+h/2)+'px';"
+                + "img.src='https://mt'+((wx+ty)&3)+'.google.com/vt/lyrs=m,traffic&x='+wx+'&y='+ty+'&z='+zoom+'&hl=pt-BR';"
+                + "el.appendChild(img);}}"
+                + "}"
+                + "function chgZ(d){zoom=Math.max(10,Math.min(18,zoom+d));ox=0;oy=0;render();}"
+                + "window.setGpsPos=function(la,lo){lat=la;lon=lo;ox=0;oy=0;render();};"
+                + "var m=document.getElementById('map');"
+                + "m.addEventListener('touchstart',function(e){if(e.touches.length===1){drag=true;sx=e.touches[0].clientX;sy=e.touches[0].clientY;}});"
+                + "m.addEventListener('touchmove',function(e){if(drag&&e.touches.length===1){ox+=e.touches[0].clientX-sx;oy+=e.touches[0].clientY-sy;sx=e.touches[0].clientX;sy=e.touches[0].clientY;render();}});"
+                + "m.addEventListener('touchend',function(){drag=false;});"
+                + "window.addEventListener('resize',render);"
+                + "render();"
+                + "</script></body></html>";
+    }
+
+    private void switchNwdAudioSource(byte sourceId) {
+        try {
+            // 4 = FM/AM Radio hardware source, 0 = ARM / Android (Spotify, YouTube, MP3)
+            Intent src = new Intent("com.nwd.action.ACTION_REQUEST_CHANGE_SOURCE");
+            src.putExtra("extra_source_id", sourceId);
+            sendBroadcast(src);
+            if (sourceId == (byte) 4) {
+                nwdIsMuted = false;
+                Intent unmute = new Intent("com.nwd.action.ACTION_SET_MUTE");
+                unmute.putExtra("extra_mute", false);
+                sendBroadcast(unmute);
+                if (radioFeature != null) {
+                    radioFeature.setRadioBackServiceOn(true);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void openRadioApp() {
+        // Stop any embedded mini-video so K4811 FM Radio audio never conflicts with WebView audio
+        if (miniWebActive || miniWebView != null || miniVideoView != null) {
+            miniWebActive = false;
+            releaseMiniVideoViews();
+            renderMiniVideoSlot();
+        }
+        switchNwdAudioSource((byte) 4);
+        if (!appRegistry.launchPackage("com.lelong.k4811.radio", "com.nwd.radio", "com.navimods.radio")) {
+            Toast.makeText(this, "Nenhum app de rádio encontrado", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    // ---- CENTER CARD AUDIO HUB METHODS ----
+    private void rebuildAudioTabs() {
+        if (audioTabsRow == null || mediaSlots == null) return;
+        audioTabsRow.removeAllViews();
+        String curMode = mediaSlots.getAudioMode();
+        final String[][] tabs = new String[][]{
+                {MediaSlotConfig.AUDIO_RADIO, "radio", "Rádio"},
+                {MediaSlotConfig.AUDIO_SPOTIFY, "spotify", "Spotify"},
+                {MediaSlotConfig.AUDIO_YTMUSIC, "ytmusic", "YT Music"},
+                {MediaSlotConfig.AUDIO_MP3, "mp3", "MP3"}
+        };
+        for (int i = 0; i < tabs.length; i++) {
+            final String modeId = tabs[i][0];
+            String iconKey = tabs[i][1];
+            String label = tabs[i][2];
+            boolean active = modeId.equals(curMode);
+            LinearLayout tab = makeBrandTabButton(iconKey, label, active);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(5);
+            tab.setLayoutParams(lp);
+            tab.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    mediaSlots.setAudioMode(modeId);
+                    if (MediaSlotConfig.AUDIO_RADIO.equals(modeId)) {
+                        if (miniWebActive || miniWebView != null) {
+                            miniWebActive = false;
+                            releaseMiniVideoViews();
+                            renderMiniVideoSlot();
+                        }
+                        switchNwdAudioSource((byte) 4);
+                    } else {
+                        switchNwdAudioSource((byte) 0);
+                    }
+                    rebuildAudioTabs();
+                    updateCenterAudioWidget();
+                }
+            });
+            audioTabsRow.addView(tab);
+        }
+    }
+
+    private void openCurrentAudioApp() {
+        String mode = mediaSlots.getAudioMode();
+        if (MediaSlotConfig.AUDIO_RADIO.equals(mode)) {
+            openRadioApp();
+        } else if (MediaSlotConfig.AUDIO_SPOTIFY.equals(mode)) {
+            if (!appRegistry.launchPackage("com.spotify.music")) {
+                Toast.makeText(this, "Spotify não instalado", Toast.LENGTH_SHORT).show();
+            }
+        } else if (MediaSlotConfig.AUDIO_YTMUSIC.equals(mode)) {
+            if (!appRegistry.launchPackage("com.google.android.apps.youtube.music", "com.google.android.youtube")) {
+                Toast.makeText(this, "YouTube Music não instalado", Toast.LENGTH_SHORT).show();
+            }
+        } else if (MediaSlotConfig.AUDIO_MP3.equals(mode)) {
+            if (!appRegistry.launchPackage("com.nwd.android.music.ui", "com.nwd.bt.music", "com.android.music")) {
+                openCustomAudioAppPicker();
+            }
+        } else {
+            String customPkg = mediaSlots.getCustomAudioPackage();
+            if (!appRegistry.launchPackage(customPkg)) {
+                openCustomAudioAppPicker();
+            }
+        }
+    }
+
+    private void handleAudioPrev() {
+        if (MediaSlotConfig.AUDIO_RADIO.equals(mediaSlots.getAudioMode())) {
+            stepRegisteredRadioStation(false);
+        } else {
+            switchNwdAudioSource((byte) 0);
+            MediaMonitorService.sendMediaCommand(this, mediaSlots.getPreferredAudioPackage(), KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+            uiHandler.postDelayed(new Runnable() { @Override public void run() { updateCenterAudioWidget(); } }, 350);
+        }
+    }
+
+    private void handleAudioPlayPause() {
+        switchNwdAudioSource((byte) 0);
+        MediaMonitorService.sendMediaCommand(this, mediaSlots.getPreferredAudioPackage(), KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+        uiHandler.postDelayed(new Runnable() { @Override public void run() { updateCenterAudioWidget(); } }, 350);
+    }
+
+    private void handleAudioNext() {
+        if (MediaSlotConfig.AUDIO_RADIO.equals(mediaSlots.getAudioMode())) {
+            stepRegisteredRadioStation(true);
+        } else {
+            switchNwdAudioSource((byte) 0);
+            MediaMonitorService.sendMediaCommand(this, mediaSlots.getPreferredAudioPackage(), KeyEvent.KEYCODE_MEDIA_NEXT);
+            uiHandler.postDelayed(new Runnable() { @Override public void run() { updateCenterAudioWidget(); } }, 350);
+        }
+    }
+
+    private List<Double> loadRegisteredRadioStationsSorted(boolean isAm) {
+        TreeSet<Double> sorted = new TreeSet<>();
+
+        // 1. Read stations saved by K4811 Rádio in /sdcard/K4811/radio/radio.config.json
+        try {
+            File f = new File(Environment.getExternalStorageDirectory(), "K4811/radio/radio.config.json");
+            if (f.exists() && f.length() > 10) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+                JSONObject root = new JSONObject(sb.toString());
+                JSONObject bands = root.optJSONObject("bands");
+                if (bands != null) {
+                    String[] bandKeys = isAm ? new String[]{"AM1", "AM2"} : new String[]{"FM1", "FM2", "FM3"};
+                    for (String bk : bandKeys) {
+                        JSONObject b = bands.optJSONObject(bk);
+                        if (b == null) continue;
+                        for (int i = 1; i <= 60; i++) {
+                            String mk = "M" + i;
+                            if (b.has(mk)) {
+                                double v = b.optDouble(mk, -1);
+                                if (v > 0) {
+                                    double rounded = isAm ? Math.round(v) : (Math.round(v * 10.0) / 10.0);
+                                    sorted.add(rounded);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        // 2. Fallback: read logos saved in /sdcard/K4811/radio/FM_*.png or AM_*.png
+        if (sorted.isEmpty()) {
+            try {
+                File dir = new File(Environment.getExternalStorageDirectory(), "K4811/radio");
+                File[] files = dir.listFiles();
+                String prefix = isAm ? "AM_" : "FM_";
+                if (files != null) {
+                    for (File fl : files) {
+                        String name = fl.getName();
+                        if (name.startsWith(prefix) && name.endsWith(".png")) {
+                            String num = name.substring(prefix.length(), name.length() - 4);
+                            try {
+                                double v = Double.parseDouble(num);
+                                if (v > 0) {
+                                    sorted.add(isAm ? Math.round(v) : (Math.round(v * 10.0) / 10.0));
+                                }
+                            } catch (Exception ignored2) {}
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        // 3. Fallback: hardware prefab stations from NWD RadioService
+        if (sorted.isEmpty() && radioFeature != null) {
+            try {
+                Frequency[] prefabs = radioFeature.getPrefabFrequency();
+                if (prefabs != null) {
+                    for (Frequency fr : prefabs) {
+                        if (fr == null || fr.getFrequency() <= 0) continue;
+                        boolean fAm = fr.getBandType() >= 3;
+                        if (fAm != isAm) continue;
+                        double v = isAm ? fr.getFrequency() : (fr.getFrequency() / (fr.getFrequency() > 20000 ? 1000.0 : 100.0));
+                        sorted.add(isAm ? Math.round(v) : (Math.round(v * 10.0) / 10.0));
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        // 4. Sensible defaults (useful in emulator or before first scan)
+        if (sorted.isEmpty()) {
+            if (isAm) {
+                int[] amDef = new int[]{530, 620, 700, 820, 960, 1100, 1220, 1340, 1500, 1600, 1710};
+                for (int v : amDef) sorted.add((double) v);
+            } else {
+                double[] fmDef = new double[]{88.5, 91.9, 92.7, 94.9, 95.9, 97.1, 98.3, 99.1, 99.5, 102.1, 103.7, 106.7};
+                for (double v : fmDef) sorted.add(v);
+            }
+        }
+
+        return new ArrayList<>(sorted);
+    }
+
+    private void stepRegisteredRadioStation(boolean next) {
+        switchNwdAudioSource((byte) 4);
+        boolean isAm = curRadioBand >= 3;
+        List<Double> stations = loadRegisteredRadioStationsSorted(isAm);
+        if (stations.isEmpty()) {
+            if (radioFeature != null) { try { radioFeature.seek(next); } catch (Exception ignored) {} }
+            return;
+        }
+
+        int scale = isAm ? 1 : (curRadioFreqRaw > 20000 ? 1000 : 100);
+        double curVal = isAm ? curRadioFreqRaw : (Math.round((curRadioFreqRaw / (double) scale) * 10.0) / 10.0);
+
+        int targetIdx;
+        if (next) {
+            // First station strictly greater than current frequency; wrap to 0 if at/above max
+            targetIdx = 0;
+            for (int i = 0; i < stations.size(); i++) {
+                if (stations.get(i) > curVal + 0.01) {
+                    targetIdx = i;
+                    break;
+                }
+            }
+        } else {
+            // Last station strictly less than current frequency; wrap to last if at/below min
+            targetIdx = stations.size() - 1;
+            for (int i = stations.size() - 1; i >= 0; i--) {
+                if (stations.get(i) < curVal - 0.01) {
+                    targetIdx = i;
+                    break;
+                }
+            }
+        }
+
+        double targetFreq = stations.get(targetIdx);
+        int targetRaw = isAm ? (int) Math.round(targetFreq) : (int) Math.round(targetFreq * scale);
+        curRadioFreqRaw = targetRaw;
+        curRadioPs = "Estação " + (targetIdx + 1) + "/" + stations.size() + (isAm ? " • AM" : " • FM");
+
+        if (radioFeature != null) {
+            try {
+                // CRITICAL K4811 RULE: param3 MUST be 0 to tune exact frequency (non-zero loads MCU EEPROM slot)
+                radioFeature.setCurrentFrequency(targetRaw, curRadioBand, 0);
+            } catch (Exception ignored) {}
+        }
+        updateCenterAudioWidget();
+    }
+
+    private void openAudioSourceDialog() {
+        String[] opts = new String[]{
+                "K4811 Rádio FM/AM (Nativo)",
+                "Spotify",
+                "YouTube Music",
+                "Player MP3 / Música da Central",
+                "Escolher outro app de áudio instalado...",
+                "Ativar leitura de capa e título ao vivo (Notificações)"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Fonte de Áudio do Painel Central")
+                .setItems(opts, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_RADIO);
+                            rebuildAudioTabs();
+                            updateCenterAudioWidget();
+                        } else if (which == 1) {
+                            mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_SPOTIFY);
+                            rebuildAudioTabs();
+                            updateCenterAudioWidget();
+                        } else if (which == 2) {
+                            mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_YTMUSIC);
+                            rebuildAudioTabs();
+                            updateCenterAudioWidget();
+                        } else if (which == 3) {
+                            mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_MP3);
+                            rebuildAudioTabs();
+                            updateCenterAudioWidget();
+                        } else if (which == 4) {
+                            openCustomAudioAppPicker();
+                        } else if (which == 5) {
+                            MediaMonitorService.openNotificationAccessSettings(MainActivity.this);
+                        }
+                    }
+                })
+                .setNegativeButton("Fechar", null)
+                .show();
+    }
+
+    private void openCustomAudioAppPicker() {
+        final List<AppRegistry.AppItem> apps = appRegistry.loadAllLaunchableApps();
+        String[] labels = new String[apps.size()];
+        for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).label;
+        new AlertDialog.Builder(this)
+                .setTitle("Escolher App de Áudio / MP3")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        mediaSlots.setCustomAudioPackage(apps.get(which).packageName);
+                        mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_CUSTOM);
+                        rebuildAudioTabs();
+                        updateCenterAudioWidget();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    // ---- RIGHT CARD MINI-VIDEO PLAYER METHODS ----
+    private void releaseMiniVideoViews() {
+        if (miniWebView != null) {
+            try {
+                miniWebView.stopLoading();
+                miniWebView.loadUrl("about:blank");
+                miniWebView.destroy();
+            } catch (Exception ignored) {}
+            miniWebView = null;
+        }
+        if (miniVideoView != null) {
+            try { miniVideoView.stopPlayback(); } catch (Exception ignored) {}
+            miniVideoView = null;
+        }
+    }
+
+    private void renderMiniVideoSlot() {
+        if (miniVideoContainer == null || videoActionBar == null || mediaSlots == null) return;
+        releaseMiniVideoViews();
+        miniVideoContainer.removeAllViews();
+        videoActionBar.removeAllViews();
+        ivVideoThumb = null;
+        tvVideoStatus = null;
+        tvVideoTitleOverlay = null;
+
+        String mode = mediaSlots.getVideoMode();
+        String title = mediaSlots.getVideoTitle();
+        if (tvVideoHeaderTitle != null) {
+            tvVideoHeaderTitle.setText("VÍDEO • " + title.toUpperCase(new Locale("pt", "BR")));
+        }
+
+        if (MediaSlotConfig.VIDEO_YOUTUBE_MINI.equals(mode) || MediaSlotConfig.VIDEO_WEB_CHANNEL.equals(mode)) {
+            if (!miniWebActive) {
+                // Lazy-load poster: do NOT instantiate WebView on startup so K4811 FM Radio audio is NEVER interrupted!
+                LinearLayout poster = new LinearLayout(this);
+                poster.setOrientation(LinearLayout.VERTICAL);
+                poster.setGravity(Gravity.CENTER);
+                poster.setPadding(dp(12), dp(8), dp(12), dp(8));
+                poster.setLayoutParams(new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                TextView ytBadge = new TextView(this);
+                ytBadge.setText("▶");
+                ytBadge.setTextColor(Color.WHITE);
+                ytBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+                ytBadge.setGravity(Gravity.CENTER);
+                ytBadge.setLayoutParams(new LinearLayout.LayoutParams(dp(72), dp(50)));
+                ytBadge.setBackground(makeRounded(Color.parseColor("#FF0000"), Color.parseColor("#FF5252"), 14, 1));
+                poster.addView(ytBadge);
+
+                TextView ytTitle = new TextView(this);
+                ytTitle.setText(title);
+                ytTitle.setTextColor(palette.textPrimary);
+                ytTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                ytTitle.setTypeface(null, Typeface.BOLD);
+                ytTitle.setGravity(Gravity.CENTER);
+                ytTitle.setPadding(0, dp(8), 0, 0);
+                poster.addView(ytTitle);
+
+                TextView ytSub = new TextView(this);
+                ytSub.setText("Toque para carregar o vídeo aqui dentro\n(mantém o rádio livre enquanto inativo)");
+                ytSub.setTextColor(palette.textSecondary);
+                ytSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+                ytSub.setGravity(Gravity.CENTER);
+                ytSub.setPadding(dp(4), dp(4), dp(4), 0);
+                poster.addView(ytSub);
+
+                poster.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        switchNwdAudioSource((byte) 0);
+                        miniWebActive = true;
+                        renderMiniVideoSlot();
+                    }
+                });
+                miniVideoContainer.addView(poster);
+
+                Button bSearchIdle = makeCompactBtn("Buscar Vídeo", palette.btnBg, palette.textPrimary);
+                bSearchIdle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+                bSearchIdle.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        switchNwdAudioSource((byte) 0);
+                        miniWebActive = true;
+                        renderMiniVideoSlot();
+                        openYoutubeQuickSearchDialog();
+                    }
+                });
+
+                Button bLoadNow = makeCompactBtn("▶ Abrir Aqui", palette.accent, Color.parseColor("#0A0E14"));
+                LinearLayout.LayoutParams lnLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f);
+                lnLp.leftMargin = dp(6);
+                bLoadNow.setLayoutParams(lnLp);
+                bLoadNow.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        switchNwdAudioSource((byte) 0);
+                        miniWebActive = true;
+                        renderMiniVideoSlot();
+                    }
+                });
+
+                videoActionBar.addView(bSearchIdle);
+                videoActionBar.addView(bLoadNow);
+                return;
+            }
+
+            miniWebView = new WebView(this);
+            miniWebView.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            miniWebView.setBackgroundColor(Color.parseColor("#070A10"));
+            WebSettings ws = miniWebView.getSettings();
+            ws.setJavaScriptEnabled(true);
+            ws.setDomStorageEnabled(true);
+            ws.setDatabaseEnabled(true);
+            ws.setMediaPlaybackRequiresUserGesture(true);
+            ws.setLoadWithOverviewMode(true);
+            ws.setUseWideViewPort(true);
+            ws.setBuiltInZoomControls(false);
+            try {
+                String ua = ws.getUserAgentString();
+                if (ua != null) ws.setUserAgentString(ua.replace("; wv)", ")"));
+            } catch (Exception ignored) {}
+            try {
+                CookieManager cm = CookieManager.getInstance();
+                cm.setAcceptCookie(true);
+                if (Build.VERSION.SDK_INT >= 21) {
+                    cm.setAcceptThirdPartyCookies(miniWebView, true);
+                }
+            } catch (Exception ignored) {}
+            if (Build.VERSION.SDK_INT >= 21) {
+                ws.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+            }
+            miniWebView.setWebChromeClient(new WebChromeClient());
+            miniWebView.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                    if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
+                        view.loadUrl(url);
+                        return true;
+                    }
+                    return false;
+                }
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    try {
+                        if (Build.VERSION.SDK_INT >= 21) CookieManager.getInstance().flush();
+                        injectCleanMiniVideoCss(view, false);
+                    } catch (Exception ignored) {}
+                }
+            });
+            miniWebView.loadUrl(mediaSlots.getVideoUrl());
+            miniVideoContainer.addView(miniWebView);
+
+            Button bBack = makeCompactBtn("◄", palette.btnBg, palette.textPrimary);
+            bBack.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.5f));
+            bBack.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { if (miniWebView != null && miniWebView.canGoBack()) miniWebView.goBack(); }
+            });
+
+            Button bSearch = makeCompactBtn("Buscar", palette.btnBg, palette.textPrimary);
+            LinearLayout.LayoutParams bsLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
+            bsLp.leftMargin = dp(4);
+            bSearch.setLayoutParams(bsLp);
+            bSearch.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { openYoutubeQuickSearchDialog(); }
+            });
+
+            Button bExpand = makeCompactBtn("Expandir", palette.accent, Color.parseColor("#0A0E14"));
+            LinearLayout.LayoutParams bfLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.0f);
+            bfLp.leftMargin = dp(4);
+            bExpand.setLayoutParams(bfLp);
+            bExpand.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { openFullscreenWebDialog(); }
+            });
+
+            Button bStop = makeCompactBtn("Parar", palette.btnBg, Color.parseColor("#FF5252"));
+            LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.8f);
+            stLp.leftMargin = dp(4);
+            bStop.setLayoutParams(stLp);
+            bStop.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    miniWebActive = false;
+                    releaseMiniVideoViews();
+                    renderMiniVideoSlot();
+                }
+            });
+
+            videoActionBar.addView(bBack);
+            videoActionBar.addView(bSearch);
+            videoActionBar.addView(bExpand);
+            videoActionBar.addView(bStop);
+            return;
+        }
+
+        if (MediaSlotConfig.VIDEO_LOCAL_MP4.equals(mode)) {
+            final String path = mediaSlots.getLocalVideoPath();
+            File vf = new File(path);
+            if (vf.exists()) {
+                miniVideoView = new VideoView(this);
+                miniVideoView.setLayoutParams(new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+                miniVideoView.setVideoPath(path);
+                miniVideoView.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                    @Override public void onPrepared(MediaPlayer mp) {
+                        mp.setLooping(true);
+                        miniVideoView.start();
+                    }
+                });
+                miniVideoContainer.addView(miniVideoView);
+
+                Button bPlay = makeCompactBtn("▶ / ⏸", palette.accent, Color.parseColor("#0A0E14"));
+                bPlay.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+                bPlay.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (miniVideoView != null) {
+                            if (miniVideoView.isPlaying()) miniVideoView.pause(); else miniVideoView.start();
+                        }
+                    }
+                });
+
+                Button bChg = makeCompactBtn("Trocar MP4", palette.btnBg, palette.textPrimary);
+                LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                chLp.leftMargin = dp(6);
+                bChg.setLayoutParams(chLp);
+                bChg.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { openLocalVideoPicker(); }
+                });
+                videoActionBar.addView(bPlay);
+                videoActionBar.addView(bChg);
+                return;
+            }
+        }
+
+        // Native Video / TV App Mode (YouTube/ReVanced, The TV, Globoplay, Netflix, SBT, etc.)
+        final String pkg = mediaSlots.resolvePreferredVideoPackage(appRegistry);
+        final String appName = appRegistry.getAppLabel(pkg);
+        if (tvVideoHeaderTitle != null) {
+            tvVideoHeaderTitle.setText("VÍDEO • " + appName.toUpperCase(new Locale("pt", "BR")));
+        }
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(10), dp(8), dp(10), dp(8));
+        box.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        ivVideoThumb = new ImageView(this);
+        ivVideoThumb.setLayoutParams(new LinearLayout.LayoutParams(dp(64), dp(64)));
+        ivVideoThumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        Drawable ic = appRegistry.getAppIcon(pkg);
+        if (ic != null) {
+            ivVideoThumb.setImageDrawable(ic);
+            box.addView(ivVideoThumb);
+        } else {
+            TextView vBadge = new TextView(this);
+            vBadge.setLayoutParams(new LinearLayout.LayoutParams(dp(64), dp(64)));
+            vBadge.setGravity(Gravity.CENTER);
+            vBadge.setText("▶");
+            vBadge.setTextColor(palette.accent);
+            vBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+            vBadge.setBackground(makeRounded(palette.btnBg, palette.accent, 16, 2));
+            box.addView(vBadge);
+        }
+
+        tvVideoTitleOverlay = new TextView(this);
+        tvVideoTitleOverlay.setText(appName + " (Já Logado)");
+        tvVideoTitleOverlay.setTextColor(palette.textPrimary);
+        tvVideoTitleOverlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tvVideoTitleOverlay.setTypeface(null, Typeface.BOLD);
+        tvVideoTitleOverlay.setGravity(Gravity.CENTER);
+        tvVideoTitleOverlay.setSingleLine(true);
+        tvVideoTitleOverlay.setEllipsize(TextUtils.TruncateAt.END);
+        tvVideoTitleOverlay.setPadding(0, dp(6), 0, 0);
+        box.addView(tvVideoTitleOverlay);
+
+        tvVideoStatus = new TextView(this);
+        tvVideoStatus.setText("Abra o vídeo e aperte Home para ficar em miniatura (PiP) aqui");
+        tvVideoStatus.setTextColor(palette.textSecondary);
+        tvVideoStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvVideoStatus.setGravity(Gravity.CENTER);
+        tvVideoStatus.setPadding(dp(6), dp(3), dp(6), dp(6));
+        box.addView(tvVideoStatus);
+
+        TextView btnPipCfg = new TextView(this);
+        btnPipCfg.setText("Configurar PiP");
+        btnPipCfg.setTextColor(palette.accent2);
+        btnPipCfg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        btnPipCfg.setTypeface(null, Typeface.BOLD);
+        btnPipCfg.setPadding(dp(12), dp(4), dp(12), dp(4));
+        btnPipCfg.setBackground(makeRounded(palette.btnBg, palette.cardStroke, 10, 1));
+        btnPipCfg.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        btnPipCfg.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openPipSettingsForPackage(pkg); }
+        });
+        box.addView(btnPipCfg);
+
+        box.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!appRegistry.launchPackage(pkg)) {
+                    Toast.makeText(MainActivity.this, appName + " não encontrado — escolha outro app", Toast.LENGTH_SHORT).show();
+                    openVideoPickerDialog();
+                }
+            }
+        });
+        miniVideoContainer.addView(box);
+
+        Button bVPrev = makeCompactBtn("<<", palette.btnBg, palette.textPrimary);
+        bVPrev.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.7f));
+        bVPrev.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { MediaMonitorService.sendMediaCommand(MainActivity.this, pkg, KeyEvent.KEYCODE_MEDIA_PREVIOUS); }
+        });
+
+        Button bVPlay = makeCompactBtn("▶ / ⏸", palette.btnBg, palette.accent);
+        LinearLayout.LayoutParams vpLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
+        vpLp.leftMargin = dp(5);
+        bVPlay.setLayoutParams(vpLp);
+        bVPlay.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { MediaMonitorService.sendMediaCommand(MainActivity.this, pkg, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); }
+        });
+
+        Button bVOpen = makeCompactBtn("Abrir / PiP", palette.accent, Color.parseColor("#0A0E14"));
+        LinearLayout.LayoutParams voLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.4f);
+        voLp.leftMargin = dp(5);
+        bVOpen.setLayoutParams(voLp);
+        bVOpen.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!appRegistry.launchPackage(pkg)) {
+                    Toast.makeText(MainActivity.this, appName + " não instalado", Toast.LENGTH_SHORT).show();
+                    openVideoPickerDialog();
+                }
+            }
+        });
+
+        videoActionBar.addView(bVPrev);
+        videoActionBar.addView(bVPlay);
+        videoActionBar.addView(bVOpen);
+        updateVideoAppMetaIfNeeded();
+    }
+
+    private void injectCleanMiniVideoCss(WebView view, boolean expanded) {
+        if (view == null) return;
+        // Hide YouTube mobile bottom nav bar in compact mode so video fills the card cleanly
+        String css = expanded
+                ? "ytm-pivot-bar-renderer{display:flex !important;}"
+                : "ytm-pivot-bar-renderer,.pivot-bar-renderer,ytm-app-banner{display:none !important;} body{padding-bottom:0 !important;}";
+        String js = "(function(){"
+                + "var id='regiscar_yt_css';"
+                + "var st=document.getElementById(id);"
+                + "if(!st){st=document.createElement('style');st.id=id;document.head.appendChild(st);}"
+                + "st.innerHTML='" + css + "';"
+                + "if(!(" + expanded + ") && location.pathname.indexOf('/watch')===0){window.scrollTo(0,0);}"
+                + "})();";
+        try {
+            view.evaluateJavascript(js, null);
+        } catch (Exception ignored) {}
+    }
+
+    private void openYoutubeQuickSearchDialog() {
+        final EditText input = new EditText(this);
+        input.setHint("Digite música, clipe ou canal (ex: SBT ao vivo, sertanejo)");
+        input.setSingleLine(true);
+        new AlertDialog.Builder(this)
+                .setTitle("Buscar Vídeo no YouTube (toca dentro do card)")
+                .setView(input)
+                .setPositiveButton("Buscar", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        String q = input.getText().toString().trim();
+                        if (!q.isEmpty() && miniWebView != null) {
+                            String url = "https://m.youtube.com/results?search_query=" + Uri.encode(q);
+                            miniWebView.loadUrl(url);
+                            // Expand automatically so user can pick the video comfortably and then minimize back into card
+                            openFullscreenWebDialog();
+                        }
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void openFullscreenWebDialog() {
+        if (miniWebView == null || miniVideoContainer == null) return;
+
+        // Reparent the EXACT SAME live WebView into a big full-screen dialog so playback NEVER stops!
+        ViewGroup curParent = (ViewGroup) miniWebView.getParent();
+        if (curParent != null) curParent.removeView(miniWebView);
+
+        final FrameLayout bigContainer = new FrameLayout(this);
+        bigContainer.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(520)));
+        bigContainer.setBackgroundColor(Color.parseColor("#070A10"));
+        miniWebView.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        bigContainer.addView(miniWebView);
+        injectCleanMiniVideoCss(miniWebView, true);
+
+        final Runnable restoreToCard = new Runnable() {
+            @Override public void run() {
+                if (miniWebView == null || miniVideoContainer == null) return;
+                ViewGroup p = (ViewGroup) miniWebView.getParent();
+                if (p != null) p.removeView(miniWebView);
+                miniWebView.setLayoutParams(new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                miniVideoContainer.removeAllViews();
+                miniVideoContainer.addView(miniWebView);
+                injectCleanMiniVideoCss(miniWebView, false);
+                try {
+                    if (Build.VERSION.SDK_INT >= 21) CookieManager.getInstance().flush();
+                } catch (Exception ignored) {}
+            }
+        };
+
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("YouTube / Vídeo Expandido (escolha o vídeo e toque em Minimizar no Card)")
+                .setView(bigContainer)
+                .setPositiveButton("Minimizar no Card (Continuar Tocando)", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        restoreToCard.run();
+                    }
+                })
+                .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                    @Override public void onCancel(DialogInterface d) {
+                        restoreToCard.run();
+                    }
+                })
+                .create();
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setLayout(
+                    (int) (getResources().getDisplayMetrics().widthPixels * 0.94f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void openPipSettingsForPackage(String pkg) {
+        try {
+            Intent i = new Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS");
+            if (!TextUtils.isEmpty(pkg)) i.setData(Uri.parse("package:" + pkg));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            return;
+        } catch (Exception ignored) {}
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "Abra Configurações > Apps > Picture-in-picture", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void updateVideoAppMetaIfNeeded() {
+        if (mediaSlots == null || !MediaSlotConfig.VIDEO_APP.equals(mediaSlots.getVideoMode())) return;
+        if (tvVideoTitleOverlay == null || tvVideoStatus == null) return;
+        String pkg = mediaSlots.resolvePreferredVideoPackage(appRegistry);
+        MediaMonitorService.NowPlaying np = MediaMonitorService.querySession(this, pkg);
+        if (np.hasActiveSession && !TextUtils.isEmpty(np.title)) {
+            tvVideoTitleOverlay.setText(np.title);
+            tvVideoStatus.setText((np.isPlaying ? "▶ Tocando agora" : "⏸ Pausado")
+                    + (!TextUtils.isEmpty(np.artist) ? " • " + np.artist : ""));
+            if (np.artwork != null && ivVideoThumb != null) {
+                ivVideoThumb.setImageBitmap(np.artwork);
+            }
+        }
+    }
+
+    private void openVideoPickerDialog() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(16), dp(12), dp(16), dp(12));
+        container.setBackgroundColor(palette.bg);
+        sv.addView(container);
+
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+
+        // Section 1 (TOP): Live Embedded Mini-Player (Plays INSIDE the card — NO floating PiP!)
+        TextView h1 = new TextView(this);
+        h1.setText("PLAYER EMBUTIDO DENTRO DO CARD (YOUTUBE / TV WEB / MP4)");
+        h1.setTextColor(palette.accent);
+        h1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        h1.setTypeface(null, Typeface.BOLD);
+        h1.setPadding(0, 0, 0, dp(6));
+        container.addView(h1);
+
+        for (final MediaSlotConfig.WebChannel ch : MediaSlotConfig.WEB_CHANNELS) {
+            TextView row = makePickerRow(ch.name, "Toca preso dentro do espaço do card (use Expandir para navegar em tela grande)");
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    String m = "yt_home".equals(ch.id) ? MediaSlotConfig.VIDEO_YOUTUBE_MINI : MediaSlotConfig.VIDEO_WEB_CHANNEL;
+                    mediaSlots.setWebVideo(m, ch.name, ch.url);
+                    miniWebActive = true;
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    renderMiniVideoSlot();
+                }
+            });
+            container.addView(row);
+        }
+
+        TextView customUrlRow = makePickerRow("Digitar Link / Canal Web (Globo, SBT, IPTV Web...)", "Cole qualquer URL de vídeo/TV web para tocar dentro do card");
+        customUrlRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (dlgRef[0] != null) dlgRef[0].dismiss();
+                openCustomVideoUrlDialog();
+            }
+        });
+        container.addView(customUrlRow);
+
+        TextView localMp4Row = makePickerRow("Vídeo Local MP4 (Memória / Pendrive)", "Reproduz MP4 de /RegisCar/videos, /Movies ou /Download dentro do card");
+        localMp4Row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (dlgRef[0] != null) dlgRef[0].dismiss();
+                openLocalVideoPicker();
+            }
+        });
+        container.addView(localMp4Row);
+
+        // Section 2: External Installed Apps (Optional)
+        TextView h2 = new TextView(this);
+        h2.setText("ATALHO PARA APPS EXTERNOS (THE TV, GLOBOPLAY, NETFLIX, SBT...)");
+        h2.setTextColor(palette.accent2);
+        h2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        h2.setTypeface(null, Typeface.BOLD);
+        h2.setPadding(0, dp(14), 0, dp(6));
+        container.addView(h2);
+
+        List<AppRegistry.AppItem> allApps = appRegistry.loadAllLaunchableApps();
+        for (final AppRegistry.AppItem app : allApps) {
+            String low = (app.label + " " + app.packageName).toLowerCase(Locale.US);
+            if (low.contains("youtube") || low.contains("revanced") || low.contains("vanced")
+                    || low.contains("smarttube") || low.contains("netflix") || low.contains("globo")
+                    || low.contains("sbt") || low.contains("the tv") || low.contains("thetv")
+                    || low.contains("unitv") || low.contains("iptv") || low.contains("tv")
+                    || low.contains("video") || low.contains("disney") || low.contains("prime")
+                    || low.contains("hbo") || low.contains("max") || low.contains("vlc")
+                    || low.contains("mxtech") || low.contains("pluto") || low.contains("twitch")) {
+                TextView row = makePickerRow(app.label, "Abre o app instalado na central");
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        mediaSlots.setVideoApp(app.packageName, app.label);
+                        if (dlgRef[0] != null) dlgRef[0].dismiss();
+                        renderMiniVideoSlot();
+                    }
+                });
+                container.addView(row);
+            }
+        }
+
+        TextView anyAppRow = makePickerRow("Escolher QUALQUER app instalado na central...", "Ver lista completa de " + allApps.size() + " aplicativos");
+        anyAppRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (dlgRef[0] != null) dlgRef[0].dismiss();
+                openAnyVideoAppPicker();
+            }
+        });
+        container.addView(anyAppRow);
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this);
+        b.setTitle("Escolher Player / App de Vídeo");
+        b.setView(sv);
+        b.setNegativeButton("Fechar", null);
+        dlgRef[0] = b.create();
+        dlgRef[0].show();
+    }
+
+    private void openAnyVideoAppPicker() {
+        final List<AppRegistry.AppItem> apps = appRegistry.loadAllLaunchableApps();
+        String[] labels = new String[apps.size()];
+        for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).label;
+        new AlertDialog.Builder(this)
+                .setTitle("Escolher App de Vídeo / TV")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        mediaSlots.setVideoApp(apps.get(which).packageName, apps.get(which).label);
+                        renderMiniVideoSlot();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void openCustomVideoUrlDialog() {
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setHint("https://m.youtube.com ou link do canal");
+        input.setText(mediaSlots.getVideoUrl());
+        new AlertDialog.Builder(this)
+                .setTitle("Link de Vídeo / Canal Web")
+                .setView(input)
+                .setPositiveButton("Abrir no Mini-Player", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        String url = input.getText().toString().trim();
+                        if (!url.isEmpty()) {
+                            if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://" + url;
+                            mediaSlots.setWebVideo(MediaSlotConfig.VIDEO_WEB_CHANNEL, "TV / Web", url);
+                            renderMiniVideoSlot();
+                        }
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void openLocalVideoPicker() {
+        final List<File> vids = MediaSlotConfig.scanLocalVideos();
+        if (vids.isEmpty()) {
+            Toast.makeText(this, "Coloque arquivos .mp4 em /sdcard/RegisCar/videos ou /sdcard/Movies", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] names = new String[vids.size()];
+        for (int i = 0; i < vids.size(); i++) names[i] = vids.get(i).getName();
+        new AlertDialog.Builder(this)
+                .setTitle("Escolher Vídeo Local (MP4)")
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        File f = vids.get(which);
+                        mediaSlots.setLocalVideo(f.getAbsolutePath(), f.getName());
+                        renderMiniVideoSlot();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private TextView makePickerRow(String title, String sub) {
+        TextView tv = new TextView(this);
+        tv.setText(title + "\n" + sub);
+        tv.setTextColor(palette.textPrimary);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setPadding(dp(12), dp(9), dp(12), dp(9));
+        tv.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 10, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(6);
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    private Button makeCompactBtn(String text, int bgColor, int fgColor) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(fgColor);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setPadding(dp(4), 0, dp(4), 0);
+        b.setBackground(makeRounded(bgColor, palette.cardStroke, 10, 1));
+        return b;
+    }
+
+    private void applySelectedCar() {
+        if (carCatalog == null || carRoadView == null) return;
+        CarCatalog.CarModel selected = carCatalog.getSelectedCar();
+        Bitmap bmp = carCatalog.loadBitmap(selected, 560);
+        if (currentCarBitmap != null && !currentCarBitmap.isRecycled()) {
+            currentCarBitmap.recycle();
+        }
+        currentCarBitmap = bmp;
+        carRoadView.setCarBitmap(bmp);
+        carRoadView.setThemeColors(palette.accent, palette.cardBg);
+        if (tvCarNameBadge != null) {
+            tvCarNameBadge.setText(selected.name + "  ▾");
+        }
+    }
+
+    private void openCarPickerDialog() {
+        final List<CarCatalog.CarModel> cars = carCatalog.getAllCars();
+        final String currentId = carCatalog.getSelectedCarId();
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(16), dp(14), dp(16), dp(14));
+        container.setBackgroundColor(palette.bg);
+        sv.addView(container);
+
+        TextView tip = new TextView(this);
+        tip.setText("Escolha o carro exibido na estrada do velocímetro ou busque novos modelos online:");
+        tip.setTextColor(palette.textSecondary);
+        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tip.setPadding(0, 0, 0, dp(10));
+        container.addView(tip);
+
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+
+        Button btnSearchOnline = makeTileBtn("Buscar Foto de Carro na Internet (Garagem)", palette.accent, Color.parseColor("#0A0E14"));
+        LinearLayout.LayoutParams soBtnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        soBtnLp.bottomMargin = dp(10);
+        btnSearchOnline.setLayoutParams(soBtnLp);
+        btnSearchOnline.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (dlgRef[0] != null) dlgRef[0].dismiss();
+                openConfigScreen(ConfigActivity.TAB_GARAGE);
+            }
+        });
+        container.addView(btnSearchOnline);
+
+        for (int i = 0; i < cars.size(); i++) {
+            final CarCatalog.CarModel car = cars.get(i);
+            boolean isSelected = car.id.equals(currentId);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(10), dp(14), dp(10));
+            row.setBackground(makeRounded(
+                    palette.cardBg,
+                    isSelected ? palette.accent : palette.cardStroke,
+                    14,
+                    isSelected ? 2 : 1
+            ));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) rlp.topMargin = dp(8);
+            row.setLayoutParams(rlp);
+
+            ImageView thumb = new ImageView(this);
+            thumb.setLayoutParams(new LinearLayout.LayoutParams(dp(84), dp(84)));
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            Bitmap tb = carCatalog.loadBitmap(car, 180);
+            if (tb != null) thumb.setImageBitmap(tb);
+            row.addView(thumb);
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            ilp.leftMargin = dp(14);
+            info.setLayoutParams(ilp);
+
+            TextView tvName = new TextView(this);
+            tvName.setText(car.name);
+            tvName.setTextColor(isSelected ? palette.accent : palette.textPrimary);
+            tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            tvName.setTypeface(null, Typeface.BOLD);
+            info.addView(tvName);
+
+            TextView tvSub = new TextView(this);
+            tvSub.setText(car.subtitle);
+            tvSub.setTextColor(palette.textSecondary);
+            tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tvSub.setPadding(0, dp(3), 0, 0);
+            info.addView(tvSub);
+            row.addView(info);
+
+            if (isSelected) {
+                TextView activeTag = new TextView(this);
+                activeTag.setText("ATIVO");
+                activeTag.setTextColor(Color.parseColor("#0A0E14"));
+                activeTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                activeTag.setTypeface(null, Typeface.BOLD);
+                activeTag.setPadding(dp(10), dp(4), dp(10), dp(4));
+                activeTag.setBackground(makeRounded(palette.accent, palette.accent, 10, 1));
+                row.addView(activeTag);
+            }
+
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    carCatalog.setSelectedCarId(car.id);
+                    applySelectedCar();
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    Toast.makeText(MainActivity.this, "Carro selecionado: " + car.name, Toast.LENGTH_SHORT).show();
+                }
+            });
+            container.addView(row);
+        }
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this);
+        b.setTitle("Garagem RegisCar — Escolher Carro");
+        b.setView(sv);
+        b.setNegativeButton("Fechar", null);
+        dlgRef[0] = b.create();
+        dlgRef[0].show();
+    }
+
+    // ---- TOP BAR SYSTEM CONTROLS (K4811 NWD HARDWARE + FALLBACKS) ----
+    private void triggerScreenOff() {
+        // 1. Try native NWD K4811 ScreenOffActivity / Backlight switch
+        try {
+            Intent bl = new Intent("com.nwd.action.ACTION_SET_BACKLIGHT_SWITCH");
+            bl.putExtra("extra_backlight_switch", false);
+            sendBroadcast(bl);
+        } catch (Exception ignored) {}
+
+        if (launchComponentIfPresent("com.nwd.screenoff", "com.nwd.screenoff.ScreenOffActivity")) return;
+
+        // 2. Clean built-in pitch-black fullscreen overlay (tap anywhere to wake back up)
+        final WindowManager.LayoutParams origLp = getWindow().getAttributes();
+        final float origBright = origLp.screenBrightness;
+        origLp.screenBrightness = 0.01f;
+        getWindow().setAttributes(origLp);
+
+        FrameLayout black = new FrameLayout(this);
+        black.setBackgroundColor(Color.BLACK);
+        TextView hint = new TextView(this);
+        hint.setText("Tela apagada • Toque em qualquer lugar para acender");
+        hint.setTextColor(Color.parseColor("#2A2A2A"));
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        hint.setGravity(Gravity.CENTER);
+        black.addView(hint, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+                .setView(black)
+                .setCancelable(true)
+                .create();
+        View.OnClickListener wake = new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    Intent blOn = new Intent("com.nwd.action.ACTION_SET_BACKLIGHT_SWITCH");
+                    blOn.putExtra("extra_backlight_switch", true);
+                    sendBroadcast(blOn);
+                } catch (Exception ignored) {}
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.screenBrightness = origBright;
+                getWindow().setAttributes(lp);
+                dlg.dismiss();
+            }
+        };
+        black.setOnClickListener(wake);
+        dlg.setOnCancelListener(new DialogInterface.OnCancelListener() {
+            @Override public void onCancel(DialogInterface d) {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.screenBrightness = origBright;
+                getWindow().setAttributes(lp);
+            }
+        });
+        dlg.show();
+    }
+
+    private void triggerClearMemoryAndCache() {
+        // 1. Clean internal app cache + trigger GC
+        long freedBytes = deleteDirContents(getCacheDir());
+        System.gc();
+
+        // 2. Launch native K4811 OneKeyClear or CacheClear if installed
+        boolean launchedNwd = appRegistry.launchPackage("com.nwd.android.onekeyclear", "com.nwd.android.cacheclear");
+
+        // 3. Report available RAM
+        String ramMsg = "";
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                long freeMb = mi.availMem / (1024L * 1024L);
+                long totalMb = mi.totalMem / (1024L * 1024L);
+                ramMsg = " • RAM livre: " + freeMb + "/" + totalMb + " MB";
+            }
+        } catch (Exception ignored) {}
+
+        Toast.makeText(this,
+                (launchedNwd ? "Limpeza de memória K4811 executada" : "Cache limpo (" + (freedBytes / 1024L) + " KB)") + ramMsg,
+                Toast.LENGTH_LONG).show();
+    }
+
+    private long deleteDirContents(File dir) {
+        if (dir == null || !dir.exists()) return 0;
+        long bytes = 0;
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
+        for (File f : files) {
+            if (f.isDirectory()) {
+                bytes += deleteDirContents(f);
+                f.delete();
+            } else {
+                bytes += f.length();
+                f.delete();
+            }
+        }
+        return bytes;
+    }
+
+    private void confirmPowerOffHeadUnit() {
+        new AlertDialog.Builder(this)
+                .setTitle("Desligar Central (Standby)")
+                .setMessage("Deseja desligar a tela e silenciar a central (Standby)?")
+                .setPositiveButton("Desligar", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        try {
+                            // 1. Mute audio + send NWD MCU Power / Standby key & backlight off
+                            Intent mute = new Intent("com.nwd.action.ACTION_SET_MUTE");
+                            mute.putExtra("extra_mute", true);
+                            sendBroadcast(mute);
+
+                            Intent osPower = new Intent("com.nwd.action.ACTION_OS_KEY_VALUE");
+                            osPower.putExtra("extra_key_value", (byte) 0); // OsKeyValue.POWER = 0
+                            sendBroadcast(osPower);
+
+                            Intent mcuPower = new Intent("com.nwd.action.ACTION_KEY_VALUE");
+                            mcuPower.putExtra("extra_key_type", (byte) 1);
+                            mcuPower.putExtra("extra_key_value", (byte) 0);
+                            sendBroadcast(mcuPower);
+
+                            Intent bl = new Intent("com.nwd.action.ACTION_SET_BACKLIGHT_SWITCH");
+                            bl.putExtra("extra_backlight_switch", false);
+                            sendBroadcast(bl);
+                        } catch (Exception ignored) {}
+                        triggerScreenOff();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private boolean launchComponentIfPresent(String pkg, String cls) {
+        try {
+            Intent i = new Intent();
+            i.setClassName(pkg, cls);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (getPackageManager().resolveActivity(i, 0) != null) {
+                startActivity(i);
+                return true;
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    private void openConfigScreen(int initialTab) {
+        Intent i = new Intent(this, ConfigActivity.class);
+        i.putExtra(ConfigActivity.EXTRA_INITIAL_TAB, initialTab);
+        startActivity(i);
+    }
+
+    private void updateBordoPill(double distKm, long durSec, boolean active) {
+        if (tvBordoPill == null) return;
+        if (active) {
+            tvBordoPill.setText(String.format(new Locale("pt", "BR"), "Em trajeto: %.1f km • %s",
+                    distKm, TripComputerStore.formatDuration(durSec)));
+        } else {
+            tvBordoPill.setText("Bordo");
+        }
+    }
+
+    private final Runnable hideBannerRunnable = new Runnable() {
+        @Override public void run() {
+            if (tripBannerRow != null) tripBannerRow.setVisibility(View.GONE);
+        }
+    };
+
+    private void showLastTripBanner(TripComputerStore.TripRecord prev, boolean newTripStarting) {
+        if (tripBannerRow == null || tvTripBannerText == null) return;
+        Locale br = new Locale("pt", "BR");
+        String msg;
+        if (prev != null) {
+            SimpleDateFormat df = new SimpleDateFormat("dd/MM HH:mm", br);
+            String prefix = newTripStarting ? "Novo trajeto iniciado! Último percurso: " : "Último percurso: ";
+            msg = prefix + String.format(br, "%.2f km • %s (%s)",
+                    prev.distanceKm, TripComputerStore.formatDuration(prev.durationSec), df.format(new Date(prev.startTimeMs)));
+        } else if (newTripStarting) {
+            msg = "Novo trajeto iniciado! Gravando distância e tempo automaticamente pelo GPS.";
+        } else {
+            return;
+        }
+        tvTripBannerText.setText(msg);
+        tripBannerRow.setVisibility(View.VISIBLE);
+        uiHandler.removeCallbacks(hideBannerRunnable);
+        uiHandler.postDelayed(hideBannerRunnable, 14000);
+    }
+
+    private void openThemePickerDialog() {
+        String[] names = new String[ThemeConfig.THEMES.length];
+        for (int i = 0; i < ThemeConfig.THEMES.length; i++) {
+            names[i] = ThemeConfig.THEMES[i].name;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Escolher Tema do RegisCar Launcher")
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        themeConfig.setTheme(ThemeConfig.THEMES[which].id);
+                        buildDashboard();
+                        Toast.makeText(MainActivity.this, "Tema aplicado: " + ThemeConfig.THEMES[which].name, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Fechar", null)
+                .show();
+    }
+
+    private void openDockAppPicker(final int slot) {
+        final List<AppRegistry.AppItem> apps = appRegistry.loadAllLaunchableApps();
+        String[] labels = new String[apps.size()];
+        for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).label;
+
+        new AlertDialog.Builder(this)
+                .setTitle("Escolher app para o atalho #" + (slot + 1))
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        appRegistry.setDockPackage(slot, apps.get(which).packageName);
+                        rebuildDock();
+                        Toast.makeText(MainActivity.this, "Fixado: " + apps.get(which).label, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void openAllAppsDrawer() {
+        final List<AppRegistry.AppItem> apps = appRegistry.loadAllLaunchableApps();
+        ScrollView sv = new ScrollView(this);
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(16), dp(16), dp(16), dp(16));
+        container.setBackgroundColor(palette.bg);
+        sv.addView(container);
+
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        int cols = 5;
+        int rows = (apps.size() + cols - 1) / cols;
+        for (int r = 0; r < rows; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(104));
+            if (r > 0) rlp.topMargin = dp(8);
+            row.setLayoutParams(rlp);
+
+            for (int c = 0; c < cols; c++) {
+                int idx = r * cols + c;
+                if (idx >= apps.size()) {
+                    View empty = new View(this);
+                    empty.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+                    row.addView(empty);
+                    continue;
+                }
+                final AppRegistry.AppItem item = apps.get(idx);
+                LinearLayout tile = new LinearLayout(this);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setGravity(Gravity.CENTER);
+                tile.setPadding(dp(6), dp(6), dp(6), dp(6));
+                tile.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 12, 1));
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (c > 0) tlp.leftMargin = dp(8);
+                tile.setLayoutParams(tlp);
+
+                ImageView iv = new ImageView(this);
+                iv.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
+                if (item.icon != null) iv.setImageDrawable(item.icon);
+                tile.addView(iv);
+
+                TextView tv = new TextView(this);
+                tv.setText(item.label);
+                tv.setTextColor(palette.textPrimary);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                tv.setGravity(Gravity.CENTER);
+                tv.setSingleLine(true);
+                tv.setEllipsize(TextUtils.TruncateAt.END);
+                tv.setPadding(0, dp(4), 0, 0);
+                tile.addView(tv);
+
+                tile.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (dlgRef[0] != null) dlgRef[0].dismiss();
+                        appRegistry.launchPackage(item.packageName);
+                    }
+                });
+                row.addView(tile);
+            }
+            container.addView(row);
+        }
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this);
+        b.setTitle("Aplicativos Instalados (" + apps.size() + ")");
+        b.setView(sv);
+        b.setNegativeButton("Fechar", null);
+        dlgRef[0] = b.create();
+        dlgRef[0].show();
+    }
+
+    // ---- UI Helpers ----
+    private LinearLayout makeDashCard() {
+        LinearLayout ll = new LinearLayout(this);
+        ll.setOrientation(LinearLayout.VERTICAL);
+        ll.setPadding(dp(16), dp(14), dp(16), dp(14));
+        ll.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 18, 2));
+        return ll;
+    }
+
+    private TextView makeSectionTitle(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(palette.textSecondary);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setGravity(Gravity.CENTER);
+        tv.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return tv;
+    }
+
+    private TextView makeTopPill(String text, int bgColor, int fgColor) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(fgColor);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setPadding(dp(12), dp(6), dp(12), dp(6));
+        tv.setBackground(makeRounded(bgColor, palette.cardStroke, 14, 1));
+        return tv;
+    }
+
+    private Button makeTileBtn(String text, int bgColor, int fgColor) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(fgColor);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setBackground(makeRounded(bgColor, palette.cardStroke, 12, 1));
+        return b;
+    }
+
+    private GradientDrawable makeRounded(int fillColor, int strokeColor, int radiusDp, int strokeDp) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(fillColor);
+        gd.setCornerRadius(dp(radiusDp));
+        if (strokeDp > 0) gd.setStroke(dp(strokeDp), strokeColor);
+        return gd;
+    }
+
+    private void addMarginStart(View v, int dpVal) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(dpVal);
+        v.setLayoutParams(lp);
+    }
+
+    private int dp(int val) { return Math.round(val * getResources().getDisplayMetrics().density); }
+}
