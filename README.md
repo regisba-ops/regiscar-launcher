@@ -31,3 +31,7 @@ powershell -ExecutionPolicy Bypass -File ".\build_apk.ps1"
 ```
 
 > **Segurança:** A chave de assinatura (`regiscar_launcher.jks`) nunca é incluída no repositório GitHub (listada no `.gitignore`).
+
+## Licença (Código Aberto)
+
+Este projeto é distribuído sob a licença **[MIT](LICENSE)** — você pode usar, estudar, modificar e compartilhar o código-fonte livremente mantendo os créditos originais.
