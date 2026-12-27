@@ -32,6 +32,10 @@ powershell -ExecutionPolicy Bypass -File ".\build_apk.ps1"
 
 > **Segurança:** A chave de assinatura (`regiscar_launcher.jks`) nunca é incluída no repositório GitHub (listada no `.gitignore`).
 
+## Aplicativo Companheiro
+
+- **[K4811 Rádio com Logomarcas](https://github.com/regisba-ops/k4811-radio)** — App próprio de Rádio FM/AM em código aberto integrado ao widget central do RegisCar Launcher.
+
 ## Licença (Código Aberto)
 
 Este projeto é distribuído sob a licença **[MIT](LICENSE)** — você pode usar, estudar, modificar e compartilhar o código-fonte livremente mantendo os créditos originais.
