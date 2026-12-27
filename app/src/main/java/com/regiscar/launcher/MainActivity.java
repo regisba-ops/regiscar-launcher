@@ -1223,14 +1223,14 @@ public class MainActivity extends Activity {
 
         rootLayout.addView(cardsRow);
 
-        // 3. BOTTOM CUSTOMIZABLE DOCK BAR
+        // 3. BOTTOM CUSTOMIZABLE DOCK BAR (12 slots + Todos Apps)
         dockRow = new LinearLayout(this);
         dockRow.setOrientation(LinearLayout.HORIZONTAL);
         dockRow.setGravity(Gravity.CENTER_VERTICAL);
-        dockRow.setPadding(dp(12), dp(8), dp(12), dp(8));
+        dockRow.setPadding(dp(8), dp(6), dp(8), dp(6));
         dockRow.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 18, 1));
         dockRow.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(88)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(84)));
         rootLayout.addView(dockRow);
 
         setContentView(rootLayout);
@@ -1247,8 +1247,9 @@ public class MainActivity extends Activity {
         for (int i = 0; i < AppRegistry.DOCK_SLOTS; i++) {
             final int slot = i;
             final String pkg = appRegistry.getDockPackage(slot);
-            String label = appRegistry.getAppLabel(pkg);
-            Drawable icon = appRegistry.getAppIcon(pkg);
+            final boolean isEmpty = (pkg == null || pkg.isEmpty());
+            String label = isEmpty ? "Adicionar" : appRegistry.getAppLabel(pkg);
+            Drawable icon = isEmpty ? null : appRegistry.getAppIcon(pkg);
 
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
@@ -1258,35 +1259,35 @@ public class MainActivity extends Activity {
 
             if (icon != null) {
                 ImageView iv = new ImageView(this);
-                iv.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+                iv.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
                 iv.setImageDrawable(icon);
                 item.addView(iv);
             } else {
                 TextView badge = new TextView(this);
-                badge.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+                badge.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
                 badge.setGravity(Gravity.CENTER);
-                badge.setText(label.length() > 0 ? label.substring(0, 1).toUpperCase(Locale.US) : "+");
-                badge.setTextColor(palette.textSecondary);
-                badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+                badge.setText(isEmpty ? "+" : (label.length() > 0 ? label.substring(0, 1).toUpperCase(Locale.US) : "+"));
+                badge.setTextColor(isEmpty ? palette.accent : palette.textSecondary);
+                badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, isEmpty ? 20 : 17);
                 badge.setTypeface(null, Typeface.BOLD);
-                badge.setBackground(makeRounded(palette.btnBg, palette.cardStroke, 12, 1));
+                badge.setBackground(makeRounded(palette.btnBg, isEmpty ? palette.cardStroke : palette.cardStroke, 12, 1));
                 item.addView(badge);
             }
 
             TextView tv = new TextView(this);
             tv.setText(label);
-            tv.setTextColor(palette.textPrimary);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tv.setTextColor(isEmpty ? palette.textSecondary : palette.textPrimary);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
             tv.setGravity(Gravity.CENTER);
-            tv.setPadding(dp(4), dp(2), dp(4), 0);
+            tv.setPadding(dp(2), dp(2), dp(2), 0);
             item.addView(tv);
 
             item.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    if (!appRegistry.launchPackage(pkg)) {
+                    if (isEmpty || !appRegistry.launchPackage(pkg)) {
                         openDockAppPicker(slot);
                     }
                 }
@@ -1306,22 +1307,23 @@ public class MainActivity extends Activity {
         allBtn.setOrientation(LinearLayout.VERTICAL);
         allBtn.setGravity(Gravity.CENTER);
         allBtn.setBackground(makeRounded(palette.btnBg, palette.accent, 14, 1));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
-        alp.leftMargin = dp(8);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.05f);
+        alp.leftMargin = dp(4);
         allBtn.setLayoutParams(alp);
 
         ImageView allIcon = new ImageView(this);
-        allIcon.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
+        allIcon.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         allIcon.setImageDrawable(BrandIcons.createAllAppsDrawable(this, dp(56), palette.accent));
         allBtn.addView(allIcon);
 
         TextView gridSub = new TextView(this);
         gridSub.setText("Todos Apps");
         gridSub.setTextColor(palette.accent);
-        gridSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        gridSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         gridSub.setTypeface(null, Typeface.BOLD);
+        gridSub.setSingleLine(true);
         gridSub.setGravity(Gravity.CENTER);
-        gridSub.setPadding(dp(4), dp(2), dp(4), 0);
+        gridSub.setPadding(dp(2), dp(2), dp(2), 0);
         allBtn.addView(gridSub);
 
         allBtn.setOnClickListener(new View.OnClickListener() {
@@ -2937,18 +2939,30 @@ public class MainActivity extends Activity {
         String[] labels = new String[apps.size()];
         for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).label;
 
-        new AlertDialog.Builder(this)
+        String curPkg = appRegistry.getDockPackage(slot);
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle("Escolher app para o atalho #" + (slot + 1))
                 .setItems(labels, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         appRegistry.setDockPackage(slot, apps.get(which).packageName);
                         rebuildDock();
-                        Toast.makeText(MainActivity.this, "Fixado: " + apps.get(which).label, Toast.LENGTH_SHORT).show();
+                        Toast.makeText(MainActivity.this, "Fixado no atalho #" + (slot + 1) + ": " + apps.get(which).label, Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton("Cancelar", null)
-                .show();
+                .setNegativeButton("Cancelar", null);
+
+        if (curPkg != null && !curPkg.isEmpty()) {
+            b.setNeutralButton("Remover Atalho (+)", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    appRegistry.setDockPackage(slot, "");
+                    rebuildDock();
+                    Toast.makeText(MainActivity.this, "Atalho #" + (slot + 1) + " liberado", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+        b.show();
     }
 
     private void openAllAppsDrawer() {

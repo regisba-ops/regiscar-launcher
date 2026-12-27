@@ -20,7 +20,7 @@ public class AppRegistry {
     }
 
     private static final String PREFS = "regiscar_dock_prefs";
-    public static final int DOCK_SLOTS = 6;
+    public static final int DOCK_SLOTS = 12;
 
     private static final String[] DEFAULT_DOCK_PACKAGES = new String[]{
             "com.lelong.k4811.radio",
@@ -74,9 +74,12 @@ public class AppRegistry {
     }
 
     public String getDockPackage(int slot) {
+        if (prefs.contains("dock_" + slot)) {
+            return prefs.getString("dock_" + slot, "");
+        }
         String def = (slot >= 0 && slot < DEFAULT_DOCK_PACKAGES.length) ? DEFAULT_DOCK_PACKAGES[slot] : "";
-        String pkg = prefs.getString("dock_" + slot, def);
-        if (!isInstalled(pkg)) {
+        if (def.isEmpty()) return "";
+        if (!isInstalled(def)) {
             // Smart fallbacks for common K4811 apps
             if (slot == 0 && isInstalled("com.nwd.radio")) return "com.nwd.radio";
             if (slot == 1 && isInstalled("com.google.android.apps.maps")) return "com.google.android.apps.maps";
@@ -84,11 +87,11 @@ public class AppRegistry {
             if (slot == 2 && isInstalled("com.google.android.youtube")) return "com.google.android.youtube";
             if (slot == 5 && isInstalled("com.android.settings")) return "com.android.settings";
         }
-        return pkg;
+        return def;
     }
 
     public void setDockPackage(int slot, String pkg) {
-        prefs.edit().putString("dock_" + slot, pkg).apply();
+        prefs.edit().putString("dock_" + slot, pkg != null ? pkg : "").apply();
     }
 
     public boolean isInstalled(String pkg) {
