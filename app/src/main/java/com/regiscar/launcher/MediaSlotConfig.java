@@ -97,7 +97,7 @@ public class MediaSlotConfig {
         String mode = getAudioMode();
         if (AUDIO_SPOTIFY.equals(mode)) return "com.spotify.music";
         if (AUDIO_YTMUSIC.equals(mode)) return "com.google.android.apps.youtube.music";
-        if (AUDIO_MP3.equals(mode)) return "com.nwd.android.music.ui";
+        if (AUDIO_MP3.equals(mode)) return "com.regiscar.player";
         if (AUDIO_CUSTOM.equals(mode)) return getCustomAudioPackage();
         return "";
     }

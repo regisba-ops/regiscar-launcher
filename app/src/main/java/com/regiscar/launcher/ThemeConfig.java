@@ -73,4 +73,20 @@ public class ThemeConfig {
         }
         return THEMES[0];
     }
+
+    public String getSpeedoStyle() {
+        return prefs.getString("speedo_style", SpeedometerView.STYLE_DIGITAL);
+    }
+
+    public void setSpeedoStyle(String style) {
+        prefs.edit().putString("speedo_style", style != null ? style : SpeedometerView.STYLE_DIGITAL).apply();
+    }
+
+    public String getWallpaperPreset() {
+        return prefs.getString("wallpaper_preset", "theme");
+    }
+
+    public void setWallpaperPreset(String preset) {
+        prefs.edit().putString("wallpaper_preset", preset != null ? preset : "theme").apply();
+    }
 }

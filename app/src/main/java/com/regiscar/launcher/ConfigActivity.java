@@ -3,11 +3,14 @@ package com.regiscar.launcher;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
@@ -32,6 +35,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
@@ -47,6 +52,7 @@ public class ConfigActivity extends Activity {
     public static final int TAB_REPORTS = 3;
     public static final int TAB_SYSTEM = 4;
     public static final int TAB_UPDATES = 5;
+    private static final int REQ_PICK_WALLPAPER = 505;
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService bg = Executors.newFixedThreadPool(4);
@@ -963,6 +969,120 @@ public class ConfigActivity extends Activity {
         }
         body.addView(themeRow);
 
+        // Speedometer Style selector
+        TextView tSpeedo = new TextView(this);
+        tSpeedo.setText("ESTILO DO VELOCÍMETRO (OU TOQUE NO VELOCÍMETRO NA HOME)");
+        tSpeedo.setTextColor(palette.accent);
+        tSpeedo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tSpeedo.setTypeface(null, Typeface.BOLD);
+        tSpeedo.setPadding(0, dp(14), 0, dp(8));
+        body.addView(tSpeedo);
+
+        LinearLayout speedoRow = new LinearLayout(this);
+        speedoRow.setOrientation(LinearLayout.HORIZONTAL);
+        speedoRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        final String[][] speedoOpts = new String[][]{
+                {SpeedometerView.STYLE_DIGITAL, "Digital Moderno"},
+                {SpeedometerView.STYLE_SPORT, "Esportivo RPM"},
+                {SpeedometerView.STYLE_ANALOG, "Analógico Clássico"}
+        };
+        String curSpeedo = themeConfig.getSpeedoStyle();
+        for (int i = 0; i < speedoOpts.length; i++) {
+            final String stId = speedoOpts[i][0];
+            boolean sel = stId.equals(curSpeedo);
+            Button b = makeBtn(speedoOpts[i][1], sel ? palette.accent : palette.btnBg,
+                    sel ? Color.parseColor("#0A0E14") : palette.textPrimary);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(8);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    themeConfig.setSpeedoStyle(stId);
+                    Toast.makeText(ConfigActivity.this, "Estilo do velocímetro salvo!", Toast.LENGTH_SHORT).show();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            speedoRow.addView(b);
+        }
+        body.addView(speedoRow);
+
+        // Wallpaper selector (presets + custom gallery photo)
+        TextView tWall = new TextView(this);
+        tWall.setText("PAPEL DE PAREDE DO PAINEL");
+        tWall.setTextColor(palette.accent);
+        tWall.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tWall.setTypeface(null, Typeface.BOLD);
+        tWall.setPadding(0, dp(14), 0, dp(8));
+        body.addView(tWall);
+
+        LinearLayout wallRow = new LinearLayout(this);
+        wallRow.setOrientation(LinearLayout.HORIZONTAL);
+        wallRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        final String[][] wallOpts = new String[][]{
+                {"theme", "Cor do Tema"},
+                {"midnight_blue", "Azul Noturno"},
+                {"carbon", "Carbono Escuro"},
+                {"aurora_neon", "Aurora Neon"}
+        };
+        String curWall = themeConfig.getWallpaperPreset();
+        for (int i = 0; i < wallOpts.length; i++) {
+            final String wId = wallOpts[i][0];
+            boolean sel = wId.equals(curWall);
+            Button b = makeBtn(wallOpts[i][1], sel ? palette.accent : palette.btnBg,
+                    sel ? Color.parseColor("#0A0E14") : palette.textPrimary);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    themeConfig.setWallpaperPreset(wId);
+                    Toast.makeText(ConfigActivity.this, "Papel de parede atualizado!", Toast.LENGTH_SHORT).show();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            wallRow.addView(b);
+        }
+        body.addView(wallRow);
+
+        LinearLayout wallPhotoRow = new LinearLayout(this);
+        wallPhotoRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams wprLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        wprLp.topMargin = dp(8);
+        wallPhotoRow.setLayoutParams(wprLp);
+
+        Button bPickPhoto = makeBtn("Escolher Foto da Galeria / Arquivos" + ("custom".equals(curWall) ? "  [ATIVO]" : ""),
+                "custom".equals(curWall) ? palette.accent : palette.btnBg,
+                "custom".equals(curWall) ? Color.parseColor("#0A0E14") : palette.accent2);
+        bPickPhoto.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.4f));
+        bPickPhoto.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                    i.setType("image/*");
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    startActivityForResult(Intent.createChooser(i, "Escolher Papel de Parede"), REQ_PICK_WALLPAPER);
+                } catch (Exception e) {
+                    Toast.makeText(ConfigActivity.this, "Coloque sua imagem em /sdcard/RegisCar/wallpaper.jpg", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        wallPhotoRow.addView(bPickPhoto);
+
+        Button bClearPhoto = makeBtn("Usar Padrão", palette.btnBg, palette.textSecondary);
+        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.6f);
+        cpLp.leftMargin = dp(8);
+        bClearPhoto.setLayoutParams(cpLp);
+        bClearPhoto.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                themeConfig.setWallpaperPreset("theme");
+                Toast.makeText(ConfigActivity.this, "Fundo padrão restaurado!", Toast.LENGTH_SHORT).show();
+                selectTab(TAB_SYSTEM);
+            }
+        });
+        wallPhotoRow.addView(bClearPhoto);
+        body.addView(wallPhotoRow);
+
         Button bCarSet = makeBtn("Abrir Ajustes da Central Android", palette.btnBg, palette.textPrimary);
         LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         l1.topMargin = dp(16);
@@ -1358,6 +1478,51 @@ public class ConfigActivity extends Activity {
                 })
                 .setNegativeButton("Fechar", null)
                 .show();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_WALLPAPER && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            bg.execute(new Runnable() {
+                @Override public void run() {
+                    boolean ok = false;
+                    InputStream in = null;
+                    FileOutputStream fos = null;
+                    try {
+                        File dir = new File(Environment.getExternalStorageDirectory(), "RegisCar");
+                        if (!dir.exists()) dir.mkdirs();
+                        File dst = new File(dir, "wallpaper.jpg");
+                        in = getContentResolver().openInputStream(uri);
+                        if (in != null) {
+                            fos = new FileOutputStream(dst);
+                            byte[] buf = new byte[16384];
+                            int r;
+                            while ((r = in.read(buf)) != -1) fos.write(buf, 0, r);
+                            fos.flush();
+                            ok = true;
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        try { if (in != null) in.close(); } catch (Exception ignored) {}
+                        try { if (fos != null) fos.close(); } catch (Exception ignored) {}
+                    }
+                    final boolean saved = ok;
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            if (saved) {
+                                themeConfig.setWallpaperPreset("custom");
+                                Toast.makeText(ConfigActivity.this, "Papel de parede salvo e aplicado!", Toast.LENGTH_SHORT).show();
+                                selectTab(TAB_SYSTEM);
+                            } else {
+                                Toast.makeText(ConfigActivity.this, "Erro ao copiar imagem selecionada", Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    });
+                }
+            });
+        }
     }
 
     // ---- UI HELPERS ----

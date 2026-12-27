@@ -100,6 +100,13 @@ public class CarCatalog {
                 null
         ));
         list.add(new CarModel(
+                "top04_fiat_argo",
+                "#4 Fiat Argo — Cinza",
+                "Top 2026 Brasil • Hatch • Cinza Silverstone",
+                R.drawable.car_top04_fiat_argo,
+                null
+        ));
+        list.add(new CarModel(
                 "top05_vw_tcross",
                 "#5 VW T-Cross — Prata",
                 "Top 2026 Brasil • SUV • Prata Pyrit",
@@ -111,6 +118,83 @@ public class CarCatalog {
                 "#6 Chevrolet Onix — Preto",
                 "Top 2026 Brasil • Hatch • Preto Ouro Negro",
                 R.drawable.car_top06_chevrolet_onix,
+                null
+        ));
+        list.add(new CarModel(
+                "top07_byd_dolphin_mini",
+                "#7 BYD Dolphin Mini — Verde",
+                "Top 2026 Brasil • Elétrico • Verde Sprout",
+                R.drawable.car_top07_byd_dolphin_mini,
+                null
+        ));
+        list.add(new CarModel(
+                "top08_hyundai_hb20",
+                "#8 Hyundai HB20 — Azul",
+                "Top 2026 Brasil • Hatch • Azul Sapphire",
+                R.drawable.car_top08_hyundai_hb20,
+                null
+        ));
+        list.add(new CarModel(
+                "top09_hyundai_creta",
+                "#9 Hyundai Creta — Branco",
+                "Top 2026 Brasil • SUV • Branco Atlas",
+                R.drawable.car_top09_hyundai_creta,
+                null
+        ));
+        list.add(new CarModel(
+                "top10_vw_saveiro",
+                "#10 VW Saveiro — Prata",
+                "Top 2026 Brasil • Picape • Prata Sirius",
+                R.drawable.car_top10_vw_saveiro,
+                null
+        ));
+        list.add(new CarModel(
+                "top11_fiat_mobi",
+                "#11 Fiat Mobi — Vermelho",
+                "Top 2026 Brasil • Compacto • Vermelho Montecarlo",
+                R.drawable.car_top11_fiat_mobi,
+                null
+        ));
+        list.add(new CarModel(
+                "top12_renault_kwid",
+                "#12 Renault Kwid — Laranja",
+                "Top 2026 Brasil • Compacto • Laranja Ocre",
+                R.drawable.car_top12_renault_kwid,
+                null
+        ));
+        list.add(new CarModel(
+                "top13_chevrolet_tracker",
+                "#13 Chevrolet Tracker — Azul",
+                "Top 2026 Brasil • SUV • Azul Eclipse",
+                R.drawable.car_top13_chevrolet_tracker,
+                null
+        ));
+        list.add(new CarModel(
+                "top15_jeep_compass",
+                "#15 Jeep Compass — Verde",
+                "Top 2026 Brasil • SUV Médio • Verde Recon",
+                R.drawable.car_top15_jeep_compass,
+                null
+        ));
+        list.add(new CarModel(
+                "top16_vw_nivus",
+                "#16 VW Nivus — Cinza",
+                "Top 2026 Brasil • SUV Coupé • Cinza Moonstone",
+                R.drawable.car_top16_vw_nivus,
+                null
+        ));
+        list.add(new CarModel(
+                "top18_toyota_hilux",
+                "#18 Toyota Hilux — Branco",
+                "Top 2026 Brasil • Picape Média • Branco Pérola",
+                R.drawable.car_top18_toyota_hilux,
+                null
+        ));
+        list.add(new CarModel(
+                "top27_toyota_corolla",
+                "#27 Toyota Corolla — Preto",
+                "Top 2026 Brasil • Sedan Médio • Preto Eclipse",
+                R.drawable.car_top27_toyota_corolla,
                 null
         ));
         list.add(new CarModel(

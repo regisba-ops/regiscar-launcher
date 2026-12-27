@@ -89,7 +89,11 @@ public class MainActivity extends Activity {
     private MediaSlotConfig mediaSlots;
     private TripComputerStore tripStore;
     private TripTracker tripTracker;
+    private UpdateManager updateManager;
     private String lastAppliedThemeId = "";
+    private String lastAppliedSpeedoStyle = "";
+    private String lastAppliedWallpaperPreset = "";
+    private String availableUpdateTag = "";
     private AudioManager audioManager;
     private LocationManager locationManager;
     private RadioFeature radioFeature;
@@ -111,12 +115,13 @@ public class MainActivity extends Activity {
     private LinearLayout rootLayout;
     private LinearLayout tripBannerRow;
     private TextView tvTripBannerText, tvBordoPill;
-    private TextView tvClock, tvDate, tvWeather, tvThemeBtn;
+    private TextView tvClock, tvDate, tvWeather, tvThemeBtn, tvConfigBtn;
     private TextView tvLeftHeaderTitle, tvLeftHeaderBtn;
     private LinearLayout leftTabsRow, leftActionRow;
     private FrameLayout leftContentFrame;
     private WebView navWebView;
     private TextView tvSpeedValue, tvSpeedUnit, tvCarNameBadge, tvNavSpeedBadge;
+    private SpeedometerView speedoView;
     private CarRoadView carRoadView;
     private Bitmap currentCarBitmap;
 
@@ -178,6 +183,7 @@ public class MainActivity extends Activity {
                 if (kmh < 2) kmh = 0;
                 curSpeedKmh = kmh;
                 if (tvSpeedValue != null) tvSpeedValue.setText(String.valueOf(curSpeedKmh));
+                if (speedoView != null) speedoView.setSpeedKmh(curSpeedKmh);
                 if (tvNavSpeedBadge != null) tvNavSpeedBadge.setText(curSpeedKmh + " km/h");
                 if (carRoadView != null) carRoadView.setSpeedKmh(curSpeedKmh);
             }
@@ -282,10 +288,13 @@ public class MainActivity extends Activity {
         themeConfig = new ThemeConfig(this);
         palette = themeConfig.getCurrent();
         lastAppliedThemeId = palette.id;
+        lastAppliedSpeedoStyle = themeConfig.getSpeedoStyle();
+        lastAppliedWallpaperPreset = themeConfig.getWallpaperPreset();
         appRegistry = new AppRegistry(this);
         carCatalog = new CarCatalog(this);
         mediaSlots = new MediaSlotConfig(this);
         tripStore = new TripComputerStore(this);
+        updateManager = new UpdateManager(this);
         tripTracker = new TripTracker(tripStore);
         tripTracker.setListener(new TripTracker.Listener() {
             @Override
@@ -328,16 +337,25 @@ public class MainActivity extends Activity {
         if (last != null) {
             showLastTripBanner(last, false);
         }
+        checkUpdateSilently();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (themeConfig != null && !themeConfig.getCurrent().id.equals(lastAppliedThemeId)) {
+        boolean visualChanged = themeConfig != null && (
+                !themeConfig.getCurrent().id.equals(lastAppliedThemeId)
+                        || !themeConfig.getSpeedoStyle().equals(lastAppliedSpeedoStyle)
+                        || !themeConfig.getWallpaperPreset().equals(lastAppliedWallpaperPreset)
+        );
+        if (visualChanged) {
             lastAppliedThemeId = themeConfig.getCurrent().id;
+            lastAppliedSpeedoStyle = themeConfig.getSpeedoStyle();
+            lastAppliedWallpaperPreset = themeConfig.getWallpaperPreset();
             buildDashboard();
         } else {
             applySelectedCar();
+            applyCustomWallpaperIfPresent();
         }
         uiHandler.removeCallbacks(clockTicker);
         uiHandler.post(clockTicker);
@@ -690,18 +708,65 @@ public class MainActivity extends Activity {
                 || p.contains("prime") || p.contains("hbo") || p.contains("max");
     }
 
-    private void applyCustomWallpaperIfPresent() {
-        if (rootLayout == null) return;
-        File dir = new File(Environment.getExternalStorageDirectory(), "RegisCar");
-        File[] files = new File[]{new File(dir, "wallpaper.jpg"), new File(dir, "wallpaper.png")};
-        for (File f : files) {
-            if (f.exists() && f.length() > 1024) {
-                Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath());
-                if (bmp != null) {
-                    rootLayout.setBackground(new BitmapDrawable(getResources(), bmp));
-                    return;
+    private void checkUpdateSilently() {
+        if (updateManager == null) return;
+        bg.execute(new Runnable() {
+            @Override
+            public void run() {
+                List<UpdateManager.ReleaseInfo> rels = updateManager.fetchReleases();
+                if (rels != null && !rels.isEmpty() && rels.get(0).compareToInstalled > 0) {
+                    availableUpdateTag = rels.get(0).tagName;
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() { refreshConfigUpdateBadge(); }
+                    });
                 }
             }
+        });
+    }
+
+    private void refreshConfigUpdateBadge() {
+        if (tvConfigBtn == null) return;
+        if (availableUpdateTag != null && !availableUpdateTag.isEmpty()) {
+            tvConfigBtn.setText("Config. • " + availableUpdateTag);
+            tvConfigBtn.setTextColor(Color.parseColor("#2EE59D"));
+            tvConfigBtn.setBackground(makeRounded(Color.parseColor("#0F2D24"), Color.parseColor("#2EE59D"), 14, 1));
+        } else {
+            tvConfigBtn.setText("Config.");
+            tvConfigBtn.setTextColor(palette.textPrimary);
+            tvConfigBtn.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 14, 1));
+        }
+    }
+
+    private void applyCustomWallpaperIfPresent() {
+        if (rootLayout == null) return;
+        String preset = (themeConfig != null) ? themeConfig.getWallpaperPreset() : "theme";
+        if ("custom".equals(preset)) {
+            File dir = new File(Environment.getExternalStorageDirectory(), "RegisCar");
+            File[] files = new File[]{new File(dir, "wallpaper.jpg"), new File(dir, "wallpaper.png")};
+            for (File f : files) {
+                if (f.exists() && f.length() > 1024) {
+                    Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath());
+                    if (bmp != null) {
+                        rootLayout.setBackground(new BitmapDrawable(getResources(), bmp));
+                        return;
+                    }
+                }
+            }
+        } else if ("midnight_blue".equals(preset)) {
+            GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{Color.parseColor("#071830"), Color.parseColor("#0B2447"), Color.parseColor("#050A14")});
+            rootLayout.setBackground(gd);
+            return;
+        } else if ("carbon".equals(preset)) {
+            GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.parseColor("#1A1E26"), Color.parseColor("#0E1117"), Color.parseColor("#080A0E")});
+            rootLayout.setBackground(gd);
+            return;
+        } else if ("aurora_neon".equals(preset)) {
+            GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{Color.parseColor("#07222B"), Color.parseColor("#161130"), Color.parseColor("#080B12")});
+            rootLayout.setBackground(gd);
+            return;
         }
         rootLayout.setBackgroundColor(palette.bg);
     }
@@ -773,12 +838,19 @@ public class MainActivity extends Activity {
         });
         topBar.addView(tvBordoPill);
 
-        TextView btnCfg = makeTopPill("Config.", palette.cardBg, palette.textPrimary);
-        addMarginStart(btnCfg, 6);
-        btnCfg.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_GARAGE); }
+        tvConfigBtn = makeTopPill("Config.", palette.cardBg, palette.textPrimary);
+        addMarginStart(tvConfigBtn, 6);
+        tvConfigBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (availableUpdateTag != null && !availableUpdateTag.isEmpty()) {
+                    openConfigScreen(ConfigActivity.TAB_UPDATES);
+                } else {
+                    openConfigScreen(ConfigActivity.TAB_GARAGE);
+                }
+            }
         });
-        topBar.addView(btnCfg);
+        refreshConfigUpdateBadge();
+        topBar.addView(tvConfigBtn);
 
         tvDate = new TextView(this);
         tvDate.setTextColor(palette.textSecondary);
@@ -1411,6 +1483,7 @@ public class MainActivity extends Activity {
         leftActionRow.removeAllViews();
         tvSpeedValue = null;
         tvSpeedUnit = null;
+        speedoView = null;
         tvCarNameBadge = null;
         tvNavSpeedBadge = null;
 
@@ -1433,34 +1506,38 @@ public class MainActivity extends Activity {
             carRoadView.setSpeedKmh(curSpeedKmh);
             leftContentFrame.addView(carRoadView);
 
-            LinearLayout speedOverlay = new LinearLayout(this);
-            speedOverlay.setOrientation(LinearLayout.VERTICAL);
-            speedOverlay.setGravity(Gravity.CENTER_HORIZONTAL);
+            speedoView = new SpeedometerView(this);
+            speedoView.setStyle(themeConfig.getSpeedoStyle());
+            speedoView.setThemeColors(palette.accent, palette.accent2);
+            speedoView.setSpeedKmh(curSpeedKmh);
             FrameLayout.LayoutParams soLp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(118),
                     Gravity.TOP | Gravity.CENTER_HORIZONTAL);
             soLp.topMargin = dp(2);
-            speedOverlay.setLayoutParams(soLp);
-
-            tvSpeedValue = new TextView(this);
-            tvSpeedValue.setText(String.valueOf(curSpeedKmh));
-            tvSpeedValue.setTextColor(palette.accent);
-            tvSpeedValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 52);
-            tvSpeedValue.setTypeface(Typeface.DEFAULT_BOLD);
-            tvSpeedValue.setIncludeFontPadding(false);
-            tvSpeedValue.setGravity(Gravity.CENTER);
-            tvSpeedValue.setShadowLayer(14f, 0f, 3f, Color.BLACK);
-            speedOverlay.addView(tvSpeedValue);
-
-            tvSpeedUnit = new TextView(this);
-            tvSpeedUnit.setText("km/h");
-            tvSpeedUnit.setTextColor(palette.textPrimary);
-            tvSpeedUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            tvSpeedUnit.setTypeface(null, Typeface.BOLD);
-            tvSpeedUnit.setGravity(Gravity.CENTER);
-            tvSpeedUnit.setShadowLayer(8f, 0f, 2f, Color.BLACK);
-            speedOverlay.addView(tvSpeedUnit);
-            leftContentFrame.addView(speedOverlay);
+            speedoView.setLayoutParams(soLp);
+            speedoView.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    String cur = themeConfig.getSpeedoStyle();
+                    String next;
+                    String label;
+                    if (SpeedometerView.STYLE_DIGITAL.equals(cur)) {
+                        next = SpeedometerView.STYLE_SPORT;
+                        label = "Esportivo RPM";
+                    } else if (SpeedometerView.STYLE_SPORT.equals(cur)) {
+                        next = SpeedometerView.STYLE_ANALOG;
+                        label = "Analógico Clássico";
+                    } else {
+                        next = SpeedometerView.STYLE_DIGITAL;
+                        label = "Digital Moderno";
+                    }
+                    themeConfig.setSpeedoStyle(next);
+                    lastAppliedSpeedoStyle = next;
+                    speedoView.setStyle(next);
+                    Toast.makeText(MainActivity.this, "Velocímetro: " + label, Toast.LENGTH_SHORT).show();
+                }
+            });
+            leftContentFrame.addView(speedoView);
 
             tvCarNameBadge = new TextView(this);
             tvCarNameBadge.setTextColor(palette.textPrimary);
@@ -1719,7 +1796,7 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "YouTube Music não instalado", Toast.LENGTH_SHORT).show();
             }
         } else if (MediaSlotConfig.AUDIO_MP3.equals(mode)) {
-            if (!appRegistry.launchPackage("com.nwd.android.music.ui", "com.nwd.bt.music", "com.android.music")) {
+            if (!appRegistry.launchPackage("com.regiscar.player", "com.nwd.android.music.ui", "com.nwd.bt.music", "com.android.music")) {
                 openCustomAudioAppPicker();
             }
         } else {
