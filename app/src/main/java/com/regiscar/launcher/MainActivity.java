@@ -94,6 +94,37 @@ public class MainActivity extends Activity {
     private String lastAppliedSpeedoStyle = "";
     private String lastAppliedWallpaperPreset = "";
     private String availableUpdateTag = "";
+
+    // Live state from RegisCar Player (direct IPC without notification access)
+    private String rpTitle = "";
+    private String rpArtist = "";
+    private String rpFolder = "";
+    private boolean rpPlaying = false;
+    private boolean rpHasArt = false;
+    private String rpArtPath = "";
+    private long rpArtLastMod = 0L;
+    private Bitmap rpCachedArt = null;
+
+    private final BroadcastReceiver playerStateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            if ("com.regiscar.player.STATE_CHANGED".equals(intent.getAction())) {
+                rpTitle = intent.getStringExtra("title");
+                if (rpTitle == null) rpTitle = "";
+                rpArtist = intent.getStringExtra("artist");
+                if (rpArtist == null) rpArtist = "";
+                rpFolder = intent.getStringExtra("folder");
+                if (rpFolder == null) rpFolder = "";
+                rpPlaying = intent.getBooleanExtra("playing", false);
+                rpHasArt = intent.getBooleanExtra("has_art", false);
+                rpArtPath = intent.getStringExtra("art_path");
+                if (rpArtPath == null) rpArtPath = "";
+                rpArtLastMod = 0L; // Force fresh art reload if changed
+                updateCenterAudioWidget();
+            }
+        }
+    };
     private AudioManager audioManager;
     private LocationManager locationManager;
     private RadioFeature radioFeature;
@@ -330,6 +361,10 @@ public class MainActivity extends Activity {
         startGpsSpeedometer();
         bindRadioService();
         registerRadioReceiver();
+        try {
+            registerReceiver(playerStateReceiver, new IntentFilter("com.regiscar.player.STATE_CHANGED"));
+        } catch (Exception ignored) {}
+        loadRegisCarPlayerStateFromDisk();
         refreshWeatherAsync();
 
         // Show last recorded trip summary briefly on startup if available
@@ -363,6 +398,9 @@ public class MainActivity extends Activity {
         if (miniWebView != null) { try { miniWebView.onResume(); } catch (Exception ignored) {} }
         if (navWebView != null) { try { navWebView.onResume(); } catch (Exception ignored) {} }
         updateCenterAudioWidget();
+        if (MediaSlotConfig.AUDIO_MP3.equals(mediaSlots.getAudioMode())) {
+            requestRegisCarPlayerState();
+        }
         updateVideoAppMetaIfNeeded();
         updateVolumeLabel();
         rebuildDock();
@@ -400,6 +438,7 @@ public class MainActivity extends Activity {
         releaseNavWebView();
         releaseMiniVideoViews();
         try { unregisterReceiver(radioBroadcast); } catch (Exception ignored) {}
+        try { unregisterReceiver(playerStateReceiver); } catch (Exception ignored) {}
         try { if (locationManager != null) locationManager.removeUpdates(gpsListener); } catch (Exception ignored) {}
         if (isRadioBound) {
             try { if (radioFeature != null) radioFeature.unRegistCallback(radioCallback); } catch (Exception ignored) {}
@@ -639,6 +678,52 @@ public class MainActivity extends Activity {
         // Audio app mode (Spotify, YouTube Music, MP3, or Custom Audio App)
         String pkg = mediaSlots.getPreferredAudioPackage();
         String friendly = getAudioModeFriendlyName(mode, pkg);
+
+        // Direct live integration with RegisCar Player (no Notification Access needed!)
+        if (MediaSlotConfig.AUDIO_MP3.equals(mode) && appRegistry.isInstalled("com.regiscar.player")) {
+            if (TextUtils.isEmpty(rpTitle)) loadRegisCarPlayerStateFromDisk();
+
+            if (btnAudioPlayPause != null) {
+                btnAudioPlayPause.setVisibility(View.VISIBLE);
+                btnAudioPlayPause.setText(rpPlaying ? "⏸" : "▶");
+            }
+            if (btnAudioCenter != null) {
+                btnAudioCenter.setText("Abrir Player");
+            }
+            if (tvAudioPermHint != null) {
+                tvAudioPermHint.setVisibility(View.GONE);
+            }
+
+            if (!TextUtils.isEmpty(rpTitle)) {
+                tvRadioFreq.setText(rpTitle);
+                String sub = !TextUtils.isEmpty(rpArtist) ? rpArtist : "RegisCar Player";
+                if (!TextUtils.isEmpty(rpFolder)) sub = sub + "  •  " + rpFolder;
+                tvRadioStation.setText((rpPlaying ? "▶ " : "⏸ ") + sub);
+            } else {
+                tvRadioFreq.setText("RegisCar Player");
+                tvRadioStation.setText("Toque em ▶ ou Abrir Player para tocar MP3/USB");
+            }
+
+            Bitmap art = getRegisCarPlayerArtwork();
+            if (art != null) {
+                ivRadioLogo.setImageBitmap(art);
+                ivRadioLogo.setVisibility(View.VISIBLE);
+                tvRadioPlaceholder.setVisibility(View.GONE);
+            } else {
+                Drawable appIcon = appRegistry.getAppIcon("com.regiscar.player");
+                if (appIcon != null) {
+                    ivRadioLogo.setImageDrawable(appIcon);
+                    ivRadioLogo.setVisibility(View.VISIBLE);
+                    tvRadioPlaceholder.setVisibility(View.GONE);
+                } else {
+                    ivRadioLogo.setVisibility(View.GONE);
+                    tvRadioPlaceholder.setText("MP3");
+                    tvRadioPlaceholder.setVisibility(View.VISIBLE);
+                }
+            }
+            return;
+        }
+
         MediaMonitorService.NowPlaying np = MediaMonitorService.querySession(this, pkg);
         if (!np.hasActiveSession) {
             // Also check any active audio session if specific package isn't reporting
@@ -1807,9 +1892,75 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean sendRegisCarPlayerCommand(String action) {
+        if (!appRegistry.isInstalled("com.regiscar.player")) return false;
+        try {
+            Intent i = new Intent(action);
+            i.setComponent(new ComponentName("com.regiscar.player", "com.regiscar.player.PlaybackService"));
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+            else startService(i);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void requestRegisCarPlayerState() {
+        loadRegisCarPlayerStateFromDisk();
+        if (appRegistry.isInstalled("com.regiscar.player")) {
+            try {
+                Intent i = new Intent("com.regiscar.player.ACTION_REQUEST_STATE");
+                i.setComponent(new ComponentName("com.regiscar.player", "com.regiscar.player.PlaybackService"));
+                startService(i);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void loadRegisCarPlayerStateFromDisk() {
+        try {
+            File f = new File(Environment.getExternalStorageDirectory(), "RegisCar/player_state.json");
+            if (!f.exists() || f.length() < 4) return;
+            BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+            br.close();
+            JSONObject obj = new JSONObject(sb.toString());
+            rpTitle = obj.optString("title", "");
+            rpArtist = obj.optString("artist", "");
+            rpFolder = obj.optString("folder", "");
+            rpPlaying = obj.optBoolean("playing", false);
+            rpHasArt = obj.optBoolean("has_art", false);
+            rpArtPath = obj.optString("art_path", "");
+        } catch (Exception ignored) {}
+    }
+
+    private Bitmap getRegisCarPlayerArtwork() {
+        if (!rpHasArt || TextUtils.isEmpty(rpArtPath)) return null;
+        try {
+            File f = new File(rpArtPath);
+            if (!f.exists() || f.length() < 256) return null;
+            long lm = f.lastModified();
+            if (rpCachedArt != null && lm == rpArtLastMod) return rpCachedArt;
+            Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath());
+            if (bmp != null) {
+                rpCachedArt = bmp;
+                rpArtLastMod = lm;
+            }
+            return bmp;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private void handleAudioPrev() {
-        if (MediaSlotConfig.AUDIO_RADIO.equals(mediaSlots.getAudioMode())) {
+        String mode = mediaSlots.getAudioMode();
+        if (MediaSlotConfig.AUDIO_RADIO.equals(mode)) {
             stepRegisteredRadioStation(false);
+        } else if (MediaSlotConfig.AUDIO_MP3.equals(mode)
+                && sendRegisCarPlayerCommand("com.regiscar.player.ACTION_PREV")) {
+            switchNwdAudioSource((byte) 0);
+            uiHandler.postDelayed(new Runnable() { @Override public void run() { updateCenterAudioWidget(); } }, 250);
         } else {
             switchNwdAudioSource((byte) 0);
             MediaMonitorService.sendMediaCommand(this, mediaSlots.getPreferredAudioPackage(), KeyEvent.KEYCODE_MEDIA_PREVIOUS);
@@ -1818,14 +1969,25 @@ public class MainActivity extends Activity {
     }
 
     private void handleAudioPlayPause() {
+        String mode = mediaSlots.getAudioMode();
         switchNwdAudioSource((byte) 0);
-        MediaMonitorService.sendMediaCommand(this, mediaSlots.getPreferredAudioPackage(), KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
-        uiHandler.postDelayed(new Runnable() { @Override public void run() { updateCenterAudioWidget(); } }, 350);
+        if (MediaSlotConfig.AUDIO_MP3.equals(mode)
+                && sendRegisCarPlayerCommand("com.regiscar.player.ACTION_PLAY_PAUSE")) {
+            uiHandler.postDelayed(new Runnable() { @Override public void run() { updateCenterAudioWidget(); } }, 250);
+        } else {
+            MediaMonitorService.sendMediaCommand(this, mediaSlots.getPreferredAudioPackage(), KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+            uiHandler.postDelayed(new Runnable() { @Override public void run() { updateCenterAudioWidget(); } }, 350);
+        }
     }
 
     private void handleAudioNext() {
-        if (MediaSlotConfig.AUDIO_RADIO.equals(mediaSlots.getAudioMode())) {
+        String mode = mediaSlots.getAudioMode();
+        if (MediaSlotConfig.AUDIO_RADIO.equals(mode)) {
             stepRegisteredRadioStation(true);
+        } else if (MediaSlotConfig.AUDIO_MP3.equals(mode)
+                && sendRegisCarPlayerCommand("com.regiscar.player.ACTION_NEXT")) {
+            switchNwdAudioSource((byte) 0);
+            uiHandler.postDelayed(new Runnable() { @Override public void run() { updateCenterAudioWidget(); } }, 250);
         } else {
             switchNwdAudioSource((byte) 0);
             MediaMonitorService.sendMediaCommand(this, mediaSlots.getPreferredAudioPackage(), KeyEvent.KEYCODE_MEDIA_NEXT);
