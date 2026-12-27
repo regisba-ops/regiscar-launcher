@@ -31,6 +31,50 @@ public class BrandIcons {
         return new BitmapDrawable(ctx.getResources(), drawBrandBitmap(key, Math.max(48, sizePx)));
     }
 
+    public static Drawable createAllAppsDrawable(Context ctx, int sizePx, int accentColor) {
+        int s = Math.max(64, sizePx);
+        Bitmap bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        // Rounded badge background with sleek automotive gradient
+        float pad = s * 0.04f;
+        float radius = s * 0.24f;
+        RectF bg = new RectF(pad, pad, s - pad, s - pad);
+        p.setShader(new LinearGradient(0, 0, s, s,
+                Color.parseColor("#18324E"), Color.parseColor("#0C1829"), Shader.TileMode.CLAMP));
+        c.drawRoundRect(bg, radius, radius, p);
+        p.setShader(null);
+
+        // Glowing subtle border in theme accent
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(s * 0.045f);
+        p.setColor(accentColor);
+        c.drawRoundRect(bg, radius, radius, p);
+
+        // 3x3 colorful/modern rounded app-drawer grid
+        p.setStyle(Paint.Style.FILL);
+        int[] tileColors = new int[]{
+                accentColor, Color.parseColor("#FFFFFF"), Color.parseColor("#38BDF8"),
+                Color.parseColor("#FFFFFF"), accentColor, Color.parseColor("#FFFFFF"),
+                Color.parseColor("#38BDF8"), Color.parseColor("#FFFFFF"), accentColor
+        };
+        float gridMargin = s * 0.21f;
+        float gap = s * 0.075f;
+        float cell = (s - 2f * gridMargin - 2f * gap) / 3f;
+        float cellR = cell * 0.30f;
+
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 3; col++) {
+                float left = gridMargin + col * (cell + gap);
+                float top = gridMargin + row * (cell + gap);
+                p.setColor(tileColors[row * 3 + col]);
+                c.drawRoundRect(new RectF(left, top, left + cell, top + cell), cellR, cellR, p);
+            }
+        }
+        return new BitmapDrawable(ctx.getResources(), bmp);
+    }
+
     public static Bitmap drawBrandBitmap(String key, int s) {
         Bitmap bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);

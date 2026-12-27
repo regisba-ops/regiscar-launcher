@@ -1301,7 +1301,7 @@ public class MainActivity extends Activity {
             dockRow.addView(item);
         }
 
-        // Last slot: All Apps Drawer button
+        // Last slot: All Apps Drawer button with crisp 3x3 icon
         LinearLayout allBtn = new LinearLayout(this);
         allBtn.setOrientation(LinearLayout.VERTICAL);
         allBtn.setGravity(Gravity.CENTER);
@@ -1310,19 +1310,18 @@ public class MainActivity extends Activity {
         alp.leftMargin = dp(8);
         allBtn.setLayoutParams(alp);
 
-        TextView gridSym = new TextView(this);
-        gridSym.setText("APPS");
-        gridSym.setTextColor(palette.accent);
-        gridSym.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        gridSym.setTypeface(null, Typeface.BOLD);
-        gridSym.setGravity(Gravity.CENTER);
-        allBtn.addView(gridSym);
+        ImageView allIcon = new ImageView(this);
+        allIcon.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
+        allIcon.setImageDrawable(BrandIcons.createAllAppsDrawable(this, dp(56), palette.accent));
+        allBtn.addView(allIcon);
 
         TextView gridSub = new TextView(this);
-        gridSub.setText("Todos");
-        gridSub.setTextColor(palette.textSecondary);
+        gridSub.setText("Todos Apps");
+        gridSub.setTextColor(palette.accent);
         gridSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        gridSub.setTypeface(null, Typeface.BOLD);
         gridSub.setGravity(Gravity.CENTER);
+        gridSub.setPadding(dp(4), dp(2), dp(4), 0);
         allBtn.addView(gridSub);
 
         allBtn.setOnClickListener(new View.OnClickListener() {
