@@ -50,6 +50,12 @@ public class RemoteControlServer {
         this.sessionPin = String.valueOf(pin);
     }
 
+    public void setSessionPin(String pin) {
+        if (pin != null && pin.trim().length() >= 4) {
+            this.sessionPin = pin.trim();
+        }
+    }
+
     public String getSessionPin() {
         return sessionPin;
     }
@@ -251,12 +257,32 @@ public class RemoteControlServer {
                 + ".tabs button.active{background:#0E2D3D;border-color:#00D4FF;color:#00D4FF;}"
                 + ".grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}"
                 + ".grid button{padding:12px 6px;font-size:12px;}"
+                + ".tgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:8px;}"
+                + ".tbox{background:#0A0E14;border:1px solid #223044;border-radius:12px;padding:10px;}"
+                + ".tlbl{font-size:10px;color:#8B9BB4;font-weight:700;text-transform:uppercase;}"
+                + ".tval{font-size:18px;font-weight:800;color:#00D4FF;margin-top:2px;}"
+                + ".tval.ok{color:#2EE59D;}.tval.warn{color:#FF9500;}.tval.bad{color:#FF5252;}"
+                + ".tsub{font-size:11px;color:#8B9BB4;margin-top:2px;}"
                 + "input{width:100%;background:#0A0E14;color:#fff;border:1px solid #223044;border-radius:10px;padding:11px 12px;font-size:14px;margin-bottom:8px;}"
                 + ".applist{max-height:240px;overflow-y:auto;display:grid;grid-template-columns:repeat(2,1fr);gap:6px;}"
                 + ".applist button{padding:10px 8px;font-size:12px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}"
                 + ".toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#00D4FF;color:#0A0E14;padding:8px 16px;border-radius:20px;font-weight:700;font-size:12px;display:none;z-index:99;}"
                 + "</style></head><body>"
                 + "<div class='top'><div class='brand'>REGISCAR REMOTO</div><div class='pill' id='st'>● Conectado</div></div>"
+
+                + "<div class='card'>"
+                + "<div class='sec'>Telemetria OBD2 & Bordo ao Vivo <span id='obdSt' style='color:#2EE59D;float:right'></span></div>"
+                + "<div class='tgrid'>"
+                + "<div class='tbox'><div class='tlbl'>Velocidade / RPM</div><div class='tval' id='tSpeed'>0 km/h</div><div class='tsub' id='tRpm'>OBD2: -- RPM</div></div>"
+                + "<div class='tbox'><div class='tlbl'>Motor & Bateria</div><div class='tval ok' id='tMotor'>-- °C</div><div class='tsub' id='tBat'>Bateria: -- V</div></div>"
+                + "<div class='tbox'><div class='tlbl'>Consumo & Autonomia</div><div class='tval' id='tEco'>-- km/L</div><div class='tsub' id='tRange'>Autonomia: --</div></div>"
+                + "<div class='tbox'><div class='tlbl'>Manutenção & Trajeto</div><div class='tval ok' id='tMaint'>Em dia</div><div class='tsub' id='tTrip'>Sem trajeto</div></div>"
+                + "</div>"
+                + "<div class='row'>"
+                + "<button onclick=\"cmd('obd_demo')\" id='btnObd'>⚡ Simular OBD2</button>"
+                + "<button class='accent' onclick=\"cmd('cockpit')\">🏎 Abrir Cockpit</button>"
+                + "</div>"
+                + "</div>"
 
                 + "<div class='card'>"
                 + "<div class='sec'>Áudio & Mídia na Central</div>"
@@ -326,6 +352,16 @@ public class RemoteControlServer {
                 + "document.getElementById('npTitle').textContent=d.audioTitle||'RegisCar';"
                 + "document.getElementById('npSub').textContent=d.audioSub||'';"
                 + "document.getElementById('volTxt').textContent=d.volume||'';"
+                + "document.getElementById('tSpeed').textContent=(d.speedKmh||0)+' km/h';"
+                + "document.getElementById('obdSt').textContent=d.obdConnected?(d.obdDemo?'OBD2 Demo':'OBD2 Ativo'):'OBD2 Off';"
+                + "document.getElementById('tRpm').textContent=d.obdConnected?(d.obdRpm+' RPM • Carga '+d.obdLoad+'%'):'OBD2 desconectado';"
+                + "var tm=document.getElementById('tMotor');tm.textContent=d.obdConnected?(d.obdTemp+' °C'):'-- °C';tm.className='tval '+(d.obdTemp>=102?'bad':'ok');"
+                + "document.getElementById('tBat').textContent=d.obdConnected?('Bateria: '+d.obdVolts+' V'):'Bateria: -- V';"
+                + "document.getElementById('tEco').textContent=d.avgKmL||'-- km/L';"
+                + "document.getElementById('tRange').textContent=d.rangeKm?('Autonomia: '+d.rangeKm):'Cadastre em Bordo';"
+                + "var ma=document.getElementById('tMaint');ma.textContent=d.maintText||'Em dia';ma.className='tval '+(d.maintLevel===2?'bad':(d.maintLevel===1?'warn':'ok'));"
+                + "document.getElementById('tTrip').textContent=d.lastTrip||'Pronto p/ rodar';"
+                + "document.getElementById('btnObd').textContent=d.obdDemo?'⏹ Parar OBD2 Demo':'⚡ Simular OBD2';"
                 + "['radio','spotify','ytmusic','mp3'].forEach(function(m){var b=document.getElementById('tab_'+m);if(b)b.className=(d.audioMode===m?'active':'');});"
                 + "}).catch(function(){document.getElementById('st').textContent='○ Reconectando...';});}"
                 + "function renderApps(){var q=document.getElementById('appFilter').value.toLowerCase();var box=document.getElementById('appList');box.innerHTML='';"

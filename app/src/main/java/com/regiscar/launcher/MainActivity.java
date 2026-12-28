@@ -3466,20 +3466,71 @@ public class MainActivity extends Activity {
     }
 
     // ---- REMOTE CONTROL VIA QR CODE (SMARTPHONE BROWSER) ----
+    private static final String REMOTE_PREFS = "regiscar_remote_prefs";
+
+    private boolean isRemoteAutoStartEnabled() {
+        return getSharedPreferences(REMOTE_PREFS, Context.MODE_PRIVATE).getBoolean("auto_start", false);
+    }
+
+    private void setRemoteAutoStartEnabled(boolean enabled) {
+        getSharedPreferences(REMOTE_PREFS, Context.MODE_PRIVATE).edit().putBoolean("auto_start", enabled).apply();
+    }
+
+    private void saveRemotePin(String pin) {
+        getSharedPreferences(REMOTE_PREFS, Context.MODE_PRIVATE).edit().putString("pin", pin).apply();
+    }
+
     private void initRemoteControlServer() {
         remoteServer = new RemoteControlServer(new RemoteControlServer.ActionDelegate() {
             @Override
             public JSONObject getLiveStatusJson() {
                 JSONObject o = new JSONObject();
                 try {
+                    Locale br = new Locale("pt", "BR");
                     String carName = (carCatalog != null) ? carCatalog.getSelectedCar().name : "RegisCar";
                     String mode = (mediaSlots != null) ? mediaSlots.getAudioMode() : MediaSlotConfig.AUDIO_RADIO;
+                    Obd2Manager.ObdData obd = (obd2Manager != null) ? obd2Manager.getData() : null;
+                    int liveSpeed = curSpeedKmh;
+                    if (liveSpeed == 0 && obd != null && obd.connected && obd.speedKmh > 0) liveSpeed = obd.speedKmh;
+
                     o.put("car", carName);
                     o.put("audioMode", mode);
                     o.put("audioTitle", remoteAudioTitle);
                     o.put("audioSub", remoteAudioSub);
                     o.put("volume", remoteVolumeText);
-                    o.put("speedKmh", curSpeedKmh);
+                    o.put("speedKmh", liveSpeed);
+
+                    o.put("obdConnected", obd != null && obd.connected);
+                    o.put("obdDemo", obd != null && obd.demoMode);
+                    o.put("obdRpm", obd != null ? obd.rpm : 0);
+                    o.put("obdTemp", obd != null ? obd.coolantTempC : 0);
+                    o.put("obdVolts", obd != null ? String.format(br, "%.1f", obd.batteryVolts) : "0,0");
+                    o.put("obdLoad", obd != null ? obd.engineLoadPct : 0);
+
+                    if (tripStore != null) {
+                        TripComputerStore.ConsumptionSummary cs = tripStore.computeSummary();
+                        o.put("avgKmL", cs.avgKmPerLAll > 0 ? String.format(br, "%.1f km/L", cs.avgKmPerLAll) : "-- km/L");
+                        o.put("rangeKm", cs.estimatedRangeKm > 0 ? String.format(br, "%.0f km", cs.estimatedRangeKm) : "");
+
+                        TripComputerStore.MaintenanceAlertSummary ma = tripStore.computeMaintenanceAlerts();
+                        if (ma.overdueCount > 0) {
+                            o.put("maintLevel", 2);
+                            o.put("maintText", ma.overdueCount + " vencida(s)");
+                        } else if (ma.dueSoonCount > 0) {
+                            o.put("maintLevel", 1);
+                            o.put("maintText", ma.dueSoonCount + " próxima(s)");
+                        } else {
+                            o.put("maintLevel", 0);
+                            o.put("maintText", "✓ Em dia");
+                        }
+
+                        TripComputerStore.TripRecord last = tripStore.getLastTrip();
+                        if (last != null) {
+                            o.put("lastTrip", String.format(br, "Últ: %.1f km (%s)", last.distanceKm, TripComputerStore.formatDuration(last.durationSec)));
+                        } else {
+                            o.put("lastTrip", "Nenhum trajeto salvo");
+                        }
+                    }
                 } catch (Exception ignored) {}
                 return o;
             }
@@ -3499,6 +3550,15 @@ public class MainActivity extends Activity {
                 });
             }
         });
+        String savedPin = getSharedPreferences(REMOTE_PREFS, Context.MODE_PRIVATE).getString("pin", "");
+        if (savedPin != null && savedPin.length() >= 4) {
+            remoteServer.setSessionPin(savedPin);
+        } else {
+            saveRemotePin(remoteServer.getSessionPin());
+        }
+        if (isRemoteAutoStartEnabled()) {
+            remoteServer.start();
+        }
     }
 
     private void executeRemoteCommand(String cmd, String arg) {
@@ -3552,6 +3612,16 @@ public class MainActivity extends Activity {
             startActivity(h);
         } else if ("cockpit".equals(cmd)) {
             startActivity(new Intent(this, CockpitActivity.class));
+        } else if ("obd_demo".equals(cmd)) {
+            if (obd2Manager != null) {
+                if (obd2Manager.getData().demoMode) {
+                    obd2Manager.disconnect();
+                    Toast.makeText(this, "Remoto: Simulação OBD2 desligada", Toast.LENGTH_SHORT).show();
+                } else {
+                    obd2Manager.startDemoSimulation();
+                    Toast.makeText(this, "Remoto: Simulação OBD2 ativada!", Toast.LENGTH_SHORT).show();
+                }
+            }
         } else if ("day_night".equals(cmd)) {
             themeConfig.cycleDayNightMode();
             lastAppliedVisualKey = themeConfig.getEffectiveStateKey();
@@ -3680,12 +3750,20 @@ public class MainActivity extends Activity {
         btnRow.addView(btnToggle);
         infoCol.addView(btnRow);
 
+        final Button btnAutoStart = makeTileBtn("", palette.btnBg, palette.accent);
+        LinearLayout.LayoutParams asLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        asLp.topMargin = dp(8);
+        btnAutoStart.setLayoutParams(asLp);
+        infoCol.addView(btnAutoStart);
+
         root.addView(infoCol);
 
         final Runnable refreshUi = new Runnable() {
             @Override
             public void run() {
                 boolean running = remoteServer.isRunning();
+                boolean autoOn = isRemoteAutoStartEnabled();
                 String url = remoteServer.getAccessUrl();
                 tvUrl.setText(running ? url : "Servidor desligado");
                 if (running) {
@@ -3703,6 +3781,13 @@ public class MainActivity extends Activity {
                     tvStatus.setTextColor(palette.textSecondary);
                     btnToggle.setText("Ligar Servidor");
                 }
+                btnAutoStart.setText(autoOn
+                        ? "✓ Auto-Ligar ao Iniciar a Central: ATIVADO (PIN salvo)"
+                        : "Auto-Ligar ao Iniciar a Central: DESATIVADO");
+                btnAutoStart.setTextColor(autoOn ? (palette.isLight ? Color.parseColor("#047857") : Color.parseColor("#2EE59D")) : palette.textSecondary);
+                btnAutoStart.setBackground(makeRounded(
+                        autoOn ? (palette.isLight ? Color.parseColor("#D1FAE5") : Color.parseColor("#0F2D24")) : palette.btnBg,
+                        autoOn ? Color.parseColor("#2EE59D") : palette.cardStroke, 10, 1));
                 refreshQrTopPill();
             }
         };
@@ -3712,9 +3797,23 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 remoteServer.regeneratePin();
+                saveRemotePin(remoteServer.getSessionPin());
                 if (!remoteServer.isRunning()) remoteServer.start();
                 refreshUi.run();
-                Toast.makeText(MainActivity.this, "Novo PIN gerado: " + remoteServer.getSessionPin(), Toast.LENGTH_SHORT).show();
+                Toast.makeText(MainActivity.this, "Novo PIN salvo: " + remoteServer.getSessionPin(), Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        btnAutoStart.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean next = !isRemoteAutoStartEnabled();
+                setRemoteAutoStartEnabled(next);
+                if (next && !remoteServer.isRunning()) remoteServer.start();
+                refreshUi.run();
+                Toast.makeText(MainActivity.this,
+                        next ? "QR Remoto ligará automaticamente ao iniciar a central!" : "Auto-Ligar desativado",
+                        Toast.LENGTH_LONG).show();
             }
         });
 
