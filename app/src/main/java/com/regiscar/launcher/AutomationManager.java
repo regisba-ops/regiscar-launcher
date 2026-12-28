@@ -133,30 +133,72 @@ public class AutomationManager {
         prefs.edit().putString("last_swc_event", desc).apply();
     }
 
-    /** Whether shifting into Reverse (K4811 ACTION_BACKCAR_STATE_CHANGE) should automatically open RegisCar 360. */
-    public boolean isReverse360Enabled() {
-        try {
-            java.io.File f = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "RegisCar/reverse_360.flag");
-            if (f.exists() && f.length() > 0) {
-                java.io.FileInputStream fis = new java.io.FileInputStream(f);
-                byte[] b = new byte[(int) Math.min(8, f.length())];
-                int n = fis.read(b);
-                fis.close();
-                if (n > 0) return new String(b, 0, n, "UTF-8").trim().equals("1");
-            }
-        } catch (Exception ignored) {}
-        return prefs.getBoolean("reverse_open_360", true);
+    public static final int CAM_MODE_NO_360 = 0;         // Só câmera de ré ou ré + dianteira (NÃO chama RegisCar 360)
+    public static final int CAM_MODE_360_REGISCAR = 1;   // Possui Câmera 360° -> abre RegisCar 360 ao engatar a Ré
+    public static final int CAM_MODE_360_ORIGINAL = 2;   // Possui Câmera 360° -> mantém app 360 original na Ré
+
+    /** Returns camera setup mode: 0=No 360 (Rear/Front only), 1=Has 360 (RegisCar 360 on reverse), 2=Has 360 (OEM on reverse). */
+    public int getVehicleCameraMode() {
+        if (prefs.contains("vehicle_camera_mode")) {
+            return prefs.getInt("vehicle_camera_mode", CAM_MODE_NO_360);
+        }
+        // Smart default: only default to NO_360 unless user explicitly activates 360° (or reverse flag was already enabled)
+        String raw = readReverseFlagRaw();
+        if (raw != null && raw.startsWith("1")) return CAM_MODE_360_REGISCAR;
+        return CAM_MODE_NO_360;
     }
 
-    public void setReverse360Enabled(boolean enabled) {
-        prefs.edit().putBoolean("reverse_open_360", enabled).apply();
+    public void setVehicleCameraMode(int mode) {
+        int clamped = (mode < 0 || mode > 2) ? CAM_MODE_NO_360 : mode;
+        prefs.edit().putInt("vehicle_camera_mode", clamped).apply();
+        boolean openRegis360 = (clamped == CAM_MODE_360_REGISCAR);
+        prefs.edit().putBoolean("reverse_open_360", openRegis360).apply();
+        int delaySec = getReverseExitFrontDelaySec();
         try {
             java.io.File dir = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "RegisCar");
             if (!dir.exists()) dir.mkdirs();
             java.io.File f = new java.io.File(dir, "reverse_360.flag");
             java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
-            fos.write((enabled ? "1" : "0").getBytes("UTF-8"));
+            fos.write(((openRegis360 ? "1" : "0") + ":" + delaySec).getBytes("UTF-8"));
             fos.close();
         } catch (Exception ignored) {}
+    }
+
+    public boolean hasCamera360() {
+        int m = getVehicleCameraMode();
+        return m == CAM_MODE_360_REGISCAR || m == CAM_MODE_360_ORIGINAL;
+    }
+
+    /** True ONLY when the car has 360° camera configured AND set to launch RegisCar 360 on Reverse! */
+    public boolean isReverse360Enabled() {
+        return getVehicleCameraMode() == CAM_MODE_360_REGISCAR;
+    }
+
+    public int getReverseExitFrontDelaySec() {
+        String raw = readReverseFlagRaw();
+        if (raw != null && raw.contains(":")) {
+            try {
+                return Integer.parseInt(raw.substring(raw.indexOf(':') + 1).trim());
+            } catch (Exception ignored) {}
+        }
+        return 0;
+    }
+
+    private String readReverseFlagRaw() {
+        try {
+            java.io.File f = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "RegisCar/reverse_360.flag");
+            if (f.exists() && f.length() > 0) {
+                java.io.FileInputStream fis = new java.io.FileInputStream(f);
+                byte[] b = new byte[(int) Math.min(16, f.length())];
+                int n = fis.read(b);
+                fis.close();
+                if (n > 0) return new String(b, 0, n, "UTF-8").trim();
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    public void setReverse360Enabled(boolean enabled) {
+        setVehicleCameraMode(enabled ? CAM_MODE_360_REGISCAR : CAM_MODE_NO_360);
     }
 }

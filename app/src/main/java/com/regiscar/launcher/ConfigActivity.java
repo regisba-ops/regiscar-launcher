@@ -2210,45 +2210,73 @@ public class ConfigActivity extends Activity {
         autoRow3.addView(bSwcVoice);
         autoCard.addView(autoRow3);
 
-        // Row 4: Automatic Reverse Gear (R) -> Launch RegisCar 360!
-        LinearLayout autoRow4 = new LinearLayout(this);
-        autoRow4.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams ar4Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
-        ar4Lp.topMargin = dp(8);
-        autoRow4.setLayoutParams(ar4Lp);
+        // Row 4: Vehicle Camera Setup (Does this car have a 360° Camera Kit? Rear/Front-only cars won't trigger RegisCar 360!)
+        TextView lblCam = new TextView(this);
+        lblCam.setText("CÂMERAS DO VEÍCULO — O CARRO POSSUI CÂMERA 360°?");
+        lblCam.setTextColor(palette.accent);
+        lblCam.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        lblCam.setTypeface(null, Typeface.BOLD);
+        lblCam.setPadding(0, dp(12), 0, dp(6));
+        autoCard.addView(lblCam);
 
-        boolean rev360 = autoMgr.isReverse360Enabled();
-        Button bRev360 = makeBtn(rev360 ? "✓ Ao Engatar a Ré: Abrir RegisCar 360" : "Ao Engatar a Ré: App Original",
-                rev360 ? Color.parseColor("#2EE59D") : palette.btnBg,
-                rev360 ? Color.parseColor("#0A0E14") : palette.textSecondary);
-        bRev360.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        bRev360.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.5f));
-        bRev360.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                boolean next = !autoMgr.isReverse360Enabled();
-                autoMgr.setReverse360Enabled(next);
-                Toast.makeText(ConfigActivity.this,
-                        next ? "Ao engatar a Ré, o RegisCar 360 será aberto automaticamente!" : "Ré automática revertida para o app original",
-                        Toast.LENGTH_SHORT).show();
-                selectTab(TAB_SYSTEM);
-            }
-        });
-        autoRow4.addView(bRev360);
+        int camMode = autoMgr.getVehicleCameraMode();
+        LinearLayout camModeRow = new LinearLayout(this);
+        camModeRow.setOrientation(LinearLayout.HORIZONTAL);
+        camModeRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
 
-        Button bTestRev = makeBtn("Simular Ré", palette.btnBg, palette.accent2);
-        bTestRev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.7f);
-        trLp.leftMargin = dp(6);
-        bTestRev.setLayoutParams(trLp);
-        bTestRev.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Intent sim = new Intent("com.android.action.ACTION_BACKCAR_STATE_CHANGE");
-                sim.putExtra("extra_back_state", (byte) 1);
-                sendBroadcast(sim);
-            }
-        });
-        autoRow4.addView(bTestRev);
-        autoCard.addView(autoRow4);
+        String[][] camOpts = new String[][]{
+                {String.valueOf(AutomationManager.CAM_MODE_NO_360), "Não possui 360°\n(Só Ré / Ré + Frontal)"},
+                {String.valueOf(AutomationManager.CAM_MODE_360_REGISCAR), "Possui Câmera 360°\n(Abrir RegisCar 360 na Ré)"},
+                {String.valueOf(AutomationManager.CAM_MODE_360_ORIGINAL), "Possui Câmera 360°\n(Manter 360 Original na Ré)"}
+        };
+        for (int i = 0; i < camOpts.length; i++) {
+            final int mVal = Integer.parseInt(camOpts[i][0]);
+            boolean sel = (camMode == mVal);
+            Button b = makeBtn(camOpts[i][1],
+                    sel ? (mVal == AutomationManager.CAM_MODE_360_REGISCAR ? Color.parseColor("#2EE59D") : palette.accent) : palette.btnBg,
+                    sel ? Color.parseColor("#0A0E14") : palette.textPrimary);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            b.setSingleLine(false);
+            b.setMaxLines(2);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) blp.leftMargin = dp(6);
+            b.setLayoutParams(blp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    autoMgr.setVehicleCameraMode(mVal);
+                    String msg = (mVal == AutomationManager.CAM_MODE_360_REGISCAR)
+                            ? "Câmera 360° ativada: ao engatar a Ré, abrirá o RegisCar 360!"
+                            : (mVal == AutomationManager.CAM_MODE_360_ORIGINAL
+                                ? "Câmera 360°: mantendo o app 360 original ao engatar a Ré."
+                                : "Modo sem Câmera 360°: RegisCar 360 não será chamado na Ré (mantém câmera de ré/frontal nativa).");
+                    Toast.makeText(ConfigActivity.this, msg, Toast.LENGTH_LONG).show();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            camModeRow.addView(b);
+        }
+        autoCard.addView(camModeRow);
+
+        if (camMode == AutomationManager.CAM_MODE_360_REGISCAR) {
+            LinearLayout testRow = new LinearLayout(this);
+            testRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams trwLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+            trwLp.topMargin = dp(6);
+            testRow.setLayoutParams(trwLp);
+
+            Button bTestRev = makeBtn("Simular Engate de Ré (Testar RegisCar 360)", palette.btnBg, palette.accent2);
+            bTestRev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            bTestRev.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            bTestRev.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    Intent sim = new Intent("com.android.action.ACTION_BACKCAR_STATE_CHANGE");
+                    sim.putExtra("extra_back_state", (byte) 1);
+                    sendBroadcast(sim);
+                }
+            });
+            testRow.addView(bTestRev);
+            autoCard.addView(testRow);
+        }
         body.addView(autoCard);
 
         TextView tTheme = new TextView(this);

@@ -306,7 +306,16 @@ public class MainActivity extends Activity {
     private final Runnable reverseReassertTask = new Runnable() {
         @Override public void run() {
             if (nwdReverseActive) {
+                try { sendBroadcast(new Intent("com.nwd.action.360.activity.out")); } catch (Exception ignored) {}
                 launchRegisCar360ForReverse();
+            }
+        }
+    };
+    private final Runnable returnHomeAfterReverseTask = new Runnable() {
+        @Override public void run() {
+            if (!nwdReverseActive) {
+                try { sendBroadcast(new Intent("com.nwd.action.360.activity.out")); } catch (Exception ignored) {}
+                bringLauncherToFrontAfterReverse();
             }
         }
     };
@@ -722,23 +731,43 @@ public class MainActivity extends Activity {
 
     private void handleNwdReverseGear(boolean engaged) {
         uiHandler.removeCallbacks(reverseReassertTask);
+        uiHandler.removeCallbacks(returnHomeAfterReverseTask);
         nwdReverseActive = engaged;
         if (automationManager == null || !automationManager.isReverse360Enabled()) return;
         if (appRegistry == null || !appRegistry.isInstalled("com.regiscar.cam360")) return;
 
         if (engaged) {
-            // Politely tell OEM com.ivicar.avm 360 window to close, then launch RegisCar 360 directly on Rear+360°!
+            // Immediately dismiss OEM 360 and launch RegisCar 360 + fast re-asserts at +140ms & +480ms
             try { sendBroadcast(new Intent("com.nwd.action.360.activity.out")); } catch (Exception ignored) {}
             launchRegisCar360ForReverse();
-            // Re-assert foreground at +380ms in case OEM 360 popped up slightly after the MCU broadcast
-            uiHandler.postDelayed(reverseReassertTask, 380);
+            uiHandler.postDelayed(reverseReassertTask, 140);
+            uiHandler.postDelayed(reverseReassertTask, 480);
         } else {
+            // Tell both OEM 360 and RegisCar 360 to exit, then guarantee return straight to REGISCAR Launcher!
+            try { sendBroadcast(new Intent("com.nwd.action.360.activity.out")); } catch (Exception ignored) {}
             try {
                 Intent exit = new Intent("com.regiscar.cam360.ACTION_REVERSE_EXIT");
                 exit.setPackage("com.regiscar.cam360");
                 sendBroadcast(exit);
             } catch (Exception ignored) {}
+
+            int frontDelaySec = automationManager.getReverseExitFrontDelaySec();
+            long homeDelayMs = (frontDelaySec > 0) ? (frontDelaySec * 1000L + 150L) : 120L;
+            uiHandler.postDelayed(returnHomeAfterReverseTask, homeDelayMs);
+            // Second safety check to beat OEM 360 post-reverse front screen!
+            uiHandler.postDelayed(returnHomeAfterReverseTask, homeDelayMs + 480L);
         }
+    }
+
+    private void bringLauncherToFrontAfterReverse() {
+        try {
+            Intent home = new Intent(this, MainActivity.class);
+            home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            startActivity(home);
+        } catch (Exception ignored) {}
     }
 
     private void launchRegisCar360ForReverse() {

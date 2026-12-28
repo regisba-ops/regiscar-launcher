@@ -566,7 +566,9 @@ public class CockpitActivity extends Activity {
 
         navRow.addView(bWaze);
         navRow.addView(bMaps);
-        navRow.addView(b360);
+        if (new AutomationManager(this).hasCamera360()) {
+            navRow.addView(b360);
+        }
         rightCol.addView(navRow);
 
         mainRow.addView(rightCol);
