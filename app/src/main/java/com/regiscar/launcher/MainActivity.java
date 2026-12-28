@@ -302,11 +302,33 @@ public class MainActivity extends Activity {
         }
     };
 
+    private boolean nwdReverseActive = false;
+    private final Runnable reverseReassertTask = new Runnable() {
+        @Override public void run() {
+            if (nwdReverseActive) {
+                launchRegisCar360ForReverse();
+            }
+        }
+    };
+
     private final BroadcastReceiver radioBroadcast = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (intent == null) return;
             String act = intent.getAction();
+            if ("com.android.action.ACTION_BACKCAR_STATE_CHANGE".equals(act)) {
+                boolean engaged = parseBackcarIntent(intent);
+                handleNwdReverseGear(engaged);
+                return;
+            }
+            if ("com.percherry.roundadas.LOOK_AROUND_360_CAN".equals(act)) {
+                if ("gear_box".equals(intent.getStringExtra("mode"))) {
+                    String t = intent.getStringExtra("type");
+                    if ("R".equalsIgnoreCase(t)) handleNwdReverseGear(true);
+                    else if ("D".equalsIgnoreCase(t) || "P".equalsIgnoreCase(t) || "N".equalsIgnoreCase(t)) handleNwdReverseGear(false);
+                }
+                return;
+            }
             if ("com.nwd.action.ACTION_VOLUME_STATE_CHANGE".equals(act)) {
                 int v = intent.getIntExtra("extra_volume_value", -1);
                 if (v < 0) v = intent.getIntExtra("extra_volume", -1);
@@ -674,10 +696,60 @@ public class MainActivity extends Activity {
         f.addAction("com.nwd.action.ACTION_SEND_RADIO_FREQUENCE_NEW");
         f.addAction("com.nwd.action.ACTION_VOLUME_STATE_CHANGE");
         f.addAction("com.nwd.ACTION_MUTE_STATE_CHANGE");
+        f.addAction("com.android.action.ACTION_BACKCAR_STATE_CHANGE");
+        f.addAction("com.percherry.roundadas.LOOK_AROUND_360_CAN");
         registerReceiver(radioBroadcast, f);
         try {
             int muteSetting = Settings.System.getInt(getContentResolver(), "mcu_mute_state", 0);
             nwdIsMuted = (muteSetting == 1);
+        } catch (Exception ignored) {}
+    }
+
+    private boolean parseBackcarIntent(Intent intent) {
+        Bundle b = intent.getExtras();
+        if (b == null) return false;
+        Object raw = b.get("extra_back_state");
+        if (raw == null) raw = b.get("state");
+        if (raw instanceof Boolean) return (Boolean) raw;
+        if (raw instanceof Byte) return ((Byte) raw) != 0;
+        if (raw instanceof Integer) return ((Integer) raw) != 0;
+        if (raw instanceof String) {
+            String s = ((String) raw).trim();
+            return "1".equals(s) || "true".equalsIgnoreCase(s) || "R".equalsIgnoreCase(s);
+        }
+        return false;
+    }
+
+    private void handleNwdReverseGear(boolean engaged) {
+        uiHandler.removeCallbacks(reverseReassertTask);
+        nwdReverseActive = engaged;
+        if (automationManager == null || !automationManager.isReverse360Enabled()) return;
+        if (appRegistry == null || !appRegistry.isInstalled("com.regiscar.cam360")) return;
+
+        if (engaged) {
+            // Politely tell OEM com.ivicar.avm 360 window to close, then launch RegisCar 360 directly on Rear+360°!
+            try { sendBroadcast(new Intent("com.nwd.action.360.activity.out")); } catch (Exception ignored) {}
+            launchRegisCar360ForReverse();
+            // Re-assert foreground at +380ms in case OEM 360 popped up slightly after the MCU broadcast
+            uiHandler.postDelayed(reverseReassertTask, 380);
+        } else {
+            try {
+                Intent exit = new Intent("com.regiscar.cam360.ACTION_REVERSE_EXIT");
+                exit.setPackage("com.regiscar.cam360");
+                sendBroadcast(exit);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void launchRegisCar360ForReverse() {
+        try {
+            Intent i = new Intent();
+            i.setComponent(new ComponentName("com.regiscar.cam360", "com.regiscar.cam360.MainActivity"));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            i.putExtra("extra_reverse_trigger", true);
+            startActivity(i);
         } catch (Exception ignored) {}
     }
 

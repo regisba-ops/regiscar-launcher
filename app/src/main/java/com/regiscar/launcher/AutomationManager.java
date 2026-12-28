@@ -132,4 +132,31 @@ public class AutomationManager {
     public void recordSwcEvent(String desc) {
         prefs.edit().putString("last_swc_event", desc).apply();
     }
+
+    /** Whether shifting into Reverse (K4811 ACTION_BACKCAR_STATE_CHANGE) should automatically open RegisCar 360. */
+    public boolean isReverse360Enabled() {
+        try {
+            java.io.File f = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "RegisCar/reverse_360.flag");
+            if (f.exists() && f.length() > 0) {
+                java.io.FileInputStream fis = new java.io.FileInputStream(f);
+                byte[] b = new byte[(int) Math.min(8, f.length())];
+                int n = fis.read(b);
+                fis.close();
+                if (n > 0) return new String(b, 0, n, "UTF-8").trim().equals("1");
+            }
+        } catch (Exception ignored) {}
+        return prefs.getBoolean("reverse_open_360", true);
+    }
+
+    public void setReverse360Enabled(boolean enabled) {
+        prefs.edit().putBoolean("reverse_open_360", enabled).apply();
+        try {
+            java.io.File dir = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "RegisCar");
+            if (!dir.exists()) dir.mkdirs();
+            java.io.File f = new java.io.File(dir, "reverse_360.flag");
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+            fos.write((enabled ? "1" : "0").getBytes("UTF-8"));
+            fos.close();
+        } catch (Exception ignored) {}
+    }
 }
