@@ -938,5 +938,53 @@ public class CockpitActivity extends Activity {
         v.setLayoutParams(lp);
     }
 
+    private boolean cockpitMuted = false;
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT
+                || keyCode == KeyEvent.KEYCODE_CHANNEL_UP
+                || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+            sendAudioKey("com.regiscar.player.ACTION_NEXT", KeyEvent.KEYCODE_MEDIA_NEXT);
+            Toast.makeText(this, "Volante: Próxima ⏭", Toast.LENGTH_SHORT).show();
+            return true;
+        } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN
+                || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+            sendAudioKey("com.regiscar.player.ACTION_PREV", KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+            Toast.makeText(this, "Volante: Anterior ⏮", Toast.LENGTH_SHORT).show();
+            return true;
+        } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY
+                || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+            sendAudioKey("com.regiscar.player.ACTION_PLAY_PAUSE", KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+            Toast.makeText(this, "Volante: Play / Pause", Toast.LENGTH_SHORT).show();
+            return true;
+        } else if (keyCode == KeyEvent.KEYCODE_VOLUME_MUTE || keyCode == KeyEvent.KEYCODE_MUTE) {
+            cockpitMuted = !cockpitMuted;
+            try {
+                Intent m = new Intent("com.nwd.action.ACTION_SET_MUTE");
+                m.putExtra("extra_mute", cockpitMuted);
+                sendBroadcast(m);
+            } catch (Exception ignored) {}
+            if (audioManager != null) {
+                try {
+                    if (Build.VERSION.SDK_INT >= 23) {
+                        audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                                cockpitMuted ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE, 0);
+                    } else {
+                        audioManager.setStreamMute(AudioManager.STREAM_MUSIC, cockpitMuted);
+                    }
+                } catch (Exception ignored) {}
+            }
+            Toast.makeText(this, cockpitMuted ? "Volante: Mudo 🔇" : "Volante: Som Ativo 🔊", Toast.LENGTH_SHORT).show();
+            return true;
+        } else if (keyCode == KeyEvent.KEYCODE_HEADSETHOOK || keyCode == KeyEvent.KEYCODE_MENU) {
+            finish(); // Return cleanly to Home screen
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
     private int dp(int val) { return Math.round(val * getResources().getDisplayMetrics().density); }
 }

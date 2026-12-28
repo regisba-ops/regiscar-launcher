@@ -43,6 +43,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
+import android.widget.HorizontalScrollView;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -449,6 +450,7 @@ public class MainActivity extends Activity {
         try {
             registerReceiver(playerStateReceiver, new IntentFilter("com.regiscar.player.STATE_CHANGED"));
         } catch (Exception ignored) {}
+        registerSwcReceiver();
         loadRegisCarPlayerStateFromDisk();
         refreshWeatherAsync();
 
@@ -531,31 +533,101 @@ public class MainActivity extends Activity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (automationManager != null && automationManager.isSwcEnabled()) {
-            if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) {
-                automationManager.recordSwcEvent("NEXT (Faixa/Estação +)");
-                handleAudioNext();
+            if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT
+                    || keyCode == KeyEvent.KEYCODE_CHANNEL_UP
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                dispatchSwcCommand("NEXT", "NEXT (Faixa/Estação +)");
                 return true;
-            } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
-                automationManager.recordSwcEvent("PREV (Faixa/Estação -)");
-                handleAudioPrev();
+            } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                    || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                dispatchSwcCommand("PREV", "PREV (Faixa/Estação -)");
                 return true;
-            } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY) {
-                automationManager.recordSwcEvent("PLAY/PAUSE");
-                handleAudioPlayPause();
+            } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_STOP) {
+                dispatchSwcCommand("PLAY_PAUSE", "PLAY / PAUSE");
+                return true;
+            } else if (keyCode == KeyEvent.KEYCODE_VOLUME_MUTE || keyCode == KeyEvent.KEYCODE_MUTE) {
+                dispatchSwcCommand("MUTE", "MUDO / SOM");
                 return true;
             } else if (keyCode == KeyEvent.KEYCODE_HEADSETHOOK || keyCode == KeyEvent.KEYCODE_MENU) {
-                automationManager.recordSwcEvent("MODE / SRC");
-                handleSwcModeAction();
+                dispatchSwcCommand("MODE", "MODE / SRC");
                 return true;
             } else if (keyCode == KeyEvent.KEYCODE_VOICE_ASSIST || keyCode == KeyEvent.KEYCODE_ASSIST) {
-                automationManager.recordSwcEvent("VOZ (Resumo Painel)");
-                if (automationManager.isSwcVoiceSummaryEnabled()) {
-                    speakDriverDashboardSummary();
-                    return true;
-                }
+                dispatchSwcCommand("VOICE", "VOZ (Resumo Painel)");
+                return true;
             }
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    private final BroadcastReceiver swcBroadcastReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || automationManager == null || !automationManager.isSwcEnabled()) return;
+            String act = intent.getAction();
+            if ("com.regiscar.action.SWC_COMMAND".equals(act)) {
+                String cmd = intent.getStringExtra("cmd");
+                if (!TextUtils.isEmpty(cmd)) {
+                    dispatchSwcCommand(cmd.trim().toUpperCase(Locale.US), "SWC: " + cmd.trim());
+                }
+            } else if ("com.nwd.action.ACTION_SWC_KEY".equals(act) || "com.microntek.irkeyDown".equals(act)) {
+                int code = intent.getIntExtra("keyCode",
+                        intent.getIntExtra("keycode",
+                                intent.getIntExtra("extra_key_value", -1)));
+                if (code == KeyEvent.KEYCODE_MEDIA_NEXT || code == 46 || code == 298) {
+                    dispatchSwcCommand("NEXT", "Volante: Próxima");
+                } else if (code == KeyEvent.KEYCODE_MEDIA_PREVIOUS || code == 45 || code == 297) {
+                    dispatchSwcCommand("PREV", "Volante: Anterior");
+                } else if (code == KeyEvent.KEYCODE_VOLUME_MUTE || code == KeyEvent.KEYCODE_MUTE || code == 299) {
+                    dispatchSwcCommand("MUTE", "Volante: Mudo");
+                } else if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == 300) {
+                    dispatchSwcCommand("PLAY_PAUSE", "Volante: Play/Pause");
+                } else if (code == KeyEvent.KEYCODE_HEADSETHOOK || code == 301) {
+                    dispatchSwcCommand("MODE", "Volante: Mode");
+                }
+            }
+        }
+    };
+
+    private void registerSwcReceiver() {
+        try {
+            IntentFilter f = new IntentFilter();
+            f.addAction("com.regiscar.action.SWC_COMMAND");
+            f.addAction("com.nwd.action.ACTION_SWC_KEY");
+            f.addAction("com.microntek.irkeyDown");
+            registerReceiver(swcBroadcastReceiver, f);
+        } catch (Exception ignored) {}
+    }
+
+    private void dispatchSwcCommand(String cmd, String logLabel) {
+        if (automationManager != null) automationManager.recordSwcEvent(logLabel);
+        if ("NEXT".equals(cmd)) {
+            handleAudioNext();
+            Toast.makeText(this, "Volante: Próxima ⏭", Toast.LENGTH_SHORT).show();
+        } else if ("PREV".equals(cmd)) {
+            handleAudioPrev();
+            Toast.makeText(this, "Volante: Anterior ⏮", Toast.LENGTH_SHORT).show();
+        } else if ("PLAY_PAUSE".equals(cmd)) {
+            handleAudioPlayPause();
+            Toast.makeText(this, MediaSlotConfig.AUDIO_RADIO.equals(mediaSlots.getAudioMode())
+                    ? "Volante: Mudo / Som Rádio" : "Volante: Play / Pause", Toast.LENGTH_SHORT).show();
+        } else if ("MUTE".equals(cmd)) {
+            toggleMute();
+            Toast.makeText(this, nwdIsMuted ? "Volante: Áudio Silenciado 🔇" : "Volante: Áudio Ativado 🔊", Toast.LENGTH_SHORT).show();
+        } else if ("VOL_UP".equals(cmd)) {
+            adjustVolume(AudioManager.ADJUST_RAISE);
+        } else if ("VOL_DOWN".equals(cmd)) {
+            adjustVolume(AudioManager.ADJUST_LOWER);
+        } else if ("MODE".equals(cmd)) {
+            handleSwcModeAction();
+        } else if ("VOICE".equals(cmd)) {
+            if (automationManager != null && automationManager.isSwcVoiceSummaryEnabled()) {
+                speakDriverDashboardSummary();
+            }
+        }
     }
 
     private void scheduleStartupAutomationsIfNeeded() {
@@ -666,6 +738,7 @@ public class MainActivity extends Activity {
         releaseMiniVideoViews();
         try { unregisterReceiver(radioBroadcast); } catch (Exception ignored) {}
         try { unregisterReceiver(playerStateReceiver); } catch (Exception ignored) {}
+        try { unregisterReceiver(swcBroadcastReceiver); } catch (Exception ignored) {}
         if (obd2Manager != null) obd2Manager.removeListener(obdHomeListener);
         try { if (locationManager != null) locationManager.removeUpdates(gpsListener); } catch (Exception ignored) {}
         if (isRadioBound) {
@@ -2491,6 +2564,11 @@ public class MainActivity extends Activity {
 
     private void handleAudioPlayPause() {
         String mode = mediaSlots.getAudioMode();
+        if (MediaSlotConfig.AUDIO_RADIO.equals(mode)) {
+            // In Radio mode, Play/Pause on steering wheel toggles Radio Mute without cutting FM audio source!
+            toggleMute();
+            return;
+        }
         switchNwdAudioSource((byte) 0);
         if (MediaSlotConfig.AUDIO_MP3.equals(mode)
                 && sendRegisCarPlayerCommand("com.regiscar.player.ACTION_PLAY_PAUSE")) {
@@ -3661,25 +3739,95 @@ public class MainActivity extends Activity {
     private void openCarPickerDialog() {
         final List<CarCatalog.CarModel> cars = carCatalog.getAllCars();
         final String currentId = carCatalog.getSelectedCarId();
+        final CarCatalog.CarModel activeCar = carCatalog.getSelectedCar();
 
         ScrollView sv = new ScrollView(this);
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(16), dp(14), dp(16), dp(14));
+        container.setPadding(dp(16), dp(12), dp(16), dp(14));
         container.setBackgroundColor(palette.bg);
         sv.addView(container);
 
-        TextView tip = new TextView(this);
-        tip.setText("Escolha o carro exibido na estrada do velocímetro ou busque novos modelos online:");
-        tip.setTextColor(palette.textSecondary);
-        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tip.setPadding(0, 0, 0, dp(10));
-        container.addView(tip);
-
         final AlertDialog[] dlgRef = new AlertDialog[1];
 
+        // 1. QUICK PAINT COLOR BAR FOR ACTIVE CAR (1-tap color change right from Home!)
+        LinearLayout quickColorCard = new LinearLayout(this);
+        quickColorCard.setOrientation(LinearLayout.VERTICAL);
+        quickColorCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+        quickColorCard.setBackground(makeRounded(palette.cardBg, palette.accent, 14, 1));
+        LinearLayout.LayoutParams qcLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qcLp.bottomMargin = dp(10);
+        quickColorCard.setLayoutParams(qcLp);
+
+        final TextView tvQuickColorTitle = new TextView(this);
+        tvQuickColorTitle.setText("Cor Rápida — " + activeCar.name + "  (" + carCatalog.getCarColorDisplayName(activeCar) + ")");
+        tvQuickColorTitle.setTextColor(palette.accent);
+        tvQuickColorTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvQuickColorTitle.setTypeface(null, Typeface.BOLD);
+        tvQuickColorTitle.setPadding(0, 0, 0, dp(8));
+        quickColorCard.addView(tvQuickColorTitle);
+
+        HorizontalScrollView hsvColors = new HorizontalScrollView(this);
+        hsvColors.setHorizontalScrollBarEnabled(false);
+        final LinearLayout colorStrip = new LinearLayout(this);
+        colorStrip.setOrientation(LinearLayout.HORIZONTAL);
+        colorStrip.setGravity(Gravity.CENTER_VERTICAL);
+        hsvColors.addView(colorStrip);
+        quickColorCard.addView(hsvColors);
+
+        final List<CarPaintRecolorer.CarColorOption> colorOpts = CarPaintRecolorer.getColorOptions();
+        final String activeColorId = carCatalog.getCarColorId(activeCar);
+        for (int c = 0; c < colorOpts.size(); c++) {
+            final CarPaintRecolorer.CarColorOption opt = colorOpts.get(c);
+            boolean selColor = opt.id.equalsIgnoreCase(activeColorId);
+
+            LinearLayout chip = new LinearLayout(this);
+            chip.setOrientation(LinearLayout.HORIZONTAL);
+            chip.setGravity(Gravity.CENTER_VERTICAL);
+            chip.setPadding(dp(9), dp(6), dp(10), dp(6));
+            chip.setBackground(makeRounded(
+                    selColor ? palette.btnBg : palette.bg,
+                    selColor ? palette.accent : palette.cardStroke,
+                    18, selColor ? 2 : 1));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (c > 0) clp.leftMargin = dp(6);
+            chip.setLayoutParams(clp);
+
+            View dot = new View(this);
+            GradientDrawable dg = new GradientDrawable();
+            dg.setShape(GradientDrawable.OVAL);
+            dg.setColor(opt.swatchColor);
+            dg.setStroke(dp(1), Color.WHITE);
+            dot.setBackground(dg);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(16), dp(16));
+            dlp.rightMargin = dp(6);
+            dot.setLayoutParams(dlp);
+            chip.addView(dot);
+
+            TextView tvC = new TextView(this);
+            tvC.setText(opt.name);
+            tvC.setTextColor(selColor ? palette.accent : palette.textPrimary);
+            tvC.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tvC.setTypeface(null, selColor ? Typeface.BOLD : Typeface.NORMAL);
+            chip.addView(tvC);
+
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    carCatalog.setCarColorId(activeCar.id, opt.id);
+                    applySelectedCar();
+                    Toast.makeText(MainActivity.this,
+                            activeCar.name + " → " + opt.name, Toast.LENGTH_SHORT).show();
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                }
+            });
+            colorStrip.addView(chip);
+        }
+        container.addView(quickColorCard);
+
         Button btnSearchOnline = makeTileBtn("Buscar Foto de Carro na Internet (Garagem)", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
-        LinearLayout.LayoutParams soBtnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        LinearLayout.LayoutParams soBtnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
         soBtnLp.bottomMargin = dp(10);
         btnSearchOnline.setLayoutParams(soBtnLp);
         btnSearchOnline.setOnClickListener(new View.OnClickListener() {
@@ -3693,11 +3841,12 @@ public class MainActivity extends Activity {
         for (int i = 0; i < cars.size(); i++) {
             final CarCatalog.CarModel car = cars.get(i);
             boolean isSelected = car.id.equals(currentId);
+            CarPaintRecolorer.CarColorOption carColorOpt = CarPaintRecolorer.getColorById(carCatalog.getCarColorId(car));
 
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(10), dp(10), dp(14), dp(10));
+            row.setPadding(dp(10), dp(10), dp(12), dp(10));
             row.setBackground(makeRounded(
                     palette.cardBg,
                     isSelected ? palette.accent : palette.cardStroke,
@@ -3719,34 +3868,59 @@ public class MainActivity extends Activity {
             LinearLayout info = new LinearLayout(this);
             info.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            ilp.leftMargin = dp(14);
+            ilp.leftMargin = dp(12);
             info.setLayoutParams(ilp);
 
             TextView tvName = new TextView(this);
-            tvName.setText(car.name);
+            tvName.setText(car.name + (isSelected ? "  [ATIVO]" : ""));
             tvName.setTextColor(isSelected ? palette.accent : palette.textPrimary);
-            tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             tvName.setTypeface(null, Typeface.BOLD);
             info.addView(tvName);
 
             TextView tvSub = new TextView(this);
             tvSub.setText(car.subtitle);
             tvSub.setTextColor(palette.textSecondary);
-            tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            tvSub.setPadding(0, dp(3), 0, 0);
+            tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tvSub.setPadding(0, dp(2), 0, 0);
             info.addView(tvSub);
+
+            LinearLayout colorInfoRow = new LinearLayout(this);
+            colorInfoRow.setOrientation(LinearLayout.HORIZONTAL);
+            colorInfoRow.setGravity(Gravity.CENTER_VERTICAL);
+            colorInfoRow.setPadding(0, dp(4), 0, 0);
+
+            View cDot = new View(this);
+            GradientDrawable cBg = new GradientDrawable();
+            cBg.setShape(GradientDrawable.OVAL);
+            cBg.setColor(carColorOpt.swatchColor);
+            cBg.setStroke(dp(1), palette.textSecondary);
+            cDot.setBackground(cBg);
+            LinearLayout.LayoutParams cdlp = new LinearLayout.LayoutParams(dp(10), dp(10));
+            cdlp.rightMargin = dp(5);
+            cDot.setLayoutParams(cdlp);
+            colorInfoRow.addView(cDot);
+
+            TextView tvCol = new TextView(this);
+            tvCol.setText("Cor: " + carColorOpt.name);
+            tvCol.setTextColor(palette.textSecondary);
+            tvCol.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            colorInfoRow.addView(tvCol);
+            info.addView(colorInfoRow);
             row.addView(info);
 
-            if (isSelected) {
-                TextView activeTag = new TextView(this);
-                activeTag.setText("ATIVO");
-                activeTag.setTextColor((palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
-                activeTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                activeTag.setTypeface(null, Typeface.BOLD);
-                activeTag.setPadding(dp(10), dp(4), dp(10), dp(4));
-                activeTag.setBackground(makeRounded(palette.accent, palette.accent, 10, 1));
-                row.addView(activeTag);
-            }
+            Button btnCor = makeTileBtn("Trocar Cor", palette.btnBg, palette.accent2);
+            btnCor.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            LinearLayout.LayoutParams bclp = new LinearLayout.LayoutParams(dp(96), dp(36));
+            bclp.leftMargin = dp(8);
+            btnCor.setLayoutParams(bclp);
+            btnCor.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    openQuickHomeColorDialog(car);
+                }
+            });
+            row.addView(btnCor);
 
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -3761,11 +3935,146 @@ public class MainActivity extends Activity {
         }
 
         AlertDialog.Builder b = new AlertDialog.Builder(this);
-        b.setTitle("Garagem RegisCar — Escolher Carro");
+        b.setTitle("Garagem RegisCar — Escolher Carro & Cor");
         b.setView(sv);
         b.setNegativeButton("Fechar", null);
         dlgRef[0] = b.create();
         dlgRef[0].show();
+    }
+
+    private void openQuickHomeColorDialog(final CarCatalog.CarModel car) {
+        final List<CarPaintRecolorer.CarColorOption> colors = CarPaintRecolorer.getColorOptions();
+        final String[] chosenColorId = new String[]{ carCatalog.getCarColorId(car) };
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setPadding(dp(14), dp(12), dp(14), dp(12));
+        root.setBackgroundColor(palette.cardBg);
+
+        LinearLayout leftPrev = new LinearLayout(this);
+        leftPrev.setOrientation(LinearLayout.VERTICAL);
+        leftPrev.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams lpLeft = new LinearLayout.LayoutParams(dp(220), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lpLeft.rightMargin = dp(12);
+        leftPrev.setLayoutParams(lpLeft);
+
+        final ImageView ivPrev = new ImageView(this);
+        ivPrev.setLayoutParams(new LinearLayout.LayoutParams(dp(210), dp(210)));
+        ivPrev.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ivPrev.setBackground(makeRounded(palette.bg, palette.accent, 12, 2));
+        Bitmap initialBmp = carCatalog.loadBitmapWithColor(car, 340, chosenColorId[0]);
+        if (initialBmp != null) ivPrev.setImageBitmap(initialBmp);
+        leftPrev.addView(ivPrev);
+
+        final TextView tvPrev = new TextView(this);
+        tvPrev.setText(car.name + "\nCor: " + CarPaintRecolorer.getColorById(chosenColorId[0]).name);
+        tvPrev.setTextColor(palette.textPrimary);
+        tvPrev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvPrev.setTypeface(null, Typeface.BOLD);
+        tvPrev.setGravity(Gravity.CENTER);
+        tvPrev.setPadding(0, dp(8), 0, 0);
+        leftPrev.addView(tvPrev);
+        root.addView(leftPrev);
+
+        ScrollView sv = new ScrollView(this);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(0, dp(280), 1f));
+        final LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(grid);
+        root.addView(sv);
+
+        final Runnable[] renderGrid = new Runnable[1];
+        renderGrid[0] = new Runnable() {
+            @Override public void run() {
+                grid.removeAllViews();
+                int cols = 2;
+                for (int i = 0; i < colors.size(); i += cols) {
+                    LinearLayout r = new LinearLayout(MainActivity.this);
+                    r.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rlp.bottomMargin = dp(6);
+                    r.setLayoutParams(rlp);
+                    for (int c = 0; c < cols; c++) {
+                        int idx = i + c;
+                        if (idx >= colors.size()) {
+                            View sp = new View(MainActivity.this);
+                            sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                            r.addView(sp);
+                            continue;
+                        }
+                        final CarPaintRecolorer.CarColorOption opt = colors.get(idx);
+                        boolean act = opt.id.equalsIgnoreCase(chosenColorId[0]);
+                        LinearLayout tile = new LinearLayout(MainActivity.this);
+                        tile.setOrientation(LinearLayout.HORIZONTAL);
+                        tile.setGravity(Gravity.CENTER_VERTICAL);
+                        tile.setPadding(dp(8), dp(8), dp(8), dp(8));
+                        tile.setBackground(makeRounded(
+                                act ? palette.btnBg : palette.bg,
+                                act ? palette.accent : palette.cardStroke,
+                                10, act ? 2 : 1));
+                        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                        if (c > 0) tlp.leftMargin = dp(6);
+                        tile.setLayoutParams(tlp);
+
+                        View dot = new View(MainActivity.this);
+                        GradientDrawable dg = new GradientDrawable();
+                        dg.setShape(GradientDrawable.OVAL);
+                        dg.setColor(opt.swatchColor);
+                        dg.setStroke(dp(1), Color.WHITE);
+                        dot.setBackground(dg);
+                        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(18), dp(18));
+                        dlp.rightMargin = dp(7);
+                        dot.setLayoutParams(dlp);
+                        tile.addView(dot);
+
+                        TextView lbl = new TextView(MainActivity.this);
+                        lbl.setText(opt.name);
+                        lbl.setTextColor(act ? palette.accent : palette.textPrimary);
+                        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                        lbl.setTypeface(null, act ? Typeface.BOLD : Typeface.NORMAL);
+                        lbl.setSingleLine(true);
+                        lbl.setEllipsize(TextUtils.TruncateAt.END);
+                        tile.addView(lbl);
+
+                        tile.setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                chosenColorId[0] = opt.id;
+                                tvPrev.setText(car.name + "\nCor: " + opt.name);
+                                renderGrid[0].run();
+                                bg.execute(new Runnable() {
+                                    @Override public void run() {
+                                        final Bitmap bmp = carCatalog.loadBitmapWithColor(car, 340, opt.id);
+                                        uiHandler.post(new Runnable() {
+                                            @Override public void run() { if (bmp != null) ivPrev.setImageBitmap(bmp); }
+                                        });
+                                    }
+                                });
+                            }
+                        });
+                        r.addView(tile);
+                    }
+                    grid.addView(r);
+                }
+            }
+        };
+        renderGrid[0].run();
+
+        new AlertDialog.Builder(this)
+                .setTitle("Cor Rápida — " + car.name)
+                .setView(root)
+                .setPositiveButton("Aplicar na Tela Principal", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        carCatalog.setCarColorId(car.id, chosenColorId[0]);
+                        carCatalog.setSelectedCarId(car.id);
+                        applySelectedCar();
+                        Toast.makeText(MainActivity.this,
+                                car.name + " • " + CarPaintRecolorer.getColorById(chosenColorId[0]).name,
+                                Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     // ---- TOP BAR SYSTEM CONTROLS (K4811 NWD HARDWARE + FALLBACKS) ----
