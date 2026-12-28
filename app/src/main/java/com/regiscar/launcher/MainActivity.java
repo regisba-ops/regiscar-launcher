@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
     private UpdateManager updateManager;
     private Obd2Manager obd2Manager;
     private VoiceAssistant voiceAssistant;
+    private AutomationManager automationManager;
     private RemoteControlServer remoteServer;
     private volatile String remoteAudioTitle = "RegisCar";
     private volatile String remoteAudioSub = "Pronto";
@@ -348,6 +349,7 @@ public class MainActivity extends Activity {
         obd2Manager = Obd2Manager.getInstance(this);
         obd2Manager.addListener(obdHomeListener);
         voiceAssistant = VoiceAssistant.getInstance(this);
+        automationManager = new AutomationManager(this);
         initRemoteControlServer();
         tripTracker = new TripTracker(tripStore);
         tripTracker.setListener(new TripTracker.Listener() {
@@ -406,6 +408,7 @@ public class MainActivity extends Activity {
                 }
             }
         }, 2500);
+        scheduleStartupAutomationsIfNeeded();
     }
 
     @Override
@@ -460,6 +463,131 @@ public class MainActivity extends Activity {
         if (miniWebView != null && miniWebView.canGoBack()) {
             miniWebView.goBack();
         }
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (automationManager != null && automationManager.isSwcEnabled()) {
+            if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) {
+                automationManager.recordSwcEvent("NEXT (Faixa/Estação +)");
+                handleAudioNext();
+                return true;
+            } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+                automationManager.recordSwcEvent("PREV (Faixa/Estação -)");
+                handleAudioPrev();
+                return true;
+            } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY) {
+                automationManager.recordSwcEvent("PLAY/PAUSE");
+                handleAudioPlayPause();
+                return true;
+            } else if (keyCode == KeyEvent.KEYCODE_HEADSETHOOK || keyCode == KeyEvent.KEYCODE_MENU) {
+                automationManager.recordSwcEvent("MODE / SRC");
+                handleSwcModeAction();
+                return true;
+            } else if (keyCode == KeyEvent.KEYCODE_VOICE_ASSIST || keyCode == KeyEvent.KEYCODE_ASSIST) {
+                automationManager.recordSwcEvent("VOZ (Resumo Painel)");
+                if (automationManager.isSwcVoiceSummaryEnabled()) {
+                    speakDriverDashboardSummary();
+                    return true;
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    private void scheduleStartupAutomationsIfNeeded() {
+        if (automationManager == null || !automationManager.shouldRunStartupOnce()) return;
+
+        // 1. Safe Startup Volume (optional)
+        final int startVol = automationManager.getStartupVolumeLevel();
+        if (startVol > 0 && audioManager != null) {
+            try {
+                int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, Math.min(max, startVol), 0);
+                updateVolumeLabel();
+            } catch (Exception ignored) {}
+        }
+
+        // 2. Auto-Play Media (optional)
+        if (automationManager.isAutoPlayMedia()) {
+            uiHandler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (appRegistry != null && appRegistry.isInstalled("com.regiscar.player")) {
+                        switchNwdAudioSource((byte) 0);
+                        sendRegisCarPlayerCommand("com.regiscar.player.ACTION_PLAY_PAUSE");
+                    } else {
+                        handleAudioPlayPause();
+                    }
+                }
+            }, 3200);
+        }
+
+        // 3. Auto-Launch App after configurable delay (optional)
+        final String autoApp = automationManager.getAutoLaunchApp();
+        if (!TextUtils.isEmpty(autoApp) && !AutomationManager.AUTO_APP_NONE.equals(autoApp)) {
+            int delayMs = automationManager.getStartupDelaySec() * 1000;
+            uiHandler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (AutomationManager.AUTO_APP_COCKPIT.equals(autoApp)) {
+                        startActivity(new Intent(MainActivity.this, CockpitActivity.class));
+                    } else if (AutomationManager.AUTO_APP_RADIO.equals(autoApp)) {
+                        openRadioApp();
+                    } else if (appRegistry != null) {
+                        if (AutomationManager.AUTO_APP_PLAYER.equals(autoApp)) switchNwdAudioSource((byte) 0);
+                        appRegistry.launchPackage(autoApp);
+                    }
+                }
+            }, delayMs);
+        }
+    }
+
+    private void handleSwcModeAction() {
+        if (automationManager == null) return;
+        String act = automationManager.getSwcModeAction();
+        if (AutomationManager.SWC_MODE_COCKPIT.equals(act)) {
+            startActivity(new Intent(this, CockpitActivity.class));
+        } else if (AutomationManager.SWC_MODE_360.equals(act)) {
+            appRegistry.launchPackage("com.regiscar.cam360", "com.ivicar.avm");
+        } else if (AutomationManager.SWC_MODE_DAY_NIGHT.equals(act)) {
+            themeConfig.cycleDayNightMode();
+            lastAppliedVisualKey = themeConfig.getEffectiveStateKey();
+            buildDashboard();
+        } else {
+            // Default: cycle audio hub source (Rádio -> Spotify -> YT Music -> MP3)
+            String cur = mediaSlots.getAudioMode();
+            String next;
+            if (MediaSlotConfig.AUDIO_RADIO.equals(cur)) next = MediaSlotConfig.AUDIO_SPOTIFY;
+            else if (MediaSlotConfig.AUDIO_SPOTIFY.equals(cur)) next = MediaSlotConfig.AUDIO_YTMUSIC;
+            else if (MediaSlotConfig.AUDIO_YTMUSIC.equals(cur)) next = MediaSlotConfig.AUDIO_MP3;
+            else next = MediaSlotConfig.AUDIO_RADIO;
+            executeRemoteCommand("audio_mode", next);
+            Toast.makeText(this, "Volante MODE: " + next.toUpperCase(Locale.US), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void speakDriverDashboardSummary() {
+        if (voiceAssistant == null) return;
+        Locale br = new Locale("pt", "BR");
+        String hora = new SimpleDateFormat("HH:mm", br).format(new Date());
+        StringBuilder sb = new StringBuilder();
+        sb.append("Agora são ").append(hora).append(". ");
+        if (curSpeedKmh > 0) {
+            sb.append("Velocidade atual ").append(curSpeedKmh).append(" quilômetros por hora. ");
+        }
+        if (obd2Manager != null && obd2Manager.getData().connected) {
+            Obd2Manager.ObdData d = obd2Manager.getData();
+            sb.append("Motor a ").append(d.coolantTempC).append(" graus e bateria em ")
+                    .append(String.format(br, "%.1f", d.batteryVolts).replace('.', ',')).append(" volts. ");
+        }
+        if (tripStore != null) {
+            TripComputerStore.MaintenanceAlertSummary ma = tripStore.computeMaintenanceAlerts();
+            if (ma.overdueCount > 0) {
+                sb.append("Atenção: você tem ").append(ma.overdueCount).append(" revisão vencida.");
+            } else {
+                sb.append("Manutenção preventiva em dia.");
+            }
+        }
+        voiceAssistant.speakNow(sb.toString(), true);
     }
 
     @Override

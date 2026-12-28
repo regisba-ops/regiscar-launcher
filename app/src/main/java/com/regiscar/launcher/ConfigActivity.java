@@ -1984,6 +1984,190 @@ public class ConfigActivity extends Activity {
         voiceCard.addView(voiceActs);
         body.addView(voiceCard);
 
+        // Startup Automation & Steering Wheel Controls (SWC) Card
+        final AutomationManager autoMgr = new AutomationManager(this);
+        LinearLayout autoCard = new LinearLayout(this);
+        autoCard.setOrientation(LinearLayout.VERTICAL);
+        autoCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        autoCard.setBackground(makeRounded(palette.bg, palette.accent2, 14, 1));
+        LinearLayout.LayoutParams acLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        acLp.topMargin = dp(12);
+        autoCard.setLayoutParams(acLp);
+
+        TextView tAuto = new TextView(this);
+        tAuto.setText("AUTOMAÇÃO AO LIGAR A CENTRAL & BOTÕES DO VOLANTE (SWC)");
+        tAuto.setTextColor(palette.accent2);
+        tAuto.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tAuto.setTypeface(null, Typeface.BOLD);
+        autoCard.addView(tAuto);
+
+        TextView tAutoSub = new TextView(this);
+        tAutoSub.setText("App ao ligar: " + autoMgr.getAutoLaunchAppLabel()
+                + "  •  Atraso: " + autoMgr.getStartupDelaySec() + "s"
+                + "  •  Última tecla SWC: " + autoMgr.getLastSwcEvent());
+        tAutoSub.setTextColor(palette.textSecondary);
+        tAutoSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tAutoSub.setPadding(0, dp(4), 0, dp(8));
+        autoCard.addView(tAutoSub);
+
+        LinearLayout autoRow1 = new LinearLayout(this);
+        autoRow1.setOrientation(LinearLayout.HORIZONTAL);
+        autoRow1.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
+        Button bPickAutoApp = makeBtn("App ao Ligar: " + autoMgr.getAutoLaunchAppLabel(), palette.btnBg, palette.accent);
+        bPickAutoApp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bPickAutoApp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.5f));
+        bPickAutoApp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String[] labels = new String[AutomationManager.AUTO_APP_OPTIONS.length];
+                for (int i = 0; i < labels.length; i++) labels[i] = AutomationManager.AUTO_APP_OPTIONS[i][1];
+                new AlertDialog.Builder(ConfigActivity.this)
+                        .setTitle("Abrir automaticamente ao ligar a central")
+                        .setItems(labels, new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int which) {
+                                autoMgr.setAutoLaunchApp(AutomationManager.AUTO_APP_OPTIONS[which][0]);
+                                selectTab(TAB_SYSTEM);
+                            }
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            }
+        });
+        autoRow1.addView(bPickAutoApp);
+
+        Button bDelay = makeBtn("Atraso: " + autoMgr.getStartupDelaySec() + "s", palette.btnBg, palette.textPrimary);
+        bDelay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.7f);
+        dlLp.leftMargin = dp(6);
+        bDelay.setLayoutParams(dlLp);
+        bDelay.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int[] steps = new int[]{3, 5, 8, 12};
+                int cur = autoMgr.getStartupDelaySec();
+                int next = steps[0];
+                for (int s : steps) { if (s > cur) { next = s; break; } }
+                autoMgr.setStartupDelaySec(next);
+                selectTab(TAB_SYSTEM);
+            }
+        });
+        autoRow1.addView(bDelay);
+
+        int sv = autoMgr.getStartupVolumeLevel();
+        Button bStartVol = makeBtn(sv > 0 ? ("Vol Início: " + sv) : "Vol Início: OFF",
+                sv > 0 ? palette.accent : palette.btnBg, sv > 0 ? onAccentText : palette.textSecondary);
+        bStartVol.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.85f);
+        svLp.leftMargin = dp(6);
+        bStartVol.setLayoutParams(svLp);
+        bStartVol.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int[] lvls = new int[]{0, 5, 8, 10, 12};
+                int cur = autoMgr.getStartupVolumeLevel();
+                int next = lvls[0];
+                for (int l : lvls) { if (l > cur) { next = l; break; } }
+                autoMgr.setStartupVolumeLevel(next);
+                selectTab(TAB_SYSTEM);
+            }
+        });
+        autoRow1.addView(bStartVol);
+        autoCard.addView(autoRow1);
+
+        LinearLayout autoRow2 = new LinearLayout(this);
+        autoRow2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams ar2Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        ar2Lp.topMargin = dp(8);
+        autoRow2.setLayoutParams(ar2Lp);
+
+        boolean ap = autoMgr.isAutoPlayMedia();
+        Button bAutoPlay = makeBtn(ap ? "✓ Auto-Play Música" : "Auto-Play Música: OFF",
+                ap ? palette.accent : palette.btnBg, ap ? onAccentText : palette.textSecondary);
+        bAutoPlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bAutoPlay.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bAutoPlay.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                autoMgr.setAutoPlayMedia(!autoMgr.isAutoPlayMedia());
+                selectTab(TAB_SYSTEM);
+            }
+        });
+        autoRow2.addView(bAutoPlay);
+
+        boolean swcOn = autoMgr.isSwcEnabled();
+        Button bSwcToggle = makeBtn(swcOn ? "✓ Volante SWC: ON" : "Volante SWC: OFF",
+                swcOn ? Color.parseColor("#2EE59D") : palette.btnBg,
+                swcOn ? Color.parseColor("#0A0E14") : palette.textSecondary);
+        bSwcToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        stLp.leftMargin = dp(6);
+        bSwcToggle.setLayoutParams(stLp);
+        bSwcToggle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                autoMgr.setSwcEnabled(!autoMgr.isSwcEnabled());
+                selectTab(TAB_SYSTEM);
+            }
+        });
+        autoRow2.addView(bSwcToggle);
+
+        Button bSwcMode = makeBtn("Botão MODE", palette.btnBg, palette.accent2);
+        bSwcMode.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams smLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        smLp.leftMargin = dp(6);
+        bSwcMode.setLayoutParams(smLp);
+        bSwcMode.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String[] labels = new String[AutomationManager.SWC_MODE_OPTIONS.length];
+                for (int i = 0; i < labels.length; i++) labels[i] = AutomationManager.SWC_MODE_OPTIONS[i][1];
+                new AlertDialog.Builder(ConfigActivity.this)
+                        .setTitle("Ação do botão MODE / SRC do Volante")
+                        .setItems(labels, new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int which) {
+                                autoMgr.setSwcModeAction(AutomationManager.SWC_MODE_OPTIONS[which][0]);
+                                Toast.makeText(ConfigActivity.this, "MODE: " + labels[which], Toast.LENGTH_SHORT).show();
+                                selectTab(TAB_SYSTEM);
+                            }
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            }
+        });
+        autoRow2.addView(bSwcMode);
+        autoCard.addView(autoRow2);
+
+        LinearLayout autoRow3 = new LinearLayout(this);
+        autoRow3.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams ar3Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        ar3Lp.topMargin = dp(8);
+        autoRow3.setLayoutParams(ar3Lp);
+
+        Button bLearnSwc = makeBtn("Configurar Botões Volante K4811", palette.btnBg, palette.textPrimary);
+        bLearnSwc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bLearnSwc.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f));
+        bLearnSwc.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!appRegistry.launchPackage("com.htg.dash.nwd.volante", "com.nwd.can.setting", "com.android.car.setting")) {
+                    Toast.makeText(ConfigActivity.this, "Abra Ajustes da Central > Controle do Volante", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        autoRow3.addView(bLearnSwc);
+
+        boolean vSum = autoMgr.isSwcVoiceSummaryEnabled();
+        Button bSwcVoice = makeBtn(vSum ? "✓ Botão Voz: Resumo" : "Botão Voz: OFF",
+                vSum ? palette.btnBg : palette.btnBg, vSum ? palette.accent : palette.textSecondary);
+        bSwcVoice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams sv2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        sv2Lp.leftMargin = dp(6);
+        bSwcVoice.setLayoutParams(sv2Lp);
+        bSwcVoice.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                autoMgr.setSwcVoiceSummaryEnabled(!autoMgr.isSwcVoiceSummaryEnabled());
+                selectTab(TAB_SYSTEM);
+            }
+        });
+        autoRow3.addView(bSwcVoice);
+        autoCard.addView(autoRow3);
+        body.addView(autoCard);
+
         TextView tTheme = new TextView(this);
         tTheme.setText("TEMA NOTURNO DO PAINEL");
         tTheme.setTextColor(palette.accent);
