@@ -58,7 +58,7 @@ if (!(Test-Path $ks)) {
     & "$jdk\bin\keytool.exe" -genkeypair -keystore "$ks" -storepass regiscar2026 -keypass regiscar2026 -alias regiscar -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=RegisCar Launcher, O=RegisCar, C=BR" 2>&1 | Out-Null
     $ErrorActionPreference = "Stop"
 }
-$outApk = "$proj\RegisCar-Launcher-v3.11.0.apk"
+$outApk = "$proj\RegisCar-Launcher-v3.12.0.apk"
 & "$bt\apksigner.bat" sign --ks "$ks" --ks-pass pass:regiscar2026 --key-pass pass:regiscar2026 --ks-key-alias regiscar --out "$outApk" "$build\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner sign failed" }
 

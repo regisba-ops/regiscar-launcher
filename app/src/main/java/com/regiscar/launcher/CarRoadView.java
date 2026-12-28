@@ -10,10 +10,16 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.text.TextUtils;
 import android.view.View;
+import java.util.Locale;
 
 public class CarRoadView extends View {
     private Bitmap carBitmap;
+    private Bitmap plateBitmap;
+    private String plateCarId = "";
+    private String lastPlateKey = "";
     private int accentColor = Color.parseColor("#00E5FF");
     private int cardBgColor = Color.parseColor("#111722");
     private int speedKmh = 0;
@@ -46,6 +52,126 @@ public class CarRoadView extends View {
     public void setCarBitmap(Bitmap bmp) {
         this.carBitmap = bmp;
         invalidate();
+    }
+
+    /**
+     * Stamps the vehicle's real Brazilian license plate (Mercosul or Classic Gray)
+     * directly onto the rear bumper/tailgate plate recess of the displayed car!
+     */
+    public void setLicensePlate(String rawPlate, String citySubtitle, int style, String carId) {
+        this.plateCarId = carId == null ? "" : carId.toLowerCase(Locale.US);
+        String clean = rawPlate == null ? "" : rawPlate.toUpperCase(Locale.US).replaceAll("[^A-Z0-9]", "");
+        if (clean.length() < 4) {
+            if (plateBitmap != null && !plateBitmap.isRecycled()) plateBitmap.recycle();
+            plateBitmap = null;
+            lastPlateKey = "";
+            invalidate();
+            return;
+        }
+        if (clean.length() > 7) clean = clean.substring(0, 7);
+        String cityClean = citySubtitle == null ? "" : citySubtitle.trim().toUpperCase(Locale.US);
+        String key = clean + "|" + cityClean + "|" + style;
+        if (key.equals(lastPlateKey) && plateBitmap != null && !plateBitmap.isRecycled()) {
+            invalidate();
+            return;
+        }
+        lastPlateKey = key;
+        if (plateBitmap != null && !plateBitmap.isRecycled()) plateBitmap.recycle();
+        plateBitmap = renderRearPlateBitmap(clean, cityClean, style);
+        invalidate();
+    }
+
+    private static Bitmap renderRearPlateBitmap(String cleanPlate, String citySubtitle, int style) {
+        int w = 260, h = 88;
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        RectF r = new RectF(1, 1, w - 1, h - 1);
+        float rad = h * 0.09f;
+
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
+        border.setStyle(Paint.Style.STROKE);
+        border.setStrokeWidth(3f);
+
+        if (style == 1) {
+            // Classic Brazilian gray plate
+            String disp = (cleanPlate.length() == 7)
+                    ? (cleanPlate.substring(0, 3) + "-" + cleanPlate.substring(3)) : cleanPlate;
+            bg.setColor(Color.parseColor("#C2C8D0"));
+            c.drawRoundRect(r, rad, rad, bg);
+
+            String sub = TextUtils.isEmpty(citySubtitle) ? "BRASIL" : citySubtitle;
+            Paint hdr = new Paint(Paint.ANTI_ALIAS_FLAG);
+            hdr.setColor(Color.parseColor("#2A2F36"));
+            hdr.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+            hdr.setTextAlign(Paint.Align.CENTER);
+            hdr.setTextSize(h * 0.16f);
+            c.drawText(sub, r.centerX(), r.top + h * 0.24f, hdr);
+
+            Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
+            txt.setColor(Color.parseColor("#111316"));
+            txt.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+            txt.setTextAlign(Paint.Align.CENTER);
+            float ts = h * 0.58f;
+            txt.setTextSize(ts);
+            while (txt.measureText(disp) > w * 0.88f && ts > 10f) { ts -= 1f; txt.setTextSize(ts); }
+            c.drawText(disp, r.centerX(), r.bottom - h * 0.15f, txt);
+
+            border.setColor(Color.parseColor("#3B424D"));
+            c.drawRoundRect(r, rad, rad, border);
+        } else {
+            // Mercosul Brazil plate (slightly toned for natural nighttime studio lighting!)
+            bg.setColor(Color.parseColor("#ECEFF4"));
+            c.drawRoundRect(r, rad, rad, bg);
+
+            float bandH = h * 0.27f;
+            Paint blue = new Paint(Paint.ANTI_ALIAS_FLAG);
+            blue.setColor(Color.parseColor("#003399"));
+            c.drawRoundRect(new RectF(r.left, r.top, r.right, r.top + bandH + rad), rad, rad, blue);
+            c.drawRect(r.left, r.top + bandH * 0.55f, r.right, r.top + bandH, blue);
+
+            Paint hdr = new Paint(Paint.ANTI_ALIAS_FLAG);
+            hdr.setColor(Color.WHITE);
+            hdr.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+            hdr.setTextAlign(Paint.Align.CENTER);
+            hdr.setTextSize(bandH * 0.68f);
+            c.drawText("BRASIL", r.centerX(), r.top + bandH * 0.78f, hdr);
+
+            Paint br = new Paint(Paint.ANTI_ALIAS_FLAG);
+            br.setColor(Color.parseColor("#003399"));
+            br.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+            br.setTextSize(h * 0.16f);
+            c.drawText("BR", r.left + w * 0.035f, r.bottom - h * 0.09f, br);
+
+            // Mini Brazil flag top-right
+            float fw = w * 0.085f, fh = bandH * 0.58f;
+            float fx = r.right - fw - w * 0.035f, fy = r.top + (bandH - fh) * 0.5f;
+            Paint gr = new Paint(Paint.ANTI_ALIAS_FLAG);
+            gr.setColor(Color.parseColor("#009C3B"));
+            c.drawRect(fx, fy, fx + fw, fy + fh, gr);
+            Paint yl = new Paint(Paint.ANTI_ALIAS_FLAG);
+            yl.setColor(Color.parseColor("#FFDF00"));
+            c.drawCircle(fx + fw * 0.5f, fy + fh * 0.5f, fh * 0.34f, yl);
+
+            Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
+            txt.setColor(Color.parseColor("#111316"));
+            txt.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+            txt.setTextAlign(Paint.Align.CENTER);
+            float ts = h * 0.60f;
+            txt.setTextSize(ts);
+            while (txt.measureText(cleanPlate) > w * 0.84f && ts > 10f) { ts -= 1f; txt.setTextSize(ts); }
+            c.drawText(cleanPlate, r.centerX() + w * 0.02f, r.top + bandH + (h - bandH) * 0.78f, txt);
+
+            border.setColor(Color.parseColor("#003399"));
+            c.drawRoundRect(r, rad, rad, border);
+        }
+
+        // Subtle warm top license-plate lamp sheen for natural integration on rear studio car photos
+        Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        sheen.setShader(new LinearGradient(0, 0, 0, h,
+                Color.argb(38, 255, 248, 225), Color.argb(46, 0, 0, 0), Shader.TileMode.CLAMP));
+        c.drawRoundRect(r, rad, rad, sheen);
+        return bmp;
     }
 
     public void setThemeColors(int accent, int cardBg) {
@@ -108,6 +234,26 @@ public class CarRoadView extends View {
             srcRect.set(0, 0, bw, bh);
             dstRect.set(left, top, left + drawW, top + drawH);
             canvas.drawBitmap(carBitmap, srcRect, dstRect, bmpPaint);
+
+            // 1B. Stamp user's real Brazilian license plate onto the rear plate recess of the car!
+            if (plateBitmap != null && !plateBitmap.isRecycled()) {
+                float px0 = 0.446f, px1 = 0.554f, py0 = 0.592f, py1 = 0.644f;
+                if (plateCarId.contains("honda_fit")) {
+                    px0 = 0.447f; px1 = 0.553f; py0 = 0.587f; py1 = 0.640f;
+                } else if (plateCarId.contains("strada") || plateCarId.contains("saveiro")
+                        || plateCarId.contains("hilux") || plateCarId.contains("toro")
+                        || plateCarId.contains("s10") || plateCarId.contains("ranger")
+                        || plateCarId.contains("rampage")) {
+                    px0 = 0.446f; px1 = 0.554f; py0 = 0.625f; py1 = 0.675f;
+                }
+                RectF plateRect = new RectF(
+                        left + drawW * px0,
+                        top + drawH * py0,
+                        left + drawW * px1,
+                        top + drawH * py1
+                );
+                canvas.drawBitmap(plateBitmap, null, plateRect, bmpPaint);
+            }
         }
 
         // 2. Top & bottom seamless vignette blending into card background

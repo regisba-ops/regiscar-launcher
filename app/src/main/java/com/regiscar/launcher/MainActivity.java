@@ -3613,9 +3613,43 @@ public class MainActivity extends Activity {
         currentCarBitmap = bmp;
         carRoadView.setCarBitmap(bmp);
         carRoadView.setThemeColors(palette.accent, palette.cardBg);
+        applyLicensePlateToCarRoadView(selected.id);
         if (tvCarNameBadge != null) {
             tvCarNameBadge.setText(selected.name + "  ▾");
         }
+    }
+
+    private void applyLicensePlateToCarRoadView(String carId) {
+        if (carRoadView == null) return;
+        String plate = "";
+        String city = "";
+        int style = 0; // 0=Mercosul, 1=Classic
+        try {
+            if (tripStore != null) {
+                TripComputerStore.VehicleProfile vp = tripStore.loadVehicle();
+                if (vp != null && !TextUtils.isEmpty(vp.plate)) {
+                    plate = vp.plate.trim();
+                }
+            }
+        } catch (Exception ignored) {}
+        // Also read shared plate style/city/override from RegisCar 360 (/sdcard/RegisCar/plate_style.json)
+        try {
+            File sf = new File(Environment.getExternalStorageDirectory(), "RegisCar/plate_style.json");
+            if (sf.exists() && sf.length() > 5) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(sf), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+                JSONObject o = new JSONObject(sb.toString());
+                style = o.optInt("style", 0);
+                city = o.optString("city", "");
+                if (TextUtils.isEmpty(plate)) {
+                    plate = o.optString("plate", "").trim();
+                }
+            }
+        } catch (Exception ignored) {}
+        carRoadView.setLicensePlate(plate, city, style, carId);
     }
 
     private void openCarPickerDialog() {
