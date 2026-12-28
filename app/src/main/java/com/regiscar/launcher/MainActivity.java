@@ -798,9 +798,19 @@ public class MainActivity extends Activity {
         bg.execute(new Runnable() {
             @Override
             public void run() {
-                List<UpdateManager.ReleaseInfo> rels = updateManager.fetchReleases();
-                if (rels != null && !rels.isEmpty() && rels.get(0).compareToInstalled > 0) {
-                    availableUpdateTag = rels.get(0).tagName;
+                int updatesFound = 0;
+                String singleTag = "";
+                for (UpdateManager.AppTarget t : UpdateManager.ALL_TARGETS) {
+                    String inst = updateManager.getInstalledVersionForPackage(t.packageName);
+                    if (inst.isEmpty()) continue;
+                    List<UpdateManager.ReleaseInfo> rels = updateManager.fetchReleasesForTarget(t);
+                    if (rels != null && !rels.isEmpty() && rels.get(0).compareToInstalled > 0) {
+                        updatesFound++;
+                        singleTag = rels.get(0).tagName;
+                    }
+                }
+                if (updatesFound > 0) {
+                    availableUpdateTag = (updatesFound == 1) ? singleTag : (updatesFound + " Novas");
                     uiHandler.post(new Runnable() {
                         @Override public void run() { refreshConfigUpdateBadge(); }
                     });

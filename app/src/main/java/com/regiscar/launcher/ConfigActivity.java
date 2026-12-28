@@ -71,8 +71,14 @@ public class ConfigActivity extends Activity {
     private LinearLayout searchResultsBox;
     private TextView tvUpdateStatus;
     private ProgressBar pbUpdateDownload;
+    private LinearLayout updatesAppTabsRow;
     private LinearLayout updatesListBox;
-    private List<UpdateManager.ReleaseInfo> cachedReleases = null;
+    private TextView tvUpdateTargetMeta;
+    private int selectedUpdateTargetIdx = 0;
+    private final java.util.Map<String, List<UpdateManager.ReleaseInfo>> cachedReleasesByApp =
+            new java.util.HashMap<String, List<UpdateManager.ReleaseInfo>>();
+    private final java.util.Map<String, String> lastErrorByApp =
+            new java.util.HashMap<String, String>();
     private boolean isDownloadingUpdate = false;
 
     @Override
@@ -1115,43 +1121,50 @@ public class ConfigActivity extends Activity {
     }
 
     // =========================================================================
-    // TAB 5: GITHUB OTA UPDATES & VERSION ROLLBACK
+    // TAB 5: UNIFIED GITHUB OTA UPDATES (LAUNCHER + K4811 RÁDIO + PLAYER)
     // =========================================================================
     private void buildUpdatesTab(LinearLayout body) {
-        body.addView(makePageHeader("Atualizações & Versões (GitHub)",
-                "Verifique novas versões do RegisCar Launcher ou volte para qualquer versão anterior direto pelo Wi-Fi."));
+        body.addView(makePageHeader("Central de Atualizações (Ecossistema RegisCar)",
+                "Gerencie em um só lugar as atualizações e versões anteriores do Launcher, K4811 Rádio e RegisCar Player."));
 
-        // Info & Actions Card
+        // 3 App Switcher Cards: RegisCar Launcher | K4811 Rádio | RegisCar Player
+        updatesAppTabsRow = new LinearLayout(this);
+        updatesAppTabsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams atLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        atLp.topMargin = dp(10);
+        updatesAppTabsRow.setLayoutParams(atLp);
+        body.addView(updatesAppTabsRow);
+
+        // Info & Actions Card for selected app
         LinearLayout infoCard = new LinearLayout(this);
         infoCard.setOrientation(LinearLayout.VERTICAL);
-        infoCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        infoCard.setPadding(dp(14), dp(10), dp(14), dp(10));
         infoCard.setBackground(makeRounded(palette.bg, palette.cardStroke, 12, 1));
         LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        icLp.topMargin = dp(10);
+        icLp.topMargin = dp(8);
         infoCard.setLayoutParams(icLp);
 
-        TextView tvVer = new TextView(this);
-        tvVer.setText("Versão instalada agora:  v" + updateManager.getInstalledVersionName()
-                + "    |    Repositório:  github.com/" + updateManager.getRepo());
-        tvVer.setTextColor(palette.textPrimary);
-        tvVer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        tvVer.setTypeface(null, Typeface.BOLD);
-        infoCard.addView(tvVer);
+        tvUpdateTargetMeta = new TextView(this);
+        tvUpdateTargetMeta.setTextColor(palette.textPrimary);
+        tvUpdateTargetMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvUpdateTargetMeta.setTypeface(null, Typeface.BOLD);
+        infoCard.addView(tvUpdateTargetMeta);
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        brLp.topMargin = dp(10);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        brLp.topMargin = dp(8);
         btnRow.setLayoutParams(brLp);
 
-        Button btnCheck = makeBtn("Verificar Atualizações no GitHub", palette.accent, Color.parseColor("#0A0E14"));
-        btnCheck.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.5f));
-        btnCheck.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { checkGithubReleases(); }
+        Button btnCheckAll = makeBtn("Verificar Todos os 3 Apps no GitHub", palette.accent, Color.parseColor("#0A0E14"));
+        btnCheckAll.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.5f));
+        btnCheckAll.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { checkAllEcosystemReleases(); }
         });
-        btnRow.addView(btnCheck);
+        btnRow.addView(btnCheckAll);
 
         Button btnRepo = makeBtn("Alterar Repositório", palette.btnBg, palette.textPrimary);
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.8f);
@@ -1184,91 +1197,218 @@ public class ConfigActivity extends Activity {
         updatesListBox.setOrientation(LinearLayout.VERTICAL);
         body.addView(updatesListBox);
 
-        if (cachedReleases != null) {
-            renderReleasesList(cachedReleases);
+        rebuildUpdateAppTabs();
+        if (cachedReleasesByApp.size() == UpdateManager.ALL_TARGETS.length) {
+            renderSelectedAppReleases();
         } else {
-            checkGithubReleases();
+            checkAllEcosystemReleases();
+        }
+    }
+
+    private UpdateManager.AppTarget getSelectedUpdateTarget() {
+        if (selectedUpdateTargetIdx < 0 || selectedUpdateTargetIdx >= UpdateManager.ALL_TARGETS.length) {
+            selectedUpdateTargetIdx = 0;
+        }
+        return UpdateManager.ALL_TARGETS[selectedUpdateTargetIdx];
+    }
+
+    private void rebuildUpdateAppTabs() {
+        if (updatesAppTabsRow == null) return;
+        updatesAppTabsRow.removeAllViews();
+
+        for (int i = 0; i < UpdateManager.ALL_TARGETS.length; i++) {
+            final int idx = i;
+            UpdateManager.AppTarget t = UpdateManager.ALL_TARGETS[i];
+            boolean sel = (i == selectedUpdateTargetIdx);
+            String inst = updateManager.getInstalledVersionForPackage(t.packageName);
+            List<UpdateManager.ReleaseInfo> rels = cachedReleasesByApp.get(t.id);
+
+            boolean hasNewer = false;
+            String latestTag = "";
+            if (rels != null && !rels.isEmpty()) {
+                latestTag = rels.get(0).tagName;
+                if (!inst.isEmpty() && rels.get(0).compareToInstalled > 0) hasNewer = true;
+            }
+
+            String statusTxt;
+            int statusColor;
+            if (inst.isEmpty()) {
+                statusTxt = latestTag.isEmpty() ? "Não instalado" : ("Instalar " + latestTag);
+                statusColor = Color.parseColor("#FFB74D");
+            } else if (hasNewer) {
+                statusTxt = "v" + inst + " → NOVA " + latestTag;
+                statusColor = Color.parseColor("#2EE59D");
+            } else {
+                statusTxt = "v" + inst + "  (Atualizado)";
+                statusColor = sel ? Color.parseColor("#0A0E14") : palette.textSecondary;
+            }
+
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER);
+            card.setPadding(dp(10), dp(8), dp(10), dp(8));
+            int bg = sel ? palette.accent : (hasNewer ? Color.parseColor("#0F2D24") : palette.btnBg);
+            int stroke = hasNewer ? Color.parseColor("#2EE59D") : (sel ? palette.accent : palette.cardStroke);
+            card.setBackground(makeRounded(bg, stroke, 12, sel || hasNewer ? 2 : 1));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(8);
+            card.setLayoutParams(lp);
+
+            TextView tvName = new TextView(this);
+            tvName.setText(t.displayName);
+            tvName.setTextColor(sel ? Color.parseColor("#0A0E14") : palette.textPrimary);
+            tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            tvName.setTypeface(null, Typeface.BOLD);
+            tvName.setSingleLine(true);
+            card.addView(tvName);
+
+            TextView tvSt = new TextView(this);
+            tvSt.setText(statusTxt);
+            tvSt.setTextColor(sel && !hasNewer && !inst.isEmpty() ? Color.parseColor("#0A0E14") : (sel && hasNewer ? Color.parseColor("#062619") : statusColor));
+            tvSt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tvSt.setTypeface(null, Typeface.BOLD);
+            tvSt.setSingleLine(true);
+            card.addView(tvSt);
+
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    selectedUpdateTargetIdx = idx;
+                    rebuildUpdateAppTabs();
+                    renderSelectedAppReleases();
+                }
+            });
+            updatesAppTabsRow.addView(card);
+        }
+
+        UpdateManager.AppTarget active = getSelectedUpdateTarget();
+        if (tvUpdateTargetMeta != null) {
+            String inst = updateManager.getInstalledVersionForPackage(active.packageName);
+            String verTxt = inst.isEmpty() ? "Ainda não instalado nesta central" : ("v" + inst);
+            tvUpdateTargetMeta.setText(active.displayName + "  (" + verTxt + ")   •   github.com/"
+                    + updateManager.getRepoForTarget(active));
         }
     }
 
     private void openChangeRepoDialog() {
+        final UpdateManager.AppTarget target = getSelectedUpdateTarget();
         final EditText et = makeInput("usuario/repositorio");
-        et.setText(updateManager.getRepo());
+        et.setText(updateManager.getRepoForTarget(target));
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(12), dp(16), dp(8));
         box.addView(et);
 
         new AlertDialog.Builder(this)
-                .setTitle("Repositório GitHub de Versões")
-                .setMessage("Informe no formato usuario/repositorio (ex: regisba-ops/regiscar-launcher):")
+                .setTitle("Repositório GitHub — " + target.displayName)
+                .setMessage("Informe no formato usuario/repositorio (ex: " + target.defaultRepo + "):")
                 .setView(box)
                 .setPositiveButton("Salvar e Verificar", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
-                        updateManager.setRepo(et.getText().toString());
-                        cachedReleases = null;
-                        selectTab(TAB_UPDATES);
+                        updateManager.setRepoForTarget(target, et.getText().toString());
+                        cachedReleasesByApp.remove(target.id);
+                        checkAllEcosystemReleases();
                     }
                 })
                 .setNegativeButton("Cancelar", null)
                 .show();
     }
 
-    private void checkGithubReleases() {
+    private void checkAllEcosystemReleases() {
         if (tvUpdateStatus != null) {
-            tvUpdateStatus.setText("Consultando versões disponíveis em github.com/" + updateManager.getRepo() + "...");
+            tvUpdateStatus.setText("Consultando versões no GitHub para Launcher, K4811 Rádio e RegisCar Player...");
             tvUpdateStatus.setTextColor(palette.accent);
         }
         if (updatesListBox != null) updatesListBox.removeAllViews();
 
-        bg.execute(new Runnable() {
-            @Override public void run() {
-                final List<UpdateManager.ReleaseInfo> list = updateManager.fetchReleases();
-                final String err = updateManager.getLastError();
-                uiHandler.post(new Runnable() {
-                    @Override public void run() {
-                        if (activeTab != TAB_UPDATES || tvUpdateStatus == null) return;
-                        if (!err.isEmpty()) {
-                            tvUpdateStatus.setText(err);
-                            tvUpdateStatus.setTextColor(Color.parseColor("#FF7043"));
-                            return;
+        final int[] remaining = new int[]{UpdateManager.ALL_TARGETS.length};
+        for (int i = 0; i < UpdateManager.ALL_TARGETS.length; i++) {
+            final UpdateManager.AppTarget target = UpdateManager.ALL_TARGETS[i];
+            bg.execute(new Runnable() {
+                @Override public void run() {
+                    UpdateManager localMgr = new UpdateManager(ConfigActivity.this);
+                    final List<UpdateManager.ReleaseInfo> list = localMgr.fetchReleasesForTarget(target);
+                    final String err = localMgr.getLastError();
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            cachedReleasesByApp.put(target.id, list);
+                            lastErrorByApp.put(target.id, err);
+                            remaining[0]--;
+                            if (activeTab != TAB_UPDATES) return;
+                            // Auto-select first app that has an update when finishing check
+                            if (remaining[0] == 0) {
+                                for (int k = 0; k < UpdateManager.ALL_TARGETS.length; k++) {
+                                    UpdateManager.AppTarget tk = UpdateManager.ALL_TARGETS[k];
+                                    String inst = updateManager.getInstalledVersionForPackage(tk.packageName);
+                                    List<UpdateManager.ReleaseInfo> rk = cachedReleasesByApp.get(tk.id);
+                                    if (!inst.isEmpty() && rk != null && !rk.isEmpty() && rk.get(0).compareToInstalled > 0) {
+                                        selectedUpdateTargetIdx = k;
+                                        break;
+                                    }
+                                }
+                            }
+                            rebuildUpdateAppTabs();
+                            renderSelectedAppReleases();
                         }
-                        cachedReleases = list;
-                        renderReleasesList(list);
-                    }
-                });
-            }
-        });
+                    });
+                }
+            });
+        }
     }
 
-    private void renderReleasesList(List<UpdateManager.ReleaseInfo> list) {
+    private void renderSelectedAppReleases() {
+        if (updatesListBox == null || tvUpdateStatus == null) return;
+        final UpdateManager.AppTarget target = getSelectedUpdateTarget();
+        List<UpdateManager.ReleaseInfo> list = cachedReleasesByApp.get(target.id);
+        String err = lastErrorByApp.get(target.id);
+        if (err != null && !err.isEmpty()) {
+            updatesListBox.removeAllViews();
+            tvUpdateStatus.setText(err);
+            tvUpdateStatus.setTextColor(Color.parseColor("#FF7043"));
+            return;
+        }
+        if (list == null) {
+            tvUpdateStatus.setText("Consultando " + target.displayName + " no GitHub...");
+            tvUpdateStatus.setTextColor(palette.accent);
+            return;
+        }
+        renderReleasesList(target, list);
+    }
+
+    private void renderReleasesList(final UpdateManager.AppTarget target, List<UpdateManager.ReleaseInfo> list) {
         if (updatesListBox == null || tvUpdateStatus == null) return;
         updatesListBox.removeAllViews();
 
         if (list == null || list.isEmpty()) {
-            tvUpdateStatus.setText("Nenhuma versão com arquivo APK encontrada nos Releases deste repositório.");
+            tvUpdateStatus.setText("Nenhuma versão com arquivo APK encontrada para " + target.displayName + ".");
             tvUpdateStatus.setTextColor(palette.textSecondary);
             return;
         }
 
-        int newerCount = 0;
-        for (UpdateManager.ReleaseInfo r : list) {
-            if (r.compareToInstalled > 0) newerCount++;
-        }
-        if (newerCount > 0) {
-            tvUpdateStatus.setText("Há " + newerCount + " atualização(ões) mais nova(s) disponível(is)! Total de versões publicadas: " + list.size());
-            tvUpdateStatus.setTextColor(Color.parseColor("#2EE59D"));
+        String instVer = updateManager.getInstalledVersionForPackage(target.packageName);
+        if (instVer.isEmpty()) {
+            tvUpdateStatus.setText(target.displayName + " ainda não está instalado. Toque em 'Baixar e Instalar' na versão mais recente abaixo!");
+            tvUpdateStatus.setTextColor(Color.parseColor("#FFB74D"));
         } else {
-            tvUpdateStatus.setText("Você já está na versão mais recente (v" + updateManager.getInstalledVersionName()
-                    + "). Total de " + list.size() + " versões disponíveis para reinstalar ou voltar:");
-            tvUpdateStatus.setTextColor(palette.accent);
+            int newerCount = 0;
+            for (UpdateManager.ReleaseInfo r : list) {
+                if (r.compareToInstalled > 0) newerCount++;
+            }
+            if (newerCount > 0) {
+                tvUpdateStatus.setText(target.displayName + ": há " + newerCount + " atualização(ões) mais nova(s) disponível(is)!");
+                tvUpdateStatus.setTextColor(Color.parseColor("#2EE59D"));
+            } else {
+                tvUpdateStatus.setText(target.displayName + " está na versão mais recente (v" + instVer
+                        + "). Total de " + list.size() + " versão(ões) no GitHub:");
+                tvUpdateStatus.setTextColor(palette.accent);
+            }
         }
 
         for (final UpdateManager.ReleaseInfo rel : list) {
-            boolean isNewer = rel.compareToInstalled > 0;
-            boolean isCurrent = rel.compareToInstalled == 0;
+            boolean notInstalled = rel.targetNotInstalled;
+            boolean isNewer = !notInstalled && rel.compareToInstalled > 0;
+            boolean isCurrent = !notInstalled && rel.compareToInstalled == 0;
 
-            int borderColor = isNewer ? Color.parseColor("#2EE59D")
+            int borderColor = (isNewer || notInstalled) ? Color.parseColor("#2EE59D")
                     : (isCurrent ? palette.accent : palette.cardStroke);
 
             LinearLayout card = new LinearLayout(this);
@@ -1280,7 +1420,6 @@ public class ConfigActivity extends Activity {
             clp.bottomMargin = dp(10);
             card.setLayoutParams(clp);
 
-            // Top row: Version Title + Status Badge + Action Button
             LinearLayout top = new LinearLayout(this);
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
@@ -1301,7 +1440,11 @@ public class ConfigActivity extends Activity {
             tagLine.addView(tvTitle);
 
             TextView badge = new TextView(this);
-            if (isNewer) {
+            if (notInstalled) {
+                badge.setText(" DISPONÍVEL ");
+                badge.setTextColor(Color.parseColor("#0A0E14"));
+                badge.setBackground(makeRounded(Color.parseColor("#2EE59D"), Color.parseColor("#2EE59D"), 8, 1));
+            } else if (isNewer) {
                 badge.setText(" NOVA ATUALIZAÇÃO ");
                 badge.setTextColor(Color.parseColor("#0A0E14"));
                 badge.setBackground(makeRounded(Color.parseColor("#2EE59D"), Color.parseColor("#2EE59D"), 8, 1));
@@ -1338,7 +1481,11 @@ public class ConfigActivity extends Activity {
             String btnLabel;
             int btnBg;
             int btnFg;
-            if (isNewer) {
+            if (notInstalled) {
+                btnLabel = "Baixar e Instalar";
+                btnBg = Color.parseColor("#2EE59D");
+                btnFg = Color.parseColor("#0A0E14");
+            } else if (isNewer) {
                 btnLabel = "Baixar e Atualizar";
                 btnBg = Color.parseColor("#2EE59D");
                 btnFg = Color.parseColor("#0A0E14");
@@ -1357,7 +1504,7 @@ public class ConfigActivity extends Activity {
             aLp.leftMargin = dp(10);
             btnAct.setLayoutParams(aLp);
             btnAct.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { startDownloadAndInstall(rel); }
+                @Override public void onClick(View v) { startDownloadAndInstall(target, rel); }
             });
             top.addView(btnAct);
             card.addView(top);
@@ -1375,7 +1522,7 @@ public class ConfigActivity extends Activity {
         }
     }
 
-    private void startDownloadAndInstall(final UpdateManager.ReleaseInfo rel) {
+    private void startDownloadAndInstall(final UpdateManager.AppTarget target, final UpdateManager.ReleaseInfo rel) {
         if (isDownloadingUpdate) {
             Toast.makeText(this, "Aguarde o download atual terminar...", Toast.LENGTH_SHORT).show();
             return;
@@ -1427,8 +1574,8 @@ public class ConfigActivity extends Activity {
                             tvUpdateStatus.setTextColor(Color.parseColor("#2EE59D"));
                         }
 
-                        if (rel.compareToInstalled < 0) {
-                            showDowngradeDialog(rel, apk);
+                        if (!rel.targetNotInstalled && rel.compareToInstalled < 0) {
+                            showDowngradeDialog(target, rel, apk);
                         } else {
                             proceedInstallApk(apk);
                         }
@@ -1457,18 +1604,18 @@ public class ConfigActivity extends Activity {
         }
     }
 
-    private void showDowngradeDialog(final UpdateManager.ReleaseInfo rel, final File apk) {
+    private void showDowngradeDialog(final UpdateManager.AppTarget target, final UpdateManager.ReleaseInfo rel, final File apk) {
         new AlertDialog.Builder(this)
-                .setTitle("Voltar para " + rel.tagName + " (Versão Anterior)")
+                .setTitle("Voltar " + target.displayName + " para " + rel.tagName)
                 .setMessage("O arquivo " + apk.getName() + " foi baixado em:\n"
                         + apk.getAbsolutePath() + "\n\n"
                         + "Por segurança do Android, para voltar a uma versão mais antiga:\n"
-                        + "1) Desinstale a versão atual (seus carros, abastecimentos e trajetos em /sdcard/RegisCar/ continuam 100% salvos!)\n"
+                        + "1) Desinstale a versão atual de " + target.displayName + " (seus dados em " + target.dataDirHint + " continuam 100% salvos!)\n"
                         + "2) Abra a pasta Download no Gerenciador de Arquivos e toque em " + apk.getName() + ".\n\n"
                         + "O que deseja fazer agora?")
                 .setPositiveButton("Desinstalar Versão Atual", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
-                        updateManager.launchUninstallCurrent(ConfigActivity.this);
+                        updateManager.launchUninstallPackage(ConfigActivity.this, target.packageName);
                     }
                 })
                 .setNeutralButton("Tentar Instalar Direto", new DialogInterface.OnClickListener() {

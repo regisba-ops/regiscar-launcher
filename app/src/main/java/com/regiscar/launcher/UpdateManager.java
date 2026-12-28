@@ -33,6 +33,36 @@ public class UpdateManager {
     private static final String PREFS = "regiscar_updates";
     private static final String KEY_REPO = "github_repo";
 
+    public static class AppTarget {
+        public final String id;
+        public final String displayName;
+        public final String packageName;
+        public final String defaultRepo;
+        public final String dataDirHint;
+
+        public AppTarget(String id, String displayName, String packageName, String defaultRepo, String dataDirHint) {
+            this.id = id;
+            this.displayName = displayName;
+            this.packageName = packageName;
+            this.defaultRepo = defaultRepo;
+            this.dataDirHint = dataDirHint;
+        }
+    }
+
+    public static final AppTarget TARGET_LAUNCHER = new AppTarget(
+            "launcher", "RegisCar Launcher", "com.regiscar.launcher",
+            "regisba-ops/regiscar-launcher", "/sdcard/RegisCar/");
+    public static final AppTarget TARGET_RADIO = new AppTarget(
+            "radio", "K4811 Rádio", "com.lelong.k4811.radio",
+            "regisba-ops/k4811-radio", "/sdcard/K4811/radio/");
+    public static final AppTarget TARGET_PLAYER = new AppTarget(
+            "player", "RegisCar Player", "com.regiscar.player",
+            "regisba-ops/regiscar-player", "/sdcard/RegisCar/");
+
+    public static final AppTarget[] ALL_TARGETS = new AppTarget[]{
+            TARGET_LAUNCHER, TARGET_RADIO, TARGET_PLAYER
+    };
+
     public static class ReleaseInfo {
         public String tagName;
         public String title;
@@ -41,7 +71,8 @@ public class UpdateManager {
         public String apkUrl;
         public String apkName;
         public long apkSizeBytes;
-        public int compareToInstalled; // >0 newer, 0 same, <0 older
+        public int compareToInstalled; // >0 newer (or app not installed), 0 same, <0 older
+        public boolean targetNotInstalled;
     }
 
     public interface DownloadProgressListener {
@@ -56,26 +87,44 @@ public class UpdateManager {
     }
 
     public String getRepo() {
-        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String r = sp.getString(KEY_REPO, DEFAULT_REPO);
-        return (r == null || r.trim().isEmpty()) ? DEFAULT_REPO : r.trim();
+        return getRepoForTarget(TARGET_LAUNCHER);
     }
 
     public void setRepo(String repo) {
-        String clean = (repo == null) ? DEFAULT_REPO : repo.trim();
+        setRepoForTarget(TARGET_LAUNCHER, repo);
+    }
+
+    public String getRepoForTarget(AppTarget target) {
+        if (target == null) return DEFAULT_REPO;
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String key = TARGET_LAUNCHER.id.equals(target.id) ? KEY_REPO : ("github_repo_" + target.id);
+        String r = sp.getString(key, target.defaultRepo);
+        return (r == null || r.trim().isEmpty()) ? target.defaultRepo : r.trim();
+    }
+
+    public void setRepoForTarget(AppTarget target, String repo) {
+        if (target == null) return;
+        String clean = (repo == null) ? target.defaultRepo : repo.trim();
         clean = clean.replace("https://github.com/", "").replace("http://github.com/", "");
         while (clean.endsWith("/")) clean = clean.substring(0, clean.length() - 1);
-        if (clean.isEmpty() || !clean.contains("/")) clean = DEFAULT_REPO;
+        if (clean.isEmpty() || !clean.contains("/")) clean = target.defaultRepo;
+        String key = TARGET_LAUNCHER.id.equals(target.id) ? KEY_REPO : ("github_repo_" + target.id);
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putString(KEY_REPO, clean).apply();
+                .edit().putString(key, clean).apply();
     }
 
     public String getInstalledVersionName() {
+        String v = getInstalledVersionForPackage(ctx.getPackageName());
+        return v.isEmpty() ? "1.0.0" : v;
+    }
+
+    public String getInstalledVersionForPackage(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return "";
         try {
-            PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            PackageInfo pi = ctx.getPackageManager().getPackageInfo(packageName, 0);
             return pi.versionName != null ? pi.versionName : "1.0.0";
         } catch (Exception e) {
-            return "1.0.0";
+            return "";
         }
     }
 
@@ -84,10 +133,17 @@ public class UpdateManager {
     }
 
     public List<ReleaseInfo> fetchReleases() {
+        return fetchReleasesForTarget(TARGET_LAUNCHER);
+    }
+
+    public List<ReleaseInfo> fetchReleasesForTarget(AppTarget target) {
         lastError = "";
         List<ReleaseInfo> result = new ArrayList<ReleaseInfo>();
-        String repo = getRepo();
-        String installed = getInstalledVersionName();
+        if (target == null) target = TARGET_LAUNCHER;
+        String repo = getRepoForTarget(target);
+        String installed = getInstalledVersionForPackage(target.packageName);
+        boolean notInstalled = installed.isEmpty();
+
         HttpURLConnection conn = null;
         try {
             URL url = new URL("https://api.github.com/repos/" + repo + "/releases?per_page=25");
@@ -96,7 +152,7 @@ public class UpdateManager {
             conn.setConnectTimeout(12000);
             conn.setReadTimeout(15000);
             conn.setRequestProperty("Accept", "application/vnd.github+json");
-            conn.setRequestProperty("User-Agent", "RegisCarLauncher/" + installed);
+            conn.setRequestProperty("User-Agent", "RegisCarLauncher/" + getInstalledVersionName());
 
             int code = conn.getResponseCode();
             if (code != 200) {
@@ -124,7 +180,7 @@ public class UpdateManager {
                 ReleaseInfo info = new ReleaseInfo();
                 info.tagName = obj.optString("tag_name", "").trim();
                 info.title = obj.optString("name", "").trim();
-                if (info.title.isEmpty()) info.title = "RegisCar Launcher " + info.tagName;
+                if (info.title.isEmpty()) info.title = target.displayName + " " + info.tagName;
                 info.body = obj.optString("body", "").trim();
                 info.publishedDate = formatIsoDate(obj.optString("published_at", ""));
 
@@ -143,7 +199,8 @@ public class UpdateManager {
                 }
                 if (info.apkUrl == null || info.apkUrl.isEmpty()) continue;
 
-                info.compareToInstalled = compareVersions(info.tagName, installed);
+                info.targetNotInstalled = notInstalled;
+                info.compareToInstalled = notInstalled ? 1 : compareVersions(info.tagName, installed);
                 result.add(info);
             }
         } catch (Exception e) {
@@ -165,7 +222,7 @@ public class UpdateManager {
 
         String safeName = release.apkName;
         if (safeName == null || safeName.trim().isEmpty()) {
-            safeName = "RegisCar-Launcher-" + release.tagName + ".apk";
+            safeName = "RegisCar-" + release.tagName + ".apk";
         }
         safeName = safeName.replaceAll("[^a-zA-Z0-9._-]", "_");
         File outFile = new File(dir, safeName);
@@ -282,8 +339,12 @@ public class UpdateManager {
     }
 
     public void launchUninstallCurrent(Activity activity) {
+        launchUninstallPackage(activity, activity.getPackageName());
+    }
+
+    public void launchUninstallPackage(Activity activity, String packageName) {
         Intent intent = new Intent(Intent.ACTION_DELETE);
-        intent.setData(Uri.parse("package:" + activity.getPackageName()));
+        intent.setData(Uri.parse("package:" + packageName));
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         activity.startActivity(intent);
     }
