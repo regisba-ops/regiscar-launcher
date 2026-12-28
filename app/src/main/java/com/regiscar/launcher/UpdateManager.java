@@ -58,9 +58,12 @@ public class UpdateManager {
     public static final AppTarget TARGET_PLAYER = new AppTarget(
             "player", "RegisCar Player", "com.regiscar.player",
             "regisba-ops/regiscar-player", "/sdcard/RegisCar/");
+    public static final AppTarget TARGET_CAM360 = new AppTarget(
+            "cam360", "RegisCar 360", "com.regiscar.cam360",
+            "regisba-ops/regiscar-360", "/sdcard/RegisCar/360_evidencias/");
 
     public static final AppTarget[] ALL_TARGETS = new AppTarget[]{
-            TARGET_LAUNCHER, TARGET_RADIO, TARGET_PLAYER
+            TARGET_LAUNCHER, TARGET_RADIO, TARGET_PLAYER, TARGET_CAM360
     };
 
     public static class ReleaseInfo {
