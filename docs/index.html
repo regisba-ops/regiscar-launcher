@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>REGISCAR Launcher — Painel Inteligente Open Source para Centrais Multimídia Android</title>
-  <meta name="description" content="Transforme sua central multimídia Android em um cockpit inteligente: 2 ou 3 divisões personalizáveis, Garagem com 36+ carros do Brasil, Modo Cockpit com OBD2, Waze/Maps, Controle Remoto por QR Code, Assistente de Voz e Atualizações OTA." />
+  <meta name="description" content="Transforme sua central multimídia Android em um cockpit inteligente: 2 ou 3 divisões, Garagem com 40+ carros e 13 cores automotivas, placa real no carro, 6 rádios favoritas, RegisCar 360 realista, OBD2, Volante SWC, Controle QR Code e Atualizações OTA." />
 
   <!-- Open Graph / WhatsApp / Telegram Preview -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://regisba-ops.github.io/regiscar-launcher/" />
   <meta property="og:title" content="REGISCAR Launcher — Launcher Automotivo Gratuito & Open Source" />
-  <meta property="og:description" content="Layout 2 ou 3 divisões, 36+ carros na garagem, Waze/Maps no painel, Modo Cockpit OBD2, Controle Remoto pelo celular via QR Code, Voz em Português e atualizações OTA." />
+  <meta property="og:description" content="Layout 2 ou 3 divisões, Garagem 40+ carros com 13 cores e placa real, 6 rádios favoritas, RegisCar 360 realista, OBD2, Volante SWC e Controle Remoto QR Code." />
   <meta property="og:image" content="https://regisba-ops.github.io/regiscar-launcher/images/home_3div.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="theme-color" content="#070B11" />
@@ -61,7 +61,7 @@
       top: 0;
       z-index: 50;
       backdrop-filter: blur(14px);
-      background: rgba(7, 11, 17, 0.82);
+      background: rgba(7, 11, 17, 0.84);
       border-bottom: 1px solid rgba(34, 50, 74, 0.75);
     }
     .nav {
@@ -69,7 +69,7 @@
       align-items: center;
       justify-content: space-between;
       height: 68px;
-      gap: 16px;
+      gap: 14px;
     }
     .brand {
       display: flex;
@@ -90,8 +90,8 @@
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 24px;
-      font-size: 0.94rem;
+      gap: 20px;
+      font-size: 0.92rem;
       color: var(--muted);
       font-weight: 600;
     }
@@ -105,10 +105,11 @@
       padding: 12px 22px;
       border-radius: 12px;
       font-weight: 700;
-      font-size: 0.96rem;
+      font-size: 0.95rem;
       transition: transform 0.16s ease, box-shadow 0.2s ease, background 0.2s ease;
       cursor: pointer;
       border: 1px solid transparent;
+      font-family: inherit;
     }
     .btn:hover { transform: translateY(-2px); }
     .btn-primary {
@@ -117,6 +118,11 @@
       box-shadow: 0 10px 26px rgba(0, 212, 255, 0.28);
     }
     .btn-primary:hover { box-shadow: 0 14px 32px rgba(0, 212, 255, 0.42); }
+    .btn-green {
+      background: linear-gradient(135deg, var(--green), #1CC984);
+      color: #06101A;
+      box-shadow: 0 10px 24px rgba(46, 229, 157, 0.24);
+    }
     .btn-secondary {
       background: var(--card);
       color: var(--text);
@@ -126,11 +132,11 @@
       background: var(--card-hover);
       border-color: var(--accent);
     }
-    .btn-sm { padding: 9px 16px; font-size: 0.88rem; border-radius: 10px; }
+    .btn-sm { padding: 9px 16px; font-size: 0.87rem; border-radius: 10px; }
 
     /* HERO */
     .hero {
-      padding: 64px 0 54px;
+      padding: 60px 0 50px;
       text-align: center;
     }
     .badge {
@@ -154,11 +160,11 @@
       box-shadow: 0 0 8px var(--green);
     }
     .hero h1 {
-      font-size: clamp(2.1rem, 4.8vw, 3.6rem);
+      font-size: clamp(2.05rem, 4.6vw, 3.5rem);
       font-weight: 900;
       line-height: 1.12;
       letter-spacing: -0.02em;
-      max-width: 860px;
+      max-width: 880px;
       margin: 0 auto 18px;
     }
     .hero h1 .grad {
@@ -168,21 +174,21 @@
     }
     .hero p {
       color: var(--muted);
-      font-size: clamp(1.02rem, 1.8vw, 1.2rem);
-      max-width: 740px;
+      font-size: clamp(1rem, 1.75vw, 1.18rem);
+      max-width: 780px;
       margin: 0 auto 28px;
     }
     .hero-actions {
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 14px;
+      gap: 12px;
       margin-bottom: 16px;
     }
     .hero-meta {
       font-size: 0.86rem;
       color: var(--muted);
-      margin-bottom: 36px;
+      margin-bottom: 34px;
     }
     .hero-meta strong { color: var(--text); }
 
@@ -207,7 +213,7 @@
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       gap: 14px;
-      margin: 34px auto 0;
+      margin: 32px auto 0;
       max-width: 1020px;
     }
     .stat {
@@ -219,7 +225,7 @@
     }
     .stat strong {
       display: block;
-      font-size: 1.45rem;
+      font-size: 1.42rem;
       font-weight: 800;
       color: var(--accent);
     }
@@ -229,11 +235,11 @@
     }
 
     /* SECTIONS */
-    section { padding: 68px 0; }
+    section { padding: 64px 0; }
     .sec-head {
       text-align: center;
-      max-width: 720px;
-      margin: 0 auto 40px;
+      max-width: 760px;
+      margin: 0 auto 38px;
     }
     .sec-tag {
       color: var(--accent);
@@ -245,7 +251,7 @@
       display: block;
     }
     .sec-head h2 {
-      font-size: clamp(1.65rem, 3.2vw, 2.35rem);
+      font-size: clamp(1.65rem, 3.2vw, 2.32rem);
       font-weight: 850;
       margin-bottom: 10px;
     }
@@ -255,7 +261,7 @@
     .gallery-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 22px;
+      gap: 20px;
     }
     .shot-card {
       background: var(--card);
@@ -275,7 +281,7 @@
       object-fit: cover;
       border-bottom: 1px solid var(--stroke);
     }
-    .shot-info { padding: 16px 18px; }
+    .shot-info { padding: 15px 18px; }
     .shot-pill {
       display: inline-block;
       font-size: 0.72rem;
@@ -292,8 +298,8 @@
       background: rgba(46, 229, 157, 0.15);
       color: var(--green);
     }
-    .shot-info h3 { font-size: 1.06rem; margin-bottom: 4px; }
-    .shot-info p { color: var(--muted); font-size: 0.9rem; }
+    .shot-info h3 { font-size: 1.05rem; margin-bottom: 4px; }
+    .shot-info p { color: var(--muted); font-size: 0.89rem; }
 
     /* FEATURES */
     .feat-grid {
@@ -324,8 +330,8 @@
       font-size: 1.35rem;
       margin-bottom: 14px;
     }
-    .feat h3 { font-size: 1.04rem; margin-bottom: 7px; }
-    .feat p { color: var(--muted); font-size: 0.9rem; }
+    .feat h3 { font-size: 1.03rem; margin-bottom: 7px; }
+    .feat p { color: var(--muted); font-size: 0.89rem; }
 
     /* DOWNLOAD SUITE */
     .suite-section {
@@ -369,12 +375,144 @@
       border: 1px solid rgba(46, 229, 157, 0.35);
       white-space: nowrap;
     }
-    .app-desc { color: var(--muted); font-size: 0.92rem; }
+    .app-desc { color: var(--muted); font-size: 0.91rem; }
     .app-btns {
       display: flex;
       flex-wrap: wrap;
       gap: 10px;
     }
+
+    /* COMMUNITY: PIX SUPPORTERS + SUGGESTIONS + CAR REQUESTS */
+    .pix-card {
+      background: linear-gradient(145deg, rgba(18, 27, 41, 0.96), rgba(11, 18, 30, 0.98));
+      border: 1px solid rgba(0, 212, 255, 0.45);
+      border-radius: 22px;
+      padding: 28px;
+      box-shadow: var(--shadow);
+      margin-bottom: 28px;
+    }
+    .pix-layout {
+      display: grid;
+      grid-template-columns: 230px 1fr;
+      gap: 28px;
+      align-items: center;
+    }
+    .pix-qr-box {
+      background: #FFFFFF;
+      border-radius: 16px;
+      padding: 12px;
+      border: 3px solid var(--accent);
+      text-align: center;
+      box-shadow: 0 12px 32px rgba(0, 212, 255, 0.2);
+    }
+    .pix-qr-box img {
+      width: 200px;
+      height: 200px;
+      margin: 0 auto;
+      image-rendering: pixelated;
+    }
+    .pix-qr-cap {
+      color: #0E1726;
+      font-size: 0.78rem;
+      font-weight: 800;
+      margin-top: 6px;
+    }
+    .pix-meta {
+      list-style: none;
+      margin: 12px 0 16px;
+      display: grid;
+      gap: 6px;
+      font-size: 0.95rem;
+    }
+    .pix-meta strong { color: var(--accent); }
+    .supporters-wall {
+      margin-top: 22px;
+      padding-top: 18px;
+      border-top: 1px solid var(--stroke);
+    }
+    .supporters-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .sup-chip {
+      background: rgba(0, 212, 255, 0.09);
+      border: 1px solid rgba(0, 212, 255, 0.3);
+      color: var(--text);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 0.88rem;
+      font-weight: 700;
+    }
+
+    .forms-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 22px;
+    }
+    .form-card {
+      background: var(--card);
+      border: 1px solid var(--stroke);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+    .form-card h3 {
+      font-size: 1.15rem;
+      margin-bottom: 6px;
+    }
+    .form-card .sub {
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin-bottom: 16px;
+    }
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .field {
+      margin-bottom: 12px;
+    }
+    .field label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .field input, .field textarea {
+      width: 100%;
+      background: #0B121D;
+      border: 1px solid var(--stroke);
+      border-radius: 10px;
+      color: var(--text);
+      padding: 10px 12px;
+      font-family: inherit;
+      font-size: 0.92rem;
+      outline: none;
+    }
+    .field input:focus, .field textarea:focus {
+      border-color: var(--accent);
+    }
+    .field textarea {
+      min-height: 96px;
+      resize: vertical;
+    }
+    .form-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .form-status {
+      margin-top: 10px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      min-height: 20px;
+    }
+    .form-status.ok { color: var(--green); }
+    .form-status.err { color: #FF6B6B; }
 
     /* INSTALL STEPS */
     .steps-grid {
@@ -452,14 +590,16 @@
       cursor: pointer;
     }
 
-    @media (max-width: 900px) {
+    @media (max-width: 920px) {
       .feat-grid, .steps-grid { grid-template-columns: repeat(2, 1fr); }
       .stats { grid-template-columns: repeat(2, 1fr); }
+      .forms-grid { grid-template-columns: 1fr; }
       .nav-links { display: none; }
     }
-    @media (max-width: 640px) {
-      .gallery-grid, .feat-grid, .suite-grid, .steps-grid { grid-template-columns: 1fr; }
-      .hero { padding-top: 40px; }
+    @media (max-width: 680px) {
+      .gallery-grid, .feat-grid, .suite-grid, .steps-grid, .pix-layout, .field-row { grid-template-columns: 1fr; }
+      .pix-qr-box { max-width: 240px; margin: 0 auto; }
+      .hero { padding-top: 38px; }
     }
   </style>
 </head>
@@ -475,9 +615,11 @@
         <a href="#fotos">Fotos</a>
         <a href="#funcoes">Funções</a>
         <a href="#downloads">Downloads</a>
-        <a href="#instalar">Como Instalar</a>
+        <a href="#apoiadores">Apoiadores PIX</a>
+        <a href="#sugestoes">Sugestões</a>
+        <a href="#instalar">Instalar</a>
       </nav>
-      <a id="navDownloadBtn" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-launcher/releases/download/v3.9.0/RegisCar-Launcher-v3.9.0.apk">
+      <a id="navDownloadBtn" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-launcher/releases/download/v3.14.0/RegisCar-Launcher-v3.14.0.apk">
         ⬇ Baixar APK
       </a>
     </div>
@@ -489,7 +631,7 @@
       <div class="container">
         <div class="badge">
           <span class="live-dot"></span>
-          <span id="heroVersionBadge">Versão v3.9.0 • 100% Gratuito &amp; Código Aberto (MIT)</span>
+          <span id="heroVersionBadge">Versão v3.14.0 • 100% Gratuito &amp; Código Aberto (MIT)</span>
         </div>
         <h1>
           Transforme sua Central Multimídia em um
@@ -497,42 +639,42 @@
         </h1>
         <p>
           O <strong>REGISCAR Launcher</strong> foi criado para centrais multimídia Android (K4811, NWD, Lelong e universais 1280×720).
-          Personalize a tela inicial com <strong>2 ou 3 divisões</strong>, escolha o modelo do seu carro na garagem, acompanhe
-          <strong>OBD2, GPS, Waze, Spotify, YouTube</strong> e controle tudo pelo celular via <strong>QR Code</strong>.
+          Escolha entre <strong>2 ou 3 divisões</strong>, personalize o seu carro com <strong>13 cores automotivas e placa real</strong>,
+          tenha <strong>6 rádios favoritas na Home</strong>, <strong>RegisCar 360 realista</strong>, <strong>OBD2, comandos de volante (SWC)</strong> e controle pelo celular via <strong>QR Code</strong>.
         </p>
 
         <div class="hero-actions">
-          <a id="heroDownloadBtn" class="btn btn-primary" href="https://github.com/regisba-ops/regiscar-launcher/releases/download/v3.9.0/RegisCar-Launcher-v3.9.0.apk">
-            ⬇ Baixar REGISCAR Launcher (v3.9.0)
+          <a id="heroDownloadBtn" class="btn btn-primary" href="https://github.com/regisba-ops/regiscar-launcher/releases/download/v3.14.0/RegisCar-Launcher-v3.14.0.apk">
+            ⬇ Baixar REGISCAR Launcher (v3.14.0)
           </a>
-          <a class="btn btn-secondary" href="https://github.com/regisba-ops/regiscar-launcher/releases" target="_blank" rel="noopener">
-            📦 Todas as Versões no GitHub
+          <a class="btn btn-secondary" href="#downloads">
+            📦 Baixar Suíte Completa (4 Apps)
           </a>
-          <a class="btn btn-secondary" href="#fotos">
-            🖼️ Ver Telas Reais
+          <a class="btn btn-secondary" href="#apoiadores">
+            ❤ Apoiar o Projeto (PIX)
           </a>
         </div>
 
         <div class="hero-meta">
-          Compatível com <strong>Android 10+ (1280×720 paisagem)</strong> • Atualizações automáticas (OTA) integradas • Sem anúncios
+          Compatível com <strong>Android 10+ (1280×720 paisagem)</strong> • Atualizações OTA integradas • Sem anúncios
         </div>
 
         <div class="hero-frame">
-          <img src="images/home_3div.png" alt="REGISCAR Launcher — Tela Principal em 3 Divisões" onclick="openLightbox(this.src, 'Tela Principal 3 Divisões (Clássico): Velocímetro + Garagem, Áudio & Controles e Mini-Vídeo YouTube')" />
+          <img src="images/home_3div.png" alt="REGISCAR Launcher — Tela Principal com Honda Fit 2007 Grafite, Placa Mercosul e 6 Rádios Favoritas" onclick="openLightbox(this.src, 'Tela Principal (v3.14.0): Honda Fit 2007 Grafite com placa real na traseira, 6 rádios favoritas em acesso rápido e janela YouTube integrada')" />
         </div>
 
         <div class="stats">
           <div class="stat">
-            <strong>2 ou 3</strong>
-            <span>Divisões na Tela Principal</span>
+            <strong>40+ Carros</strong>
+            <span>Garagem + 13 Cores &amp; Placa Real</span>
           </div>
           <div class="stat">
-            <strong>36+ Carros</strong>
-            <span>Garagem Top 50 Brasil + Busca Online</span>
+            <strong>6 Favoritas</strong>
+            <span>Atalho de Rádios na Home + SWC</span>
           </div>
           <div class="stat">
-            <strong>OBD2 + GPS</strong>
-            <span>Modo Cockpit &amp; Computador de Bordo</span>
+            <strong>360° Realista</strong>
+            <span>Cor &amp; Placa Sincronizadas + Stitch</span>
           </div>
           <div class="stat">
             <strong>4 Apps</strong>
@@ -547,71 +689,107 @@
       <div class="container">
         <div class="sec-head">
           <span class="sec-tag">Capturas Reais do Sistema</span>
-          <h2>Veja o REGISCAR Launcher em Ação</h2>
-          <p>Clique em qualquer imagem para ampliar em tela cheia. Todas as telas são reais e otimizadas para toque fácil ao dirigir.</p>
+          <h2>Veja o Ecossistema REGISCAR em Ação</h2>
+          <p>Clique em qualquer captura para ampliar em tela cheia. Todas as telas são reais e projetadas para uso prático no painel do carro.</p>
         </div>
 
         <div class="gallery-grid">
-          <article class="shot-card" onclick="openLightbox('images/home_3div.png', 'Tela Principal 3 Divisões (Clássico): Carro/Waze/Maps + Áudio & Controles + Vídeo YouTube')">
-            <img src="images/home_3div.png" alt="Tela Principal 3 Divisões" loading="lazy" />
+          <article class="shot-card" onclick="openLightbox('images/home_3div.png', 'Tela Principal 3 Divisões: Honda Fit 2007 Grafite com placa Mercosul real na traseira, 6 miniaturas de rádios favoritas e YouTube')">
+            <img src="images/home_3div.png" alt="Tela Principal com Fit Grafite e 6 Favoritas" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill">Layout Clássico</span>
-              <h3>Tela Principal em 3 Divisões</h3>
-              <p>Velocímetro com carro na pista (ou Waze/Maps), central de áudio (Rádio, Spotify, YT Music, MP3) e janela de vídeo simultâneos.</p>
+              <span class="shot-pill new">Novo na v3.14</span>
+              <h3>Tela Principal — Placa Real &amp; 6 Rádios Favoritas</h3>
+              <p>Velocímetro com carro na cor escolhida e placa real na traseira, 6 miniaturas de rádios favoritas para acesso em 1 toque e controles de áudio/vídeo.</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/home_2div_audio.png', 'Novo Layout 2 Divisões Amplas (Aba Áudio & Controles): Mais espaço para o Carro/GPS e controles multimídia')">
-            <img src="images/home_2div_audio.png" alt="Tela Principal 2 Divisões — Áudio" loading="lazy" />
+          <article class="shot-card" onclick="openLightbox('images/cor_rapida_home.png', 'Seletor Rápido da Home: Barra de Cor Rápida em 1 toque (13 cores automotivas) sem sair da Tela Principal')">
+            <img src="images/cor_rapida_home.png" alt="Troca de Cor Rápida na Home" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill new">Novo na v3.9.0</span>
-              <h3>Tela Principal em 2 Divisões (Áudio)</h3>
-              <p>Personalizável por usuário nas Configurações: metade esquerda ampliada para Carro/GPS e direita alternável entre Áudio e Vídeo.</p>
+              <span class="shot-pill new">Novo na v3.14</span>
+              <h3>Troca de Cor Rápida Direto na Home</h3>
+              <p>Barra horizontal com 13 cores automotivas mais usadas no Brasil — em 1 toque o carro da tela principal e do RegisCar 360 muda de cor.</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/home_2div_video.png', 'Layout 2 Divisões Amplas (Aba Vídeos & TV): Player ampliado com controles rápidos de volume')">
-            <img src="images/home_2div_video.png" alt="Tela Principal 2 Divisões — Vídeo" loading="lazy" />
+          <article class="shot-card" onclick="openLightbox('images/trocar_cor.png', 'Motor de Pintura Automotiva Realista: pré-visualização ao vivo em 13 cores preservando lanternas vermelhas, vidros e reflexos metálicos')">
+            <img src="images/trocar_cor.png" alt="Seletor de 13 Cores Automotivas" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill new">Novo na v3.9.0</span>
-              <h3>Tela Principal em 2 Divisões (Vídeos &amp; TV)</h3>
-              <p>Em 1 toque, o painel direito vira uma janela ampla para YouTube e aplicativos de TV, mantendo Vol -, Mudo e Vol + sempre à mão.</p>
+              <span class="shot-pill new">13 Cores Metálicas</span>
+              <h3>Repintura Realista para Todos os Carros</h3>
+              <p>Branco Pérola, Prata, Grafite, Preto Ônix, Vermelho Rubi, Azul Metálico, Vinho, Verde, Bege, Laranja e Amarelo preservando lanternas e brilhos 3D.</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/cockpit.png', 'Modo Cockpit / Viagem em Tela Cheia com Telemetria OBD2, Bússola GPS e Estatísticas da Estrada')">
+          <article class="shot-card" onclick="openLightbox('images/garagem.png', 'Garagem com 40+ Carros em Estúdio (incluindo Honda Fit Prata & Grafite e Top 50 Brasil), Troca de Cor e Busca Online')">
+            <img src="images/garagem.png" alt="Garagem de Carros" loading="lazy" />
+            <div class="shot-info">
+              <span class="shot-pill">Personalização</span>
+              <h3>Garagem 40+ Carros &amp; Busca Online</h3>
+              <p>Modelos em estúdio noturno vistos pela traseira, busca online de qualquer carro e botão para solicitar criação de novos modelos.</p>
+            </div>
+          </article>
+
+          <article class="shot-card" onclick="openLightbox('images/regiscar_360.png', 'RegisCar 360° v1.7.0 (3D Frontal Realista): Honda Fit 2007 Grafite sincronizado automaticamente com a cor da Garagem e placa Mercosul')">
+            <img src="images/regiscar_360.png" alt="RegisCar 360 Realista Frontal Grafite" loading="lazy" />
+            <div class="shot-info">
+              <span class="shot-pill new">RegisCar 360 v1.7</span>
+              <h3>RegisCar 360° Realista — Cor &amp; Placa Sincronizadas</h3>
+              <p>Vista superior 360° + carro em fotos realistas multi-ângulo (ou Modelo 3D), sincronizando automaticamente a cor da Garagem e a placa do Computador de Bordo.</p>
+            </div>
+          </article>
+
+          <article class="shot-card" onclick="openLightbox('images/regiscar_360_rear.png', 'RegisCar 360° v1.7.0 (3D Traseira Realista): lanternas vermelhas preservadas, pintura Grafite Metálico e placa Mercosul real')">
+            <img src="images/regiscar_360_rear.png" alt="RegisCar 360 Realista Traseira Grafite" loading="lazy" />
+            <div class="shot-info">
+              <span class="shot-pill new">RegisCar 360 v1.7</span>
+              <h3>RegisCar 360° — Visão 3D Traseira &amp; Engate de Ré</h3>
+              <p>Alternância instantânea entre Foto Realista e Modelo 3D, ativação automática opcional ao engatar a marcha ré e retorno limpo para a Launcher.</p>
+            </div>
+          </article>
+
+          <article class="shot-card" onclick="openLightbox('images/calibrar_stitch.png', 'Laboratório Interativo de Image Stitching (4 Cantos X/Y): ajuste fino de homografia com alças arrastáveis e modo Raio-X 50%')">
+            <img src="images/calibrar_stitch.png" alt="Calibração Image Stitching 4 Cantos" loading="lazy" />
+            <div class="shot-info">
+              <span class="shot-pill">Image Stitching GPU</span>
+              <h3>Calibração Interativa de Câmeras 360° (4 Cantos)</h3>
+              <p>Arraste as 4 arestas X/Y na tela, compare sobreposição em Raio-X 50%, ajuste fisheye (k1) e copie os magic numbers calibrados.</p>
+            </div>
+          </article>
+
+          <article class="shot-card" onclick="openLightbox('images/regiscar_radio.png', 'RegisCar Rádio v1.6.0: 6 Favoritas da Home (★1..★6), Cadastro Manual + Busca de Logos, Rádio Online e Comandos de Volante')">
+            <img src="images/regiscar_radio.png" alt="RegisCar Rádio com Favoritas e SWC" loading="lazy" />
+            <div class="shot-info">
+              <span class="shot-pill new">Rádio v1.6</span>
+              <h3>RegisCar Rádio — 6 Favoritas, Logos &amp; Volante SWC</h3>
+              <p>Busca regional inteligente por GPS, cadastro manual de estações com pesquisa de logomarcas, Rádio Online Brasil e controle total pelos botões do volante.</p>
+            </div>
+          </article>
+
+          <article class="shot-card" onclick="openLightbox('images/home_2div_audio.png', 'Layout 2 Divisões Amplas (Áudio): mais espaço para o carro/GPS na esquerda e mídia na direita')">
+            <img src="images/home_2div_audio.png" alt="Layout 2 Divisões — Áudio" loading="lazy" />
+            <div class="shot-info">
+              <span class="shot-pill">Layout 2 Divisões</span>
+              <h3>Modo 2 Divisões Personalizável</h3>
+              <p>Escolha nas Configurações entre 3 colunas clássicas ou 2 colunas amplas com alternância em 1 toque entre Áudio e Vídeos/TV.</p>
+            </div>
+          </article>
+
+          <article class="shot-card" onclick="openLightbox('images/cockpit.png', 'Modo Cockpit / Viagem em Tela Cheia com Telemetria OBD2, Bússola GPS e Volante SWC')">
             <img src="images/cockpit.png" alt="Modo Cockpit e Telemetria OBD2" loading="lazy" />
             <div class="shot-info">
               <span class="shot-pill">Estrada &amp; OBD2</span>
               <h3>Modo Cockpit / Viagem</h3>
-              <p>Velocímetro gigante na pista, RPM, temperatura do motor e bateria via OBD2 Bluetooth (ELM327), bússola GPS e barra de som limpa.</p>
+              <p>Velocímetro gigante na pista, RPM, temperatura do motor e voltagem via OBD2 Bluetooth (ELM327), bússola GPS e suporte total a comandos do volante.</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/garagem.png', 'Garagem com 36+ Carros em Estúdio do Top 50 Brasil + Busca Online de Traseira')">
-            <img src="images/garagem.png" alt="Garagem de Carros" loading="lazy" />
+          <article class="shot-card" style="grid-column: 1 / -1;" onclick="openLightbox('images/comunidade_pix.png', 'Nova Aba Sugestões & Apoiadores dentro da Launcher: QR Code PIX, Mural de Apoiadores, Dicas e Pedido de Carros')">
+            <img src="images/comunidade_pix.png" alt="Aba Sugestões e Apoiadores PIX na Launcher" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill">Personalização</span>
-              <h3>Garagem com 36+ Carros &amp; Busca Online</h3>
-              <p>Inclui modelos em estúdio vistos pela traseira dos carros mais vendidos do Brasil, além de busca na internet para adicionar qualquer veículo.</p>
-            </div>
-          </article>
-
-          <article class="shot-card" onclick="openLightbox('images/config_sistema.png', 'Configurações: Layout 2/3 Divisões, Modo Dia/Noite Automático, Backup .zip, Voz TTS e Volante SWC')">
-            <img src="images/config_sistema.png" alt="Configurações de Sistema e Temas" loading="lazy" />
-            <div class="shot-info">
-              <span class="shot-pill">Controle Total</span>
-              <h3>Temas Dia/Noite, Backup .zip &amp; Voz TTS</h3>
-              <p>Escolha 2 ou 3 divisões, alterne Modo Dia/Noite automático sob sol forte, faça backup completo em 1 toque e configure avisos falados.</p>
-            </div>
-          </article>
-
-          <article class="shot-card" style="grid-column: 1 / -1;" onclick="openLightbox('images/regiscar_360.png', 'Ecossistema RegisCar 360°: Visão Superior 360° + Modelo 3D Sincronizado com a Garagem + Image Stitching GPU')">
-            <img src="images/regiscar_360.png" alt="RegisCar 360°" loading="lazy" />
-            <div class="shot-info">
-              <span class="shot-pill new">App Complementar</span>
-              <h3>RegisCar 360° — Visão Panorâmica 3D, DVR &amp; Placa Mercosul</h3>
-              <p>Sincroniza automaticamente com o carro escolhido na Garagem, exibe visão superior + 3D com Image Stitching na GPU, player DVR 4 câmeras com zoom, editor de placa 3D e envio de vídeos ao celular por QR Code.</p>
+              <span class="shot-pill new">Comunidade</span>
+              <h3>Sugestões, Pedidos de Carro &amp; Mural de Apoiadores PIX</h3>
+              <p>Envie ideias de melhorias, solicite a criação do seu carro (Marca, Modelo, Ano e Cor) ou apoie o projeto via QR Code PIX direto pela tela da central.</p>
             </div>
           </article>
         </div>
@@ -629,15 +807,27 @@
 
         <div class="feat-grid">
           <div class="feat">
-            <div class="feat-icon">🧩</div>
-            <h3>2 ou 3 Divisões Personalizáveis</h3>
-            <p>Cada usuário escolhe nas Configurações entre o layout clássico de 3 colunas ou o novo layout amplo de 2 divisões com alternância rápida Áudio/Vídeo.</p>
+            <div class="feat-icon">🎨</div>
+            <h3>Garagem 40+ Carros, 13 Cores &amp; Placa Real</h3>
+            <p>Escolha seu carro visto pela traseira, troque a cor da pintura em 1 toque (inclusive sincronizado no RegisCar 360) e exiba sua placa Mercosul ou Cinza real.</p>
           </div>
 
           <div class="feat">
-            <div class="feat-icon">🚗</div>
-            <h3>Garagem com 36+ Carros + Busca Online</h3>
-            <p>Exiba o seu próprio carro visto pela traseira na estrada. Catálogo nativo do Top 50 Brasil + pesquisa online de novos modelos em segundos.</p>
+            <div class="feat-icon">🧩</div>
+            <h3>2 ou 3 Divisões Personalizáveis</h3>
+            <p>Cada usuário escolhe nas Configurações entre o layout clássico de 3 colunas ou o layout amplo de 2 divisões com alternância rápida Áudio/Vídeo.</p>
+          </div>
+
+          <div class="feat">
+            <div class="feat-icon">📻</div>
+            <h3>6 Rádios Favoritas na Home + Busca de Logos</h3>
+            <p>Deixe suas 6 estações favoritas com logomarca em acesso rápido na tela inicial, cadastre rádios manualmente e ouça Web Rádios do Brasil.</p>
+          </div>
+
+          <div class="feat">
+            <div class="feat-icon">🎛️</div>
+            <h3>Comandos de Volante (SWC) Integrados</h3>
+            <p>Troque estações cadastradas, faixas MP3/Spotify, ative Mudo ou alterne fontes usando os botões físicos do volante na Home, Cockpit, Rádio e Player.</p>
           </div>
 
           <div class="feat">
@@ -647,21 +837,15 @@
           </div>
 
           <div class="feat">
-            <div class="feat-icon">🎵</div>
-            <h3>Central Multimídia Unificada</h3>
-            <p>Troque em 1 toque entre Rádio FM/AM (com logos automáticas), Spotify, YouTube Music e MP3/USB, além de controles de Bluetooth, CarPlay/ZLink, DSP e Volume.</p>
-          </div>
-
-          <div class="feat">
             <div class="feat-icon">📱</div>
             <h3>Controle Remoto pelo Celular (QR Code)</h3>
-            <p>Escaneie o QR Code na tela da central e controle volume, faixas, YouTube, aplicativos e veja telemetria OBD2/Bordo direto do navegador do celular — sem instalar nada!</p>
+            <p>Escaneie o QR Code na tela da central e controle volume, faixas, YouTube, aplicativos e veja telemetria OBD2/Bordo direto do navegador do celular.</p>
           </div>
 
           <div class="feat">
             <div class="feat-icon">⛽</div>
             <h3>Computador de Bordo &amp; Revisões</h3>
-            <p>Cadastre veículo, abastecimentos (gasolina, etanol, diesel), preço/litro, média de km/L, histórico automático de trajetos por GPS e alertas de manutenção preventiva.</p>
+            <p>Cadastre veículo, abastecimentos (gasolina, etanol, diesel), preço/litro, média de km/L, histórico automático de trajetos por GPS e alertas de manutenção.</p>
           </div>
 
           <div class="feat">
@@ -672,32 +856,8 @@
 
           <div class="feat">
             <div class="feat-icon">🗣️</div>
-            <h3>Assistente de Voz (TTS) &amp; Volante (SWC)</h3>
-            <p>Avisos falados em português (boas-vindas, limite de velocidade, motor quente, bateria baixa e revisão vencida) e mapeamento dos botões físicos do volante.</p>
-          </div>
-
-          <div class="feat">
-            <div class="feat-icon">☀️</div>
-            <h3>Modo Dia/Noite + Backup 1 Toque (.zip)</h3>
-            <p>Tema diurno de alto contraste para sol forte no para-brisa com troca automática por horário, além de backup e restauração completa em único arquivo .zip.</p>
-          </div>
-
-          <div class="feat">
-            <div class="feat-icon">🚀</div>
-            <h3>Automações ao Ligar a Central</h3>
-            <p>Configure o app favorito para abrir automaticamente ao dar partida (com atraso ajustável de 3 a 12s), volume seguro inicial e auto-play de música.</p>
-          </div>
-
-          <div class="feat">
-            <div class="feat-icon">🎛️</div>
-            <h3>Dock Personalizável + Ações Rápidas</h3>
-            <p>Adicione até 6 atalhos livres na barra inferior, acesse Todos os Apps e use botões rápidos na barra superior para Apagar Tela, Limpar RAM e Desligar.</p>
-          </div>
-
-          <div class="feat">
-            <div class="feat-icon">🔄</div>
-            <h3>Central Unificada de Atualizações (OTA)</h3>
-            <p>Verifique e instale novas versões do Launcher, Rádio, Player e 360° direto pelo GitHub dentro do próprio aplicativo, com opção de voltar para versões anteriores.</p>
+            <h3>Voz TTS, Dia/Noite &amp; Backup (.zip)</h3>
+            <p>Avisos falados em português, tema diurno para sol forte com troca automática por horário, backup 1 toque (.zip) e atualizações OTA direto do GitHub.</p>
           </div>
         </div>
       </div>
@@ -709,7 +869,7 @@
         <div class="sec-head">
           <span class="sec-tag">Links Públicos Oficiais</span>
           <h2>Download Gratuito — Ecossistema REGISCAR</h2>
-          <p>Todos os aplicativos são gratuitos, livres de anúncios e possuem código aberto no GitHub sob licença MIT.</p>
+          <p>Todos os aplicativos são gratuitos, sem anúncios e possuem código aberto no GitHub sob licença MIT.</p>
         </div>
 
         <div class="suite-grid">
@@ -717,18 +877,18 @@
             <div>
               <div class="app-top">
                 <h3 class="app-title">🚘 REGISCAR Launcher</h3>
-                <span id="cardLauncherVer" class="ver-tag">v3.9.0</span>
+                <span id="cardLauncherVer" class="ver-tag">v3.14.0</span>
               </div>
               <p class="app-desc" style="margin-top: 10px;">
-                Launcher automotivo principal com layout 2 ou 3 divisões, Garagem 36+ carros, Modo Cockpit OBD2, Computador de Bordo, Controle Remoto QR Code, Voz TTS, Volante SWC e Central OTA.
+                Launcher automotivo principal: layout 2 ou 3 divisões, Garagem 40+ carros com 13 cores e placa real, 6 rádios favoritas na Home, Modo Cockpit OBD2, Computador de Bordo, Controle QR Code, Volante SWC, Sugestões &amp; OTA.
               </p>
             </div>
             <div class="app-btns">
-              <a id="cardLauncherApk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-launcher/releases/download/v3.9.0/RegisCar-Launcher-v3.9.0.apk">
+              <a id="cardLauncherApk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-launcher/releases/download/v3.14.0/RegisCar-Launcher-v3.14.0.apk">
                 ⬇ Baixar APK Direto
               </a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/regisba-ops/regiscar-launcher/releases/latest" target="_blank" rel="noopener">
-                Página de Releases
+                Releases
               </a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/regisba-ops/regiscar-launcher" target="_blank" rel="noopener">
                 Código-Fonte
@@ -739,15 +899,35 @@
           <div class="app-card">
             <div>
               <div class="app-top">
-                <h3 class="app-title">📻 RegisCar Rádio</h3>
-                <span class="ver-tag">v1.3.0</span>
+                <h3 class="app-title">📷 RegisCar 360°</h3>
+                <span id="card360Ver" class="ver-tag">v1.7.0</span>
               </div>
               <p class="app-desc" style="margin-top: 10px;">
-                Rádio FM/AM nativo para centrais K4811 com busca automática de estações, download automático das logomarcas das rádios e <strong>Rádio Online (Web Rádios do Brasil)</strong>.
+                Visão 360° 3D e <strong>Foto Realista</strong> sincronizada com a <strong>cor da Garagem e placa Mercosul</strong>, calibração de Image Stitching (4 cantos), ativação na marcha ré, Player DVR 4 câmeras e download via QR Code.
               </p>
             </div>
             <div class="app-btns">
-              <a class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/k4811-radio/releases/download/v1.3.0/RegisCar-Radio-v1.3.0.apk">
+              <a id="card360Apk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-360/releases/download/v1.7.0/RegisCar-360-v1.7.0.apk">
+                ⬇ Baixar APK Direto
+              </a>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/regisba-ops/regiscar-360/releases/latest" target="_blank" rel="noopener">
+                Releases &amp; Código
+              </a>
+            </div>
+          </div>
+
+          <div class="app-card">
+            <div>
+              <div class="app-top">
+                <h3 class="app-title">📻 RegisCar Rádio</h3>
+                <span id="cardRadioVer" class="ver-tag">v1.6.0</span>
+              </div>
+              <p class="app-desc" style="margin-top: 10px;">
+                Rádio FM/AM nativo para centrais K4811 com busca regional precisa por GPS, cadastro manual + busca de logomarcas, 6 favoritas para a Home, <strong>Rádio Online Brasil</strong> e comandos de volante (SWC).
+              </p>
+            </div>
+            <div class="app-btns">
+              <a id="cardRadioApk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/k4811-radio/releases/download/v1.6.0/RegisCar-Radio-v1.6.0.apk">
                 ⬇ Baixar APK Direto
               </a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/regisba-ops/k4811-radio/releases/latest" target="_blank" rel="noopener">
@@ -760,14 +940,14 @@
             <div>
               <div class="app-top">
                 <h3 class="app-title">🎧 RegisCar Player</h3>
-                <span class="ver-tag">v1.2.0</span>
+                <span id="cardPlayerVer" class="ver-tag">v1.3.0</span>
               </div>
               <p class="app-desc" style="margin-top: 10px;">
-                Player automotivo de músicas locais/pendrive USB com busca automática de capas de álbum e fotos de artistas na internet e integração direta na tela principal do Launcher.
+                Player automotivo de músicas locais/pendrive USB com busca automática de capas e artistas na internet, integração com a Home e comandos de volante (SWC) em tela cheia ou segundo plano.
               </p>
             </div>
             <div class="app-btns">
-              <a class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-player/releases/download/v1.2.0/RegisCar-Player-v1.2.0.apk">
+              <a id="cardPlayerApk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-player/releases/download/v1.3.0/RegisCar-Player-v1.3.0.apk">
                 ⬇ Baixar APK Direto
               </a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/regisba-ops/regiscar-player/releases/latest" target="_blank" rel="noopener">
@@ -775,25 +955,153 @@
               </a>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
 
-          <div class="app-card">
+    <!-- SUPPORTERS & PIX -->
+    <section id="apoiadores">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-tag">Projeto 100% Gratuito &amp; Open Source</span>
+          <h2>Apoie o Desenvolvimento do REGISCAR</h2>
+          <p>O REGISCAR é mantido de forma independente e gratuita. Quem quiser contribuir fica totalmente à vontade — você pode doar de forma anônima ou registrar apenas o seu nome no Mural de Apoiadores.</p>
+        </div>
+
+        <div class="pix-card">
+          <div class="pix-layout">
+            <div class="pix-qr-box">
+              <img src="images/pix_qrcode.png" alt="QR Code PIX Oficial REGISCAR" />
+              <div class="pix-qr-cap">Escaneie no App do Banco</div>
+            </div>
+
             <div>
-              <div class="app-top">
-                <h3 class="app-title">📷 RegisCar 360°</h3>
-                <span class="ver-tag">v1.3.2</span>
+              <h3 style="font-size: 1.3rem; color: var(--accent);">❤ Doação Voluntária via PIX</h3>
+              <ul class="pix-meta">
+                <li><strong>Chave PIX (Celular):</strong> (62) 99605-0321</li>
+                <li><strong>Favorecido:</strong> Ricardo Régis de Barros Alves</li>
+                <li><strong>Instituição:</strong> Banco Itaú</li>
+                <li><strong>Privacidade:</strong> Doação anônima 100% liberada — só exibimos o nome de quem escolher se registrar abaixo.</li>
+              </ul>
+
+              <div class="app-btns" style="margin-bottom: 16px;">
+                <button type="button" class="btn btn-primary btn-sm" onclick="copyText('+5562996050321', 'pixCopyMsg', 'Chave PIX copiada: (62) 99605-0321')">
+                  📋 Copiar Chave PIX
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="copyText(PIX_BR_CODE, 'pixCopyMsg', 'Código PIX Copia e Cola copiado!')">
+                  📱 Copiar PIX Copia e Cola
+                </button>
               </div>
-              <p class="app-desc" style="margin-top: 10px;">
-                Visão 360° 3D sincronizada com o carro da Garagem, motor de Image Stitching na GPU, Player DVR 4 câmeras com zoom, download de vídeos via QR Code no celular e editor de Placa 3D Mercosul.
-              </p>
+              <div id="pixCopyMsg" class="form-status ok" style="margin-top: -6px; margin-bottom: 8px;"></div>
+
+              <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+                <input id="supNameInput" type="text" placeholder="Fez um PIX? Digite somente seu nome para o mural (opcional)" style="flex: 1; min-width: 240px; background: #0B121D; border: 1px solid var(--stroke); border-radius: 10px; color: var(--text); padding: 10px 12px; font-size: 0.9rem;" />
+                <button type="button" class="btn btn-green btn-sm" onclick="submitSupporter(false)">
+                  ★ Registrar no Mural
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="submitSupporter(true)">
+                  Gravar no GitHub
+                </button>
+              </div>
+              <div id="supStatus" class="form-status"></div>
             </div>
-            <div class="app-btns">
-              <a class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-360/releases/download/v1.3.2/RegisCar-360-v1.3.2.apk">
-                ⬇ Baixar APK Direto
-              </a>
-              <a class="btn btn-secondary btn-sm" href="https://github.com/regisba-ops/regiscar-360/releases/latest" target="_blank" rel="noopener">
-                Releases &amp; Código
-              </a>
+          </div>
+
+          <div class="supporters-wall">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+              <strong style="color: var(--amber); font-size: 0.85rem; letter-spacing: 0.08em;">MURAL DE APOIADORES (SOMENTE NOMES)</strong>
+              <a href="https://github.com/regisba-ops/regiscar-launcher/blob/main/community/apoiadores.json" target="_blank" rel="noopener" style="font-size: 0.8rem; color: var(--muted);">Ver lista no GitHub ↗</a>
             </div>
+            <div id="supportersChips" class="supporters-chips">
+              <span class="sup-chip">★ Ricardo Régis (Criador)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SUGGESTIONS & CAR REQUESTS -->
+    <section id="sugestoes" class="suite-section">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-tag">Construindo Juntos</span>
+          <h2>Dicas, Sugestões &amp; Pedido de Novo Carro</h2>
+          <p>Envie sua ideia de melhoria ou peça para adicionarmos o modelo do seu carro na Garagem Oficial. Os envios chegam em <strong>regisba2026@gmail.com</strong> e também podem ser gravados direto no GitHub.</p>
+        </div>
+
+        <div class="forms-grid">
+          <!-- FORM 1: SUGGESTIONS -->
+          <div class="form-card">
+            <h3 style="color: var(--accent);">💡 Dicas &amp; Sugestões de Melhoria</h3>
+            <p class="sub">Descreva a funcionalidade ou ajuste que você gostaria de ver nas próximas versões.</p>
+            <form id="suggestionForm" onsubmit="submitSuggestionForm(event)">
+              <div class="field-row">
+                <div class="field">
+                  <label for="sugName">Seu Nome</label>
+                  <input id="sugName" type="text" placeholder="Ex: João Silva" />
+                </div>
+                <div class="field">
+                  <label for="sugEmail">E-mail (opcional)</label>
+                  <input id="sugEmail" type="email" placeholder="seuemail@exemplo.com" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="sugWhats">WhatsApp (opcional)</label>
+                <input id="sugWhats" type="text" placeholder="Ex: (62) 99999-9999" />
+              </div>
+              <div class="field">
+                <label for="sugDesc">Descrição da Sugestão / Funcionalidade Desejada *</label>
+                <textarea id="sugDesc" required placeholder="Conte com detalhes a melhoria ou função que gostaria na central..."></textarea>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary btn-sm">✉ Enviar Sugestão</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="openSuggestionGitHub()">🐙 Gravar no GitHub</button>
+              </div>
+              <div id="sugStatus" class="form-status"></div>
+            </form>
+          </div>
+
+          <!-- FORM 2: CAR REQUEST -->
+          <div class="form-card">
+            <h3 style="color: var(--green);">🚗 Solicitar Criação de Novo Carro</h3>
+            <p class="sub">Não encontrou o seu carro na Garagem? Informe os dados abaixo para criarmos o modelo.</p>
+            <form id="carRequestForm" onsubmit="submitCarRequestForm(event)">
+              <div class="field-row">
+                <div class="field">
+                  <label for="carBrand">Marca *</label>
+                  <input id="carBrand" type="text" required placeholder="Ex: Honda, Kia, Fiat, Toyota..." />
+                </div>
+                <div class="field">
+                  <label for="carModel">Modelo *</label>
+                  <input id="carModel" type="text" required placeholder="Ex: Fit, Sportage, Corolla..." />
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="carYear">Ano de Fabricação *</label>
+                  <input id="carYear" type="text" required placeholder="Ex: 2015" />
+                </div>
+                <div class="field">
+                  <label for="carColor">Cor *</label>
+                  <input id="carColor" type="text" required placeholder="Ex: Cinza Grafite, Prata, Preto..." />
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="carUser">Seu Nome (opcional)</label>
+                  <input id="carUser" type="text" placeholder="Seu nome" />
+                </div>
+                <div class="field">
+                  <label for="carContact">E-mail ou WhatsApp (opcional)</label>
+                  <input id="carContact" type="text" placeholder="Para avisarmos quando sair" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-green btn-sm">🚗 Enviar Pedido de Carro</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="openCarRequestGitHub()">🐙 Gravar no GitHub</button>
+              </div>
+              <div id="carStatus" class="form-status"></div>
+            </form>
           </div>
         </div>
       </div>
@@ -822,7 +1130,7 @@
           <div class="step">
             <div class="step-num">3</div>
             <h3>Personalize &amp; Mantenha Atualizado</h3>
-            <p>Abra <strong>Config.</strong> para escolher seu carro na Garagem, definir 2 ou 3 divisões e baixar os apps complementares (Rádio, Player e 360°) pela aba <strong>Atualizações</strong>.</p>
+            <p>Abra <strong>Config.</strong> para escolher seu carro e cor na Garagem, cadastrar sua placa, definir 2 ou 3 divisões e baixar os apps complementares (Rádio, Player e 360°) pela aba <strong>Atualizações</strong>.</p>
           </div>
         </div>
       </div>
@@ -848,6 +1156,10 @@
   </div>
 
   <script>
+    var PIX_BR_CODE = '00020126360014br.gov.bcb.pix0114+55629960503215204000053039865802BR5921RICARDO REGIS B ALVES6007GOIANIA62120508REGISCAR63040324';
+    var FORMSUBMIT_URL = 'https://formsubmit.co/ajax/regisba2026@gmail.com';
+    var GH_ISSUE_BASE = 'https://github.com/regisba-ops/regiscar-launcher/issues/new';
+
     function openLightbox(src, cap) {
       document.getElementById('lightboxImg').src = src;
       document.getElementById('lightboxCap').textContent = cap || '';
@@ -862,24 +1174,212 @@
       if (e.key === 'Escape') document.getElementById('lightbox').classList.remove('open');
     });
 
-    // Auto-sync latest GitHub Release version & direct APK link dynamically
-    fetch('https://api.github.com/repos/regisba-ops/regiscar-launcher/releases/latest')
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (rel) {
-        if (!rel || !rel.tag_name) return;
-        var tag = rel.tag_name;
-        var apk = (rel.assets || []).find(function (a) { return a.name && a.name.endsWith('.apk'); });
-        document.getElementById('heroVersionBadge').textContent =
-          'Versão ' + tag + ' • 100% Gratuito & Código Aberto (MIT)';
-        document.getElementById('cardLauncherVer').textContent = tag;
-        if (apk && apk.browser_download_url) {
-          document.getElementById('heroDownloadBtn').href = apk.browser_download_url;
-          document.getElementById('heroDownloadBtn').textContent = '⬇ Baixar REGISCAR Launcher (' + tag + ')';
-          document.getElementById('navDownloadBtn').href = apk.browser_download_url;
-          document.getElementById('cardLauncherApk').href = apk.browser_download_url;
+    function copyText(text, statusId, msg) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          setStatus(statusId, msg, true);
+        }).catch(function () { fallbackCopy(text, statusId, msg); });
+      } else {
+        fallbackCopy(text, statusId, msg);
+      }
+    }
+    function fallbackCopy(text, statusId, msg) {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); setStatus(statusId, msg, true); } catch (e) {}
+      document.body.removeChild(ta);
+    }
+    function setStatus(id, msg, ok) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = msg;
+      el.className = 'form-status ' + (ok ? 'ok' : 'err');
+    }
+
+    function postFormSubmit(payload) {
+      payload._captcha = 'false';
+      payload._template = 'table';
+      return fetch(FORMSUBMIT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify(payload)
+      }).then(function (r) { return r.ok; });
+    }
+
+    function openGhIssue(label, title, body) {
+      var url = GH_ISSUE_BASE
+        + '?labels=' + encodeURIComponent(label)
+        + '&title=' + encodeURIComponent(title)
+        + '&body=' + encodeURIComponent(body);
+      window.open(url, '_blank', 'noopener');
+    }
+
+    function submitSupporter(toGitHub) {
+      var name = (document.getElementById('supNameInput').value || '').trim();
+      if (!name) {
+        setStatus('supStatus', 'Doação anônima agradecida! Informe um nome se desejar aparecer no mural.', false);
+        return;
+      }
+      if (toGitHub) {
+        openGhIssue('apoiador', '[Apoiador] ' + name, 'Nome: ' + name);
+        setStatus('supStatus', 'Aberto no GitHub! Clique em "Submit new issue" para entrar automaticamente na lista oficial.', true);
+        return;
+      }
+      setStatus('supStatus', 'Enviando seu nome para o mural...', true);
+      postFormSubmit({
+        _subject: '[REGISCAR Site] Novo Apoiador: ' + name,
+        Tipo: 'Registro na Lista de Apoiadores (PIX)',
+        Nome_Apoiador: name
+      }).then(function (ok) {
+        if (ok) {
+          var chips = document.getElementById('supportersChips');
+          var s = document.createElement('span');
+          s.className = 'sup-chip';
+          s.textContent = '★ ' + name;
+          chips.appendChild(s);
+          document.getElementById('supNameInput').value = '';
+          setStatus('supStatus', 'Obrigado, ' + name + '! Recebido em regisba2026@gmail.com e adicionado ao mural!', true);
+        } else {
+          setStatus('supStatus', 'Não foi possível enviar agora. Você também pode clicar em "Gravar no GitHub".', false);
         }
+      }).catch(function () {
+        setStatus('supStatus', 'Falha de conexão. Tente "Gravar no GitHub".', false);
+      });
+    }
+
+    function submitSuggestionForm(e) {
+      e.preventDefault();
+      var name = document.getElementById('sugName').value.trim();
+      var email = document.getElementById('sugEmail').value.trim();
+      var whats = document.getElementById('sugWhats').value.trim();
+      var desc = document.getElementById('sugDesc').value.trim();
+      if (!desc) return;
+      setStatus('sugStatus', 'Enviando sugestão...', true);
+      postFormSubmit({
+        _subject: '[REGISCAR Site] Sugestão de ' + (name || 'Usuário'),
+        Tipo: 'Dica / Sugestão de Melhoria',
+        Nome: name || 'Anônimo',
+        Email: email || 'Não informado',
+        WhatsApp: whats || 'Não informado',
+        Sugestao: desc
+      }).then(function (ok) {
+        if (ok) {
+          document.getElementById('suggestionForm').reset();
+          setStatus('sugStatus', 'Sugestão enviada com sucesso para regisba2026@gmail.com!', true);
+        } else {
+          setStatus('sugStatus', 'Erro ao enviar por e-mail. Tente o botão "Gravar no GitHub".', false);
+        }
+      }).catch(function () {
+        setStatus('sugStatus', 'Erro de conexão. Tente o botão "Gravar no GitHub".', false);
+      });
+    }
+
+    function openSuggestionGitHub() {
+      var name = document.getElementById('sugName').value.trim();
+      var desc = document.getElementById('sugDesc').value.trim();
+      if (!desc) {
+        setStatus('sugStatus', 'Escreva sua sugestão primeiro para enviar ao GitHub.', false);
+        return;
+      }
+      var title = '[Sugestão] ' + (desc.length > 55 ? desc.substring(0, 55) + '...' : desc);
+      var body = 'Nome: ' + (name || 'Anônimo') + '\nSugestão: ' + desc;
+      openGhIssue('sugestao', title, body);
+      setStatus('sugStatus', 'Aberto no GitHub! Confirme o envio para salvar em community/sugestoes.json.', true);
+    }
+
+    function submitCarRequestForm(e) {
+      e.preventDefault();
+      var brand = document.getElementById('carBrand').value.trim();
+      var model = document.getElementById('carModel').value.trim();
+      var year = document.getElementById('carYear').value.trim();
+      var color = document.getElementById('carColor').value.trim();
+      var user = document.getElementById('carUser').value.trim();
+      var contact = document.getElementById('carContact').value.trim();
+      if (!brand || !model) return;
+      setStatus('carStatus', 'Enviando pedido de carro...', true);
+      postFormSubmit({
+        _subject: '[REGISCAR Site] Pedido de Carro: ' + brand + ' ' + model + ' ' + year + ' ' + color,
+        Tipo: 'Pedido de Criação de Carro na Garagem',
+        Marca: brand,
+        Modelo: model,
+        Ano: year,
+        Cor: color,
+        Solicitante: user || 'Não informado',
+        Contato: contact || 'Não informado'
+      }).then(function (ok) {
+        if (ok) {
+          document.getElementById('carRequestForm').reset();
+          setStatus('carStatus', 'Pedido de "' + brand + ' ' + model + '" enviado para regisba2026@gmail.com!', true);
+        } else {
+          setStatus('carStatus', 'Erro ao enviar por e-mail. Tente o botão "Gravar no GitHub".', false);
+        }
+      }).catch(function () {
+        setStatus('carStatus', 'Erro de conexão. Tente o botão "Gravar no GitHub".', false);
+      });
+    }
+
+    function openCarRequestGitHub() {
+      var brand = document.getElementById('carBrand').value.trim();
+      var model = document.getElementById('carModel').value.trim();
+      var year = document.getElementById('carYear').value.trim();
+      var color = document.getElementById('carColor').value.trim();
+      var user = document.getElementById('carUser').value.trim();
+      if (!brand || !model) {
+        setStatus('carStatus', 'Informe Marca e Modelo primeiro para gerar o pedido no GitHub.', false);
+        return;
+      }
+      var title = '[Carro] ' + brand + ' ' + model + ' ' + year + ' ' + color;
+      var body = 'Marca: ' + brand + '\nModelo: ' + model + '\nAno: ' + year + '\nCor: ' + color + '\nNome: ' + (user || 'Anônimo');
+      openGhIssue('pedido-carro', title, body);
+      setStatus('carStatus', 'Aberto no GitHub! Confirme o envio para salvar em community/pedidos_carros.json.', true);
+    }
+
+    // Load live Supporters Wall from community/apoiadores.json (names only!)
+    fetch('https://raw.githubusercontent.com/regisba-ops/regiscar-launcher/main/community/apoiadores.json?t=' + Math.floor(Date.now() / 60000))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || !Array.isArray(data.apoiadores) || !data.apoiadores.length) return;
+        var chips = document.getElementById('supportersChips');
+        chips.innerHTML = '';
+        data.apoiadores.forEach(function (a) {
+          if (!a || !a.nome) return;
+          var s = document.createElement('span');
+          s.className = 'sup-chip';
+          s.textContent = '★ ' + a.nome;
+          chips.appendChild(s);
+        });
       })
       .catch(function () {});
+
+    // Auto-sync latest GitHub Releases across all 4 apps dynamically
+    function syncLatestApp(repo, verElId, apkElId, isHero) {
+      fetch('https://api.github.com/repos/regisba-ops/' + repo + '/releases/latest')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (rel) {
+          if (!rel || !rel.tag_name) return;
+          var tag = rel.tag_name;
+          var apk = (rel.assets || []).find(function (a) { return a.name && a.name.endsWith('.apk'); });
+          var verEl = document.getElementById(verElId);
+          if (verEl) verEl.textContent = tag;
+          if (apk && apk.browser_download_url) {
+            var apkEl = document.getElementById(apkElId);
+            if (apkEl) apkEl.href = apk.browser_download_url;
+            if (isHero) {
+              document.getElementById('heroVersionBadge').textContent = 'Versão ' + tag + ' • 100% Gratuito & Código Aberto (MIT)';
+              document.getElementById('heroDownloadBtn').href = apk.browser_download_url;
+              document.getElementById('heroDownloadBtn').textContent = '⬇ Baixar REGISCAR Launcher (' + tag + ')';
+              document.getElementById('navDownloadBtn').href = apk.browser_download_url;
+            }
+          }
+        })
+        .catch(function () {});
+    }
+    syncLatestApp('regiscar-launcher', 'cardLauncherVer', 'cardLauncherApk', true);
+    syncLatestApp('regiscar-360', 'card360Ver', 'card360Apk', false);
+    syncLatestApp('k4811-radio', 'cardRadioVer', 'cardRadioApk', false);
+    syncLatestApp('regiscar-player', 'cardPlayerVer', 'cardPlayerApk', false);
   </script>
 </body>
 </html>
