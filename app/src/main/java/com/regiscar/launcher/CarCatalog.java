@@ -250,8 +250,15 @@ public class CarCatalog {
                 null
         ));
         list.add(new CarModel(
+                "top25_fiat_cronos",
+                "#25 Fiat Cronos — Branco",
+                "Top 2026 Brasil • Sedan • Branco Banchisa",
+                R.drawable.car_top25_fiat_cronos,
+                null
+        ));
+        list.add(new CarModel(
                 "top25_chevrolet_s10",
-                "#25 Chevrolet S10 — Preto",
+                "#34 Chevrolet S10 — Preto",
                 "Top 2026 Brasil • Picape Média • Preto Ouro Negro",
                 R.drawable.car_top25_chevrolet_s10,
                 null
@@ -278,10 +285,24 @@ public class CarCatalog {
                 null
         ));
         list.add(new CarModel(
+                "top30_gwm_haval_h6",
+                "#30 GWM Haval H6 — Cinza",
+                "Top 2026 Brasil • SUV Híbrido • Cinza Steel",
+                R.drawable.car_top30_gwm_haval_h6,
+                null
+        ));
+        list.add(new CarModel(
                 "top41_honda_city",
                 "#41 Honda City — Prata",
                 "Top 2026 Brasil • Sedan Touring • Prata Lunar",
                 R.drawable.car_top41_honda_city,
+                null
+        ));
+        list.add(new CarModel(
+                "top46_citroen_c3",
+                "#46 Citroën C3 — Azul",
+                "Top 2026 Brasil • Hatch • Azul Spring / Teto Branco",
+                R.drawable.car_top46_citroen_c3,
                 null
         ));
         list.add(new CarModel(
