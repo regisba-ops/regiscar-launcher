@@ -6,7 +6,10 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Environment;
 
+import org.json.JSONObject;
+
 import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -335,15 +338,54 @@ public class CarCatalog {
 
     public void setSelectedCarId(String carId) {
         prefs.edit().putString(KEY_CAR_ID, carId).apply();
+        exportSelectedCarSync();
     }
 
     public CarModel getSelectedCar() {
         String id = getSelectedCarId();
         List<CarModel> all = getAllCars();
+        CarModel found = all.get(0);
         for (CarModel c : all) {
-            if (c.id.equals(id)) return c;
+            if (c.id.equals(id)) { found = c; break; }
         }
-        return all.get(0);
+        ensureSelectedCarSyncFile(found);
+        return found;
+    }
+
+    private void ensureSelectedCarSyncFile(CarModel m) {
+        try {
+            File f = new File(Environment.getExternalStorageDirectory(), "RegisCar/selected_car.json");
+            if (!f.exists()) writeSelectedCarSync(m);
+        } catch (Exception ignored) {}
+    }
+
+    private void exportSelectedCarSync() {
+        try {
+            String id = getSelectedCarId();
+            List<CarModel> all = getAllCars();
+            for (CarModel c : all) {
+                if (c.id.equals(id)) {
+                    writeSelectedCarSync(c);
+                    return;
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void writeSelectedCarSync(CarModel m) {
+        if (m == null) return;
+        try {
+            File dir = new File(Environment.getExternalStorageDirectory(), "RegisCar");
+            if (!dir.exists()) dir.mkdirs();
+            JSONObject o = new JSONObject();
+            o.put("id", m.id);
+            o.put("name", m.name);
+            o.put("subtitle", m.subtitle);
+            FileOutputStream fos = new FileOutputStream(new File(dir, "selected_car.json"));
+            fos.write(o.toString().getBytes("UTF-8"));
+            fos.flush();
+            fos.close();
+        } catch (Exception ignored) {}
     }
 
     public Bitmap loadBitmap(CarModel model, int reqSize) {
