@@ -1125,6 +1125,24 @@ public class MainActivity extends Activity {
         tvLeftHeaderTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         speedHeader.addView(tvLeftHeaderTitle);
 
+        TextView btnCockpit = new TextView(this);
+        btnCockpit.setText("Cockpit");
+        btnCockpit.setTextColor(palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14"));
+        btnCockpit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        btnCockpit.setTypeface(null, Typeface.BOLD);
+        btnCockpit.setPadding(dp(10), dp(4), dp(10), dp(4));
+        btnCockpit.setBackground(makeRounded(palette.accent, palette.accent, 10, 1));
+        LinearLayout.LayoutParams ckLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ckLp.rightMargin = dp(6);
+        btnCockpit.setLayoutParams(ckLp);
+        btnCockpit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, CockpitActivity.class));
+            }
+        });
+        speedHeader.addView(btnCockpit);
+
         tvLeftHeaderBtn = new TextView(this);
         tvLeftHeaderBtn.setText("Trocar Carro");
         tvLeftHeaderBtn.setTextColor(palette.accent);
@@ -3532,6 +3550,8 @@ public class MainActivity extends Activity {
             Intent h = new Intent(this, MainActivity.class);
             h.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             startActivity(h);
+        } else if ("cockpit".equals(cmd)) {
+            startActivity(new Intent(this, CockpitActivity.class));
         } else if ("day_night".equals(cmd)) {
             themeConfig.cycleDayNightMode();
             lastAppliedVisualKey = themeConfig.getEffectiveStateKey();

@@ -301,6 +301,7 @@ public class RemoteControlServer {
                 + "<button onclick=\"cmd('launch','com.waze')\">🚗 Waze</button>"
                 + "<button onclick=\"cmd('launch','com.google.android.apps.maps')\">🗺 Maps</button>"
                 + "<button onclick=\"cmd('launch','com.spotify.music')\">🎧 Spotify</button>"
+                + "<button onclick=\"cmd('cockpit')\">🏎 Cockpit</button>"
                 + "<button onclick=\"cmd('home')\">🏠 Home</button>"
                 + "<button onclick=\"cmd('day_night')\">☀/☾ Tema</button>"
                 + "<button class='red' onclick=\"cmd('screen_off')\">🌑 Tela Off</button>"
