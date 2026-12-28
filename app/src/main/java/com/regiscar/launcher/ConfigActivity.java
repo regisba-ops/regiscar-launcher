@@ -68,6 +68,7 @@ public class ConfigActivity extends Activity {
     private UpdateManager updateManager;
     private BackupManager backupManager;
     private Obd2Manager obd2Manager;
+    private VoiceAssistant voiceAssistant;
 
     private int activeTab = TAB_GARAGE;
     private LinearLayout sidebarMenu;
@@ -113,6 +114,7 @@ public class ConfigActivity extends Activity {
         backupManager = new BackupManager(this);
         obd2Manager = Obd2Manager.getInstance(this);
         obd2Manager.addListener(obdListener);
+        voiceAssistant = VoiceAssistant.getInstance(this);
 
         if (getIntent() != null) {
             activeTab = getIntent().getIntExtra(EXTRA_INITIAL_TAB, TAB_GARAGE);
@@ -1763,6 +1765,137 @@ public class ConfigActivity extends Activity {
         });
         bkRow.addView(bRestoreZip);
         body.addView(bkRow);
+
+        // VOICE ASSISTANT (TTS PT-BR)
+        TextView tVoice = new TextView(this);
+        tVoice.setText("ASSISTENTE DE VOZ / AVISOS FALADOS (TTS PORTUGUÊS)");
+        tVoice.setTextColor(palette.accent);
+        tVoice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tVoice.setTypeface(null, Typeface.BOLD);
+        tVoice.setPadding(0, dp(14), 0, dp(8));
+        body.addView(tVoice);
+
+        LinearLayout voiceCard = new LinearLayout(this);
+        voiceCard.setOrientation(LinearLayout.VERTICAL);
+        voiceCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+        voiceCard.setBackground(makeRounded(palette.bg, palette.cardStroke, 12, 1));
+
+        final CheckBox cbVoiceMaster = new CheckBox(this);
+        cbVoiceMaster.setText("Ativar Assistente de Voz (avisos falados sem tirar o olho da estrada)");
+        cbVoiceMaster.setTextColor(palette.textPrimary);
+        cbVoiceMaster.setTypeface(null, Typeface.BOLD);
+        cbVoiceMaster.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        cbVoiceMaster.setChecked(voiceAssistant.isEnabled());
+        cbVoiceMaster.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { voiceAssistant.setEnabled(cbVoiceMaster.isChecked()); }
+        });
+        voiceCard.addView(cbVoiceMaster);
+
+        LinearLayout vChecksRow1 = new LinearLayout(this);
+        vChecksRow1.setOrientation(LinearLayout.HORIZONTAL);
+        final CheckBox cbWelc = new CheckBox(this);
+        cbWelc.setText("Boas-vindas ao ligar");
+        cbWelc.setTextColor(palette.textSecondary);
+        cbWelc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbWelc.setChecked(voiceAssistant.isWelcomeEnabled());
+        cbWelc.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        cbWelc.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { voiceAssistant.setWelcomeEnabled(cbWelc.isChecked()); }
+        });
+        vChecksRow1.addView(cbWelc);
+
+        final CheckBox cbMaintV = new CheckBox(this);
+        cbMaintV.setText("Avisar revisão vencida");
+        cbMaintV.setTextColor(palette.textSecondary);
+        cbMaintV.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbMaintV.setChecked(voiceAssistant.isMaintenanceAlertEnabled());
+        cbMaintV.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        cbMaintV.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { voiceAssistant.setMaintenanceAlertEnabled(cbMaintV.isChecked()); }
+        });
+        vChecksRow1.addView(cbMaintV);
+        voiceCard.addView(vChecksRow1);
+
+        LinearLayout vChecksRow2 = new LinearLayout(this);
+        vChecksRow2.setOrientation(LinearLayout.HORIZONTAL);
+        final CheckBox cbSpdV = new CheckBox(this);
+        cbSpdV.setText("Alerta limite velocidade (" + voiceAssistant.getSpeedLimitKmh() + " km/h)");
+        cbSpdV.setTextColor(palette.textSecondary);
+        cbSpdV.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbSpdV.setChecked(voiceAssistant.isSpeedAlertEnabled());
+        cbSpdV.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        cbSpdV.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { voiceAssistant.setSpeedAlertEnabled(cbSpdV.isChecked()); }
+        });
+        vChecksRow2.addView(cbSpdV);
+
+        final CheckBox cbObdV = new CheckBox(this);
+        cbObdV.setText("Alertas OBD2 (Motor >102°C / Bat <11.8V)");
+        cbObdV.setTextColor(palette.textSecondary);
+        cbObdV.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbObdV.setChecked(voiceAssistant.isObdAlertEnabled());
+        cbObdV.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        cbObdV.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { voiceAssistant.setObdAlertEnabled(cbObdV.isChecked()); }
+        });
+        vChecksRow2.addView(cbObdV);
+        voiceCard.addView(vChecksRow2);
+
+        // Quick Speed Limit Selector Pills
+        LinearLayout spdLimRow = new LinearLayout(this);
+        spdLimRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams slLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        slLp.topMargin = dp(6);
+        spdLimRow.setLayoutParams(slLp);
+
+        int[] limits = new int[]{60, 80, 100, 110, 120};
+        int curLim = voiceAssistant.getSpeedLimitKmh();
+        for (int i = 0; i < limits.length; i++) {
+            final int lim = limits[i];
+            boolean sel = (lim == curLim);
+            Button b = makeBtn(lim + " km/h", sel ? palette.accent : palette.btnBg, sel ? onAccentText : palette.textPrimary);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    voiceAssistant.setSpeedLimitKmh(lim);
+                    Toast.makeText(ConfigActivity.this, "Limite de velocidade por voz: " + lim + " km/h", Toast.LENGTH_SHORT).show();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            spdLimRow.addView(b);
+        }
+        voiceCard.addView(spdLimRow);
+
+        LinearLayout voiceActs = new LinearLayout(this);
+        voiceActs.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams vaLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        vaLp.topMargin = dp(8);
+        voiceActs.setLayoutParams(vaLp);
+
+        Button bTestVoice = makeBtn("🔊 Testar Voz Agora", palette.accent, onAccentText);
+        bTestVoice.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.2f));
+        bTestVoice.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                TripComputerStore.VehicleProfile vp = store.loadVehicle();
+                voiceAssistant.speakTest(vp.model);
+                Toast.makeText(ConfigActivity.this, "Reproduzindo teste de voz em português...", Toast.LENGTH_SHORT).show();
+            }
+        });
+        voiceActs.addView(bTestVoice);
+
+        Button bTtsSet = makeBtn("Ajustes de Voz Android", palette.btnBg, palette.textPrimary);
+        LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        tsLp.leftMargin = dp(8);
+        bTtsSet.setLayoutParams(tsLp);
+        bTtsSet.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { voiceAssistant.openAndroidTtsSettings(ConfigActivity.this); }
+        });
+        voiceActs.addView(bTtsSet);
+        voiceCard.addView(voiceActs);
+        body.addView(voiceCard);
 
         TextView tTheme = new TextView(this);
         tTheme.setText("TEMA NOTURNO DO PAINEL");

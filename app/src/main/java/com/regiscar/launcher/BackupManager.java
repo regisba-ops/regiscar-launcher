@@ -33,7 +33,9 @@ public class BackupManager {
             "regiscar_dock_prefs",
             "regiscar_car_prefs",
             "regiscar_media_slots",
-            "regiscar_updates"
+            "regiscar_updates",
+            "regiscar_obd2_prefs",
+            "regiscar_voice_prefs"
     };
 
     public static class BackupResult {

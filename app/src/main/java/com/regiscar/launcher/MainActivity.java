@@ -91,6 +91,7 @@ public class MainActivity extends Activity {
     private TripTracker tripTracker;
     private UpdateManager updateManager;
     private Obd2Manager obd2Manager;
+    private VoiceAssistant voiceAssistant;
     private TextView tvObdHomePill;
     private final Obd2Manager.Listener obdHomeListener = new Obd2Manager.Listener() {
         @Override
@@ -232,6 +233,7 @@ public class MainActivity extends Activity {
                 if (speedoView != null) speedoView.setSpeedKmh(curSpeedKmh);
                 if (tvNavSpeedBadge != null) tvNavSpeedBadge.setText(curSpeedKmh + " km/h");
                 if (carRoadView != null) carRoadView.setSpeedKmh(curSpeedKmh);
+                if (voiceAssistant != null) voiceAssistant.checkSpeedLimit(curSpeedKmh);
             }
             if (tripTracker != null) {
                 tripTracker.onLocation(loc);
@@ -341,6 +343,7 @@ public class MainActivity extends Activity {
         updateManager = new UpdateManager(this);
         obd2Manager = Obd2Manager.getInstance(this);
         obd2Manager.addListener(obdHomeListener);
+        voiceAssistant = VoiceAssistant.getInstance(this);
         tripTracker = new TripTracker(tripStore);
         tripTracker.setListener(new TripTracker.Listener() {
             @Override
@@ -389,6 +392,15 @@ public class MainActivity extends Activity {
         }
         checkUpdateSilently();
         obd2Manager.tryAutoConnectIfEnabled();
+        uiHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (voiceAssistant != null && tripStore != null) {
+                    TripComputerStore.VehicleProfile vp = tripStore.loadVehicle();
+                    TripComputerStore.MaintenanceAlertSummary ma = tripStore.computeMaintenanceAlerts();
+                    voiceAssistant.speakWelcomeOnStartup(vp.model, ma.overdueCount, ma.dueSoonCount);
+                }
+            }
+        }, 2500);
     }
 
     @Override
@@ -3195,6 +3207,12 @@ public class MainActivity extends Activity {
     }
 
     private void updateObdHomeOverlay(Obd2Manager.ObdData d) {
+        if (voiceAssistant != null && d != null && d.connected) {
+            voiceAssistant.checkObdAlerts(d);
+            if (curSpeedKmh == 0 && d.speedKmh > 0 && !d.demoMode) {
+                voiceAssistant.checkSpeedLimit(d.speedKmh);
+            }
+        }
         if (speedoView != null) {
             speedoView.setObdRpm((d != null && d.connected) ? d.rpm : -1);
             if (d != null && d.connected && curSpeedKmh == 0 && d.speedKmh > 0) {
