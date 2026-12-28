@@ -54,6 +54,7 @@ public class ConfigActivity extends Activity {
     public static final int TAB_SYSTEM = 5;
     public static final int TAB_UPDATES = 6;
     private static final int REQ_PICK_WALLPAPER = 505;
+    private static final int REQ_RESTORE_BACKUP = 506;
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService bg = Executors.newFixedThreadPool(4);
@@ -64,6 +65,7 @@ public class ConfigActivity extends Activity {
     private TripComputerStore store;
     private AppRegistry appRegistry;
     private UpdateManager updateManager;
+    private BackupManager backupManager;
 
     private int activeTab = TAB_GARAGE;
     private LinearLayout sidebarMenu;
@@ -94,6 +96,7 @@ public class ConfigActivity extends Activity {
         store = new TripComputerStore(this);
         appRegistry = new AppRegistry(this);
         updateManager = new UpdateManager(this);
+        backupManager = new BackupManager(this);
 
         if (getIntent() != null) {
             activeTab = getIntent().getIntExtra(EXTRA_INITIAL_TAB, TAB_GARAGE);
@@ -185,7 +188,7 @@ public class ConfigActivity extends Activity {
             tv.setTypeface(null, Typeface.BOLD);
             tv.setGravity(Gravity.CENTER_VERTICAL);
             tv.setPadding(dp(12), dp(12), dp(12), dp(12));
-            tv.setTextColor(sel ? Color.parseColor("#0A0E14") : palette.textPrimary);
+            tv.setTextColor(sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
             tv.setBackground(makeRounded(sel ? palette.accent : palette.btnBg, sel ? palette.accent : palette.cardStroke, 12, 1));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -242,7 +245,7 @@ public class ConfigActivity extends Activity {
         etQuery.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1f));
         searchRow.addView(etQuery);
 
-        Button btnSearch = makeBtn("Buscar Traseira Online", palette.accent, Color.parseColor("#0A0E14"));
+        Button btnSearch = makeBtn("Buscar Traseira Online", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
         LinearLayout.LayoutParams bsLp = new LinearLayout.LayoutParams(dp(210), dp(46));
         bsLp.leftMargin = dp(10);
         btnSearch.setLayoutParams(bsLp);
@@ -375,7 +378,7 @@ public class ConfigActivity extends Activity {
                 actRow.setOrientation(LinearLayout.HORIZONTAL);
                 Button bUse = makeBtn(selected ? "Selecionado" : "Usar na Home",
                         selected ? palette.accent : palette.btnBg,
-                        selected ? Color.parseColor("#0A0E14") : palette.textPrimary);
+                        selected ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
                 bUse.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
                 bUse.setLayoutParams(new LinearLayout.LayoutParams(0, dp(34), 1f));
                 bUse.setOnClickListener(new View.OnClickListener() {
@@ -449,7 +452,7 @@ public class ConfigActivity extends Activity {
                 iv.setBackgroundColor(Color.parseColor("#0A0F18"));
                 tile.addView(iv);
 
-                Button btnAdd = makeBtn("+ Adicionar à Garagem", palette.accent, Color.parseColor("#0A0E14"));
+                Button btnAdd = makeBtn("+ Adicionar à Garagem", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
                 btnAdd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
                 LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
                 alp.topMargin = dp(6);
@@ -550,7 +553,7 @@ public class ConfigActivity extends Activity {
         renderFuelSelector(fuelRow, fuelOpts, chosenFuel);
         form.addView(fuelRow);
 
-        Button btnSave = makeBtn("Salvar Dados do Veículo", palette.accent, Color.parseColor("#0A0E14"));
+        Button btnSave = makeBtn("Salvar Dados do Veículo", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
         LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
         svLp.topMargin = dp(16);
         btnSave.setLayoutParams(svLp);
@@ -576,7 +579,7 @@ public class ConfigActivity extends Activity {
         for (int i = 0; i < opts.length; i++) {
             final String opt = opts[i];
             boolean act = opt.equalsIgnoreCase(holder[0]);
-            Button b = makeBtn(opt, act ? palette.accent : palette.btnBg, act ? Color.parseColor("#0A0E14") : palette.textPrimary);
+            Button b = makeBtn(opt, act ? palette.accent : palette.btnBg, act ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             if (i > 0) lp.leftMargin = dp(8);
             b.setLayoutParams(lp);
@@ -597,7 +600,7 @@ public class ConfigActivity extends Activity {
         body.addView(makePageHeader("Controle de Abastecimentos",
                 "Registre cada abastecimento (Gasolina, Etanol ou Diesel) para calcular consumo real em km/L."));
 
-        Button btnAdd = makeBtn("+ Registrar Novo Abastecimento", palette.accent, Color.parseColor("#0A0E14"));
+        Button btnAdd = makeBtn("+ Registrar Novo Abastecimento", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         alp.topMargin = dp(10);
         alp.bottomMargin = dp(12);
@@ -823,7 +826,7 @@ public class ConfigActivity extends Activity {
         arlp.bottomMargin = dp(12);
         actRow.setLayoutParams(arlp);
 
-        Button btnExport = makeBtn("Exportar Relatório (CSV + TXT)", palette.accent, Color.parseColor("#0A0E14"));
+        Button btnExport = makeBtn("Exportar Relatório (CSV + TXT)", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
         btnExport.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.2f));
         btnExport.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View vw) {
@@ -999,7 +1002,7 @@ public class ConfigActivity extends Activity {
         arlp.bottomMargin = dp(12);
         actRow.setLayoutParams(arlp);
 
-        Button btnAdd = makeBtn("+ Cadastrar Manutenção / Revisão", palette.accent, Color.parseColor("#0A0E14"));
+        Button btnAdd = makeBtn("+ Cadastrar Manutenção / Revisão", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
         btnAdd.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f));
         btnAdd.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View vw) { openMaintenanceEditorDialog(null); }
@@ -1084,11 +1087,11 @@ public class ConfigActivity extends Activity {
                 badge.setBackground(makeRounded(Color.parseColor("#D32F2F"), Color.parseColor("#FF5252"), 8, 1));
             } else if (st == TripComputerStore.MaintenanceItem.STATUS_DUE_SOON) {
                 badge.setText(" EM BREVE ");
-                badge.setTextColor(Color.parseColor("#0A0E14"));
+                badge.setTextColor((palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
                 badge.setBackground(makeRounded(Color.parseColor("#FFB74D"), Color.parseColor("#FFB74D"), 8, 1));
             } else {
                 badge.setText(" EM DIA ");
-                badge.setTextColor(Color.parseColor("#0A0E14"));
+                badge.setTextColor((palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
                 badge.setBackground(makeRounded(Color.parseColor("#2EE59D"), Color.parseColor("#2EE59D"), 8, 1));
             }
             badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
@@ -1346,27 +1349,97 @@ public class ConfigActivity extends Activity {
     }
 
     // =========================================================================
-    // TAB 5: SYSTEM & THEMES
+    // TAB 5: SYSTEM, DAY/NIGHT MODE, THEMES & BACKUP (.ZIP)
     // =========================================================================
     private void buildSystemTab(LinearLayout body) {
-        body.addView(makePageHeader("Sistema, Temas & Arquivos",
-                "Personalize as cores do RegisCar Launcher e acesse as configurações da central."));
+        body.addView(makePageHeader("Sistema, Temas, Dia/Noite & Backup",
+                "Configure o modo Dia/Noite automático, temas, velocímetro, papel de parede e backup completo (.zip)."));
+
+        final int onAccentText = palette.isLight ? Color.WHITE : (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14"));
+
+        // DAY / NIGHT MODE SELECTOR
+        TextView tDn = new TextView(this);
+        tDn.setText("MODO DIA / NOITE (SOL FORTE / NOTURNO)");
+        tDn.setTextColor(palette.accent);
+        tDn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tDn.setTypeface(null, Typeface.BOLD);
+        tDn.setPadding(0, dp(12), 0, dp(8));
+        body.addView(tDn);
+
+        LinearLayout dnRow = new LinearLayout(this);
+        dnRow.setOrientation(LinearLayout.HORIZONTAL);
+        dnRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        final String[][] dnOpts = new String[][]{
+                {ThemeConfig.DAY_NIGHT_AUTO, "Auto (06h–18h Dia)"},
+                {ThemeConfig.DAY_NIGHT_DAY, "☀ Sempre Dia (Alto Contraste)"},
+                {ThemeConfig.DAY_NIGHT_NIGHT, "☾ Sempre Noite"}
+        };
+        String curDn = themeConfig.getDayNightMode();
+        for (int i = 0; i < dnOpts.length; i++) {
+            final String modeId = dnOpts[i][0];
+            boolean sel = modeId.equals(curDn);
+            Button b = makeBtn(dnOpts[i][1], sel ? palette.accent : palette.btnBg, sel ? onAccentText : palette.textPrimary);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(8);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    themeConfig.setDayNightMode(modeId);
+                    buildShell();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            dnRow.addView(b);
+        }
+        body.addView(dnRow);
+
+        // BACKUP & RESTORE (.ZIP)
+        TextView tBk = new TextView(this);
+        tBk.setText("BACKUP & RESTAURAÇÃO COMPLETA (.ZIP) — DADOS, GARAGEM, CAPAS, RÁDIO E DOCK");
+        tBk.setTextColor(palette.accent);
+        tBk.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tBk.setTypeface(null, Typeface.BOLD);
+        tBk.setPadding(0, dp(14), 0, dp(8));
+        body.addView(tBk);
+
+        LinearLayout bkRow = new LinearLayout(this);
+        bkRow.setOrientation(LinearLayout.HORIZONTAL);
+        bkRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+
+        Button bExportZip = makeBtn("Criar Backup Completo (.zip)", palette.accent, onAccentText);
+        bExportZip.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bExportZip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { runCreateBackupZip(); }
+        });
+        bkRow.addView(bExportZip);
+
+        Button bRestoreZip = makeBtn("Restaurar Backup (.zip)", palette.btnBg, palette.accent2);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        rlp.leftMargin = dp(8);
+        bRestoreZip.setLayoutParams(rlp);
+        bRestoreZip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openRestoreBackupDialog(); }
+        });
+        bkRow.addView(bRestoreZip);
+        body.addView(bkRow);
 
         TextView tTheme = new TextView(this);
-        tTheme.setText("TEMA VISUAL DO PAINEL");
+        tTheme.setText("TEMA NOTURNO DO PAINEL");
         tTheme.setTextColor(palette.accent);
         tTheme.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tTheme.setTypeface(null, Typeface.BOLD);
-        tTheme.setPadding(0, dp(12), 0, dp(8));
+        tTheme.setPadding(0, dp(14), 0, dp(8));
         body.addView(tTheme);
 
         LinearLayout themeRow = new LinearLayout(this);
         themeRow.setOrientation(LinearLayout.HORIZONTAL);
         themeRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        String nightId = themeConfig.getNightTheme().id;
         for (int i = 0; i < ThemeConfig.THEMES.length; i++) {
             final ThemeConfig.ThemePalette tp = ThemeConfig.THEMES[i];
-            boolean sel = tp.id.equals(palette.id);
-            Button b = makeBtn(tp.name, sel ? tp.accent : palette.btnBg, sel ? Color.parseColor("#0A0E14") : tp.accent);
+            boolean sel = tp.id.equals(nightId);
+            Button b = makeBtn(tp.name, sel ? tp.accent : palette.btnBg, sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : (palette.isLight ? palette.textPrimary : tp.accent));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             if (i > 0) lp.leftMargin = dp(8);
             b.setLayoutParams(lp);
@@ -1403,7 +1476,7 @@ public class ConfigActivity extends Activity {
             final String stId = speedoOpts[i][0];
             boolean sel = stId.equals(curSpeedo);
             Button b = makeBtn(speedoOpts[i][1], sel ? palette.accent : palette.btnBg,
-                    sel ? Color.parseColor("#0A0E14") : palette.textPrimary);
+                    sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             if (i > 0) lp.leftMargin = dp(8);
             b.setLayoutParams(lp);
@@ -1441,7 +1514,7 @@ public class ConfigActivity extends Activity {
             final String wId = wallOpts[i][0];
             boolean sel = wId.equals(curWall);
             Button b = makeBtn(wallOpts[i][1], sel ? palette.accent : palette.btnBg,
-                    sel ? Color.parseColor("#0A0E14") : palette.textPrimary);
+                    sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
             b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             if (i > 0) lp.leftMargin = dp(6);
@@ -1465,7 +1538,7 @@ public class ConfigActivity extends Activity {
 
         Button bPickPhoto = makeBtn("Escolher Foto da Galeria / Arquivos" + ("custom".equals(curWall) ? "  [ATIVO]" : ""),
                 "custom".equals(curWall) ? palette.accent : palette.btnBg,
-                "custom".equals(curWall) ? Color.parseColor("#0A0E14") : palette.accent2);
+                "custom".equals(curWall) ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.accent2);
         bPickPhoto.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.4f));
         bPickPhoto.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1565,7 +1638,7 @@ public class ConfigActivity extends Activity {
         brLp.topMargin = dp(8);
         btnRow.setLayoutParams(brLp);
 
-        Button btnCheckAll = makeBtn("Verificar Todos os 3 Apps no GitHub", palette.accent, Color.parseColor("#0A0E14"));
+        Button btnCheckAll = makeBtn("Verificar Todos os 3 Apps no GitHub", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
         btnCheckAll.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.5f));
         btnCheckAll.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { checkAllEcosystemReleases(); }
@@ -1646,7 +1719,7 @@ public class ConfigActivity extends Activity {
                 statusColor = Color.parseColor("#2EE59D");
             } else {
                 statusTxt = "v" + inst + "  (Atualizado)";
-                statusColor = sel ? Color.parseColor("#0A0E14") : palette.textSecondary;
+                statusColor = sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textSecondary;
             }
 
             LinearLayout card = new LinearLayout(this);
@@ -1662,7 +1735,7 @@ public class ConfigActivity extends Activity {
 
             TextView tvName = new TextView(this);
             tvName.setText(t.displayName);
-            tvName.setTextColor(sel ? Color.parseColor("#0A0E14") : palette.textPrimary);
+            tvName.setTextColor(sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
             tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             tvName.setTypeface(null, Typeface.BOLD);
             tvName.setSingleLine(true);
@@ -1670,7 +1743,7 @@ public class ConfigActivity extends Activity {
 
             TextView tvSt = new TextView(this);
             tvSt.setText(statusTxt);
-            tvSt.setTextColor(sel && !hasNewer && !inst.isEmpty() ? Color.parseColor("#0A0E14") : (sel && hasNewer ? Color.parseColor("#062619") : statusColor));
+            tvSt.setTextColor(sel && !hasNewer && !inst.isEmpty() ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : (sel && hasNewer ? Color.parseColor("#062619") : statusColor));
             tvSt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             tvSt.setTypeface(null, Typeface.BOLD);
             tvSt.setSingleLine(true);
@@ -1848,15 +1921,15 @@ public class ConfigActivity extends Activity {
             TextView badge = new TextView(this);
             if (notInstalled) {
                 badge.setText(" DISPONÍVEL ");
-                badge.setTextColor(Color.parseColor("#0A0E14"));
+                badge.setTextColor((palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
                 badge.setBackground(makeRounded(Color.parseColor("#2EE59D"), Color.parseColor("#2EE59D"), 8, 1));
             } else if (isNewer) {
                 badge.setText(" NOVA ATUALIZAÇÃO ");
-                badge.setTextColor(Color.parseColor("#0A0E14"));
+                badge.setTextColor((palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
                 badge.setBackground(makeRounded(Color.parseColor("#2EE59D"), Color.parseColor("#2EE59D"), 8, 1));
             } else if (isCurrent) {
                 badge.setText(" INSTALADA ");
-                badge.setTextColor(Color.parseColor("#0A0E14"));
+                badge.setTextColor((palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
                 badge.setBackground(makeRounded(palette.accent, palette.accent, 8, 1));
             } else {
                 badge.setText(" ANTERIOR ");
@@ -1890,11 +1963,11 @@ public class ConfigActivity extends Activity {
             if (notInstalled) {
                 btnLabel = "Baixar e Instalar";
                 btnBg = Color.parseColor("#2EE59D");
-                btnFg = Color.parseColor("#0A0E14");
+                btnFg = (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14"));
             } else if (isNewer) {
                 btnLabel = "Baixar e Atualizar";
                 btnBg = Color.parseColor("#2EE59D");
-                btnFg = Color.parseColor("#0A0E14");
+                btnFg = (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14"));
             } else if (isCurrent) {
                 btnLabel = "Reinstalar";
                 btnBg = palette.btnBg;
@@ -2033,9 +2106,101 @@ public class ConfigActivity extends Activity {
                 .show();
     }
 
+    private void runCreateBackupZip() {
+        Toast.makeText(this, "Gerando backup completo (.zip)...", Toast.LENGTH_SHORT).show();
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                final BackupManager.BackupResult res = backupManager.createFullBackup();
+                uiHandler.post(new Runnable() {
+                    @Override public void run() {
+                        new AlertDialog.Builder(ConfigActivity.this)
+                                .setTitle(res.ok ? "Backup Completo Criado!" : "Erro no Backup")
+                                .setMessage(res.message + (res.ok ? "\n\nGuarde este arquivo .zip no pendrive ou nuvem para restaurar tudo em 1 toque se resetar a central." : ""))
+                                .setPositiveButton("OK", null)
+                                .show();
+                    }
+                });
+            }
+        });
+    }
+
+    private void openRestoreBackupDialog() {
+        final List<File> backups = backupManager.listAvailableBackups();
+        String[] labels = new String[backups.size() + 1];
+        SimpleDateFormat df = new SimpleDateFormat("dd/MM/yyyy HH:mm", new Locale("pt", "BR"));
+        for (int i = 0; i < backups.size(); i++) {
+            File f = backups.get(i);
+            labels[i] = f.getName() + "  (" + UpdateManager.formatSize(f.length()) + " • " + df.format(new Date(f.lastModified())) + ")";
+        }
+        labels[backups.size()] = "Procurar arquivo .zip no Armazenamento / Pendrive...";
+
+        new AlertDialog.Builder(this)
+                .setTitle("Restaurar Backup RegisCar (.zip)")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        if (which == backups.size()) {
+                            try {
+                                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                                i.setType("application/zip");
+                                i.addCategory(Intent.CATEGORY_OPENABLE);
+                                startActivityForResult(Intent.createChooser(i, "Escolher Backup (.zip)"), REQ_RESTORE_BACKUP);
+                            } catch (Exception e) {
+                                Toast.makeText(ConfigActivity.this, "Coloque o backup .zip na pasta /sdcard/Download/", Toast.LENGTH_LONG).show();
+                            }
+                            return;
+                        }
+                        final File chosen = backups.get(which);
+                        new AlertDialog.Builder(ConfigActivity.this)
+                                .setTitle("Confirmar Restauração")
+                                .setMessage("Restaurar todos os dados, carros, abastecimentos, revisões, estações/logos do rádio e atalhos do dock a partir de:\n" + chosen.getName() + "?")
+                                .setPositiveButton("Restaurar Agora", new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d2, int w2) {
+                                        bg.execute(new Runnable() {
+                                            @Override public void run() {
+                                                final BackupManager.BackupResult res = backupManager.restoreBackupFromFile(chosen);
+                                                uiHandler.post(new Runnable() {
+                                                    @Override public void run() {
+                                                        Toast.makeText(ConfigActivity.this, res.message, Toast.LENGTH_LONG).show();
+                                                        if (res.ok) {
+                                                            buildShell();
+                                                            selectTab(TAB_SYSTEM);
+                                                        }
+                                                    }
+                                                });
+                                            }
+                                        });
+                                    }
+                                })
+                                .setNegativeButton("Cancelar", null)
+                                .show();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_RESTORE_BACKUP && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            Toast.makeText(this, "Restaurando backup selecionado...", Toast.LENGTH_SHORT).show();
+            bg.execute(new Runnable() {
+                @Override public void run() {
+                    final BackupManager.BackupResult res = backupManager.restoreBackupFromUri(uri);
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            Toast.makeText(ConfigActivity.this, res.message, Toast.LENGTH_LONG).show();
+                            if (res.ok) {
+                                buildShell();
+                                selectTab(TAB_SYSTEM);
+                            }
+                        }
+                    });
+                }
+            });
+            return;
+        }
         if (requestCode == REQ_PICK_WALLPAPER && resultCode == RESULT_OK && data != null && data.getData() != null) {
             final Uri uri = data.getData();
             bg.execute(new Runnable() {

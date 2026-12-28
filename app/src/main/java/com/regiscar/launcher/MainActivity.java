@@ -90,9 +90,7 @@ public class MainActivity extends Activity {
     private TripComputerStore tripStore;
     private TripTracker tripTracker;
     private UpdateManager updateManager;
-    private String lastAppliedThemeId = "";
-    private String lastAppliedSpeedoStyle = "";
-    private String lastAppliedWallpaperPreset = "";
+    private String lastAppliedVisualKey = "";
     private String availableUpdateTag = "";
 
     // Live state from RegisCar Player (direct IPC without notification access)
@@ -186,6 +184,13 @@ public class MainActivity extends Activity {
             if (mediaTickCounter % 2 == 0) {
                 updateCenterAudioWidget();
                 updateVideoAppMetaIfNeeded();
+            }
+            if (mediaTickCounter % 30 == 0 && themeConfig != null) {
+                String k = themeConfig.getEffectiveStateKey();
+                if (!k.equals(lastAppliedVisualKey)) {
+                    lastAppliedVisualKey = k;
+                    buildDashboard();
+                }
             }
             uiHandler.postDelayed(this, 1000);
         }
@@ -318,9 +323,7 @@ public class MainActivity extends Activity {
 
         themeConfig = new ThemeConfig(this);
         palette = themeConfig.getCurrent();
-        lastAppliedThemeId = palette.id;
-        lastAppliedSpeedoStyle = themeConfig.getSpeedoStyle();
-        lastAppliedWallpaperPreset = themeConfig.getWallpaperPreset();
+        lastAppliedVisualKey = themeConfig.getEffectiveStateKey();
         appRegistry = new AppRegistry(this);
         carCatalog = new CarCatalog(this);
         mediaSlots = new MediaSlotConfig(this);
@@ -378,15 +381,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        boolean visualChanged = themeConfig != null && (
-                !themeConfig.getCurrent().id.equals(lastAppliedThemeId)
-                        || !themeConfig.getSpeedoStyle().equals(lastAppliedSpeedoStyle)
-                        || !themeConfig.getWallpaperPreset().equals(lastAppliedWallpaperPreset)
-        );
-        if (visualChanged) {
-            lastAppliedThemeId = themeConfig.getCurrent().id;
-            lastAppliedSpeedoStyle = themeConfig.getSpeedoStyle();
-            lastAppliedWallpaperPreset = themeConfig.getWallpaperPreset();
+        String curKey = themeConfig != null ? themeConfig.getEffectiveStateKey() : "";
+        if (themeConfig != null && !curKey.equals(lastAppliedVisualKey)) {
+            lastAppliedVisualKey = curKey;
             buildDashboard();
         } else {
             applySelectedCar();
@@ -837,6 +834,11 @@ public class MainActivity extends Activity {
 
     private void applyCustomWallpaperIfPresent() {
         if (rootLayout == null) return;
+        // In Daylight High-Contrast mode, always keep the clean bright background for maximum sunlight readability
+        if (palette != null && palette.isLight) {
+            rootLayout.setBackgroundColor(palette.bg);
+            return;
+        }
         String preset = (themeConfig != null) ? themeConfig.getWallpaperPreset() : "theme";
         if ("custom".equals(preset)) {
             File dir = new File(Environment.getExternalStorageDirectory(), "RegisCar");
@@ -910,7 +912,9 @@ public class MainActivity extends Activity {
         });
         topBar.addView(btnClearRam);
 
-        TextView btnPowerOff = makeTopPill("Desligar", Color.parseColor("#2A1218"), Color.parseColor("#FF6B6B"));
+        TextView btnPowerOff = makeTopPill("Desligar",
+                palette.isLight ? Color.parseColor("#FEE2E2") : Color.parseColor("#2A1218"),
+                palette.isLight ? Color.parseColor("#B91C1C") : Color.parseColor("#FF6B6B"));
         addMarginStart(btnPowerOff, 6);
         btnPowerOff.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { confirmPowerOffHeadUnit(); }
@@ -927,7 +931,21 @@ public class MainActivity extends Activity {
         });
         topBar.addView(tvWeather);
 
-        tvThemeBtn = null;
+        tvThemeBtn = makeTopPill(themeConfig.getDayNightPillLabel(),
+                palette.isLight ? Color.parseColor("#FEF3C7") : palette.cardBg,
+                palette.isLight ? Color.parseColor("#B45309") : palette.accent);
+        addMarginStart(tvThemeBtn, 6);
+        tvThemeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String next = themeConfig.cycleDayNightMode();
+                lastAppliedVisualKey = themeConfig.getEffectiveStateKey();
+                buildDashboard();
+                String msg = ThemeConfig.DAY_NIGHT_AUTO.equals(next) ? "Modo: Automático (Dia 06h–18h / Noite 18h–06h)"
+                        : (ThemeConfig.DAY_NIGHT_DAY.equals(next) ? "Modo: Dia (Alto Contraste)" : "Modo: Noite");
+                Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show();
+            }
+        });
+        topBar.addView(tvThemeBtn);
 
         tvBordoPill = makeTopPill("Bordo", palette.cardBg, palette.accent2);
         addMarginStart(tvBordoPill, 6);
@@ -995,7 +1013,7 @@ public class MainActivity extends Activity {
 
         TextView btnVerRel = new TextView(this);
         btnVerRel.setText("Relatório");
-        btnVerRel.setTextColor(Color.parseColor("#0A0E14"));
+        btnVerRel.setTextColor((palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
         btnVerRel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         btnVerRel.setTypeface(null, Typeface.BOLD);
         btnVerRel.setPadding(dp(10), dp(4), dp(10), dp(4));
@@ -1250,7 +1268,7 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { handleAudioPlayPause(); }
         });
 
-        btnAudioCenter = makeTileBtn("Abrir Rádio", palette.accent, Color.parseColor("#0A0E14"));
+        btnAudioCenter = makeTileBtn("Abrir Rádio", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
         LinearLayout.LayoutParams boLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.8f);
         boLp.leftMargin = dp(5); boLp.rightMargin = dp(5);
         btnAudioCenter.setLayoutParams(boLp);
@@ -1638,7 +1656,7 @@ public class MainActivity extends Activity {
                         label = "Digital Moderno";
                     }
                     themeConfig.setSpeedoStyle(next);
-                    lastAppliedSpeedoStyle = next;
+                    lastAppliedVisualKey = themeConfig.getEffectiveStateKey();
                     speedoView.setStyle(next);
                     Toast.makeText(MainActivity.this, "Velocímetro: " + label, Toast.LENGTH_SHORT).show();
                 }
@@ -1744,7 +1762,7 @@ public class MainActivity extends Activity {
         });
         leftActionRow.addView(btnCenterGps);
 
-        Button btnOpenNavApp = makeTileBtn(isWaze ? "Abrir Waze (App)" : "Abrir Maps (PiP / Rota)", palette.accent, Color.parseColor("#0A0E14"));
+        Button btnOpenNavApp = makeTileBtn(isWaze ? "Abrir Waze (App)" : "Abrir Maps (PiP / Rota)", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
         LinearLayout.LayoutParams oaLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.8f);
         oaLp.leftMargin = dp(6);
         btnOpenNavApp.setLayoutParams(oaLp);
@@ -2300,7 +2318,7 @@ public class MainActivity extends Activity {
                     }
                 });
 
-                Button bLoadNow = makeCompactBtn("▶ Abrir Aqui", palette.accent, Color.parseColor("#0A0E14"));
+                Button bLoadNow = makeCompactBtn("▶ Abrir Aqui", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
                 LinearLayout.LayoutParams lnLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f);
                 lnLp.leftMargin = dp(6);
                 bLoadNow.setLayoutParams(lnLp);
@@ -2378,7 +2396,7 @@ public class MainActivity extends Activity {
                 @Override public void onClick(View v) { openYoutubeQuickSearchDialog(); }
             });
 
-            Button bExpand = makeCompactBtn("Expandir", palette.accent, Color.parseColor("#0A0E14"));
+            Button bExpand = makeCompactBtn("Expandir", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
             LinearLayout.LayoutParams bfLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.0f);
             bfLp.leftMargin = dp(4);
             bExpand.setLayoutParams(bfLp);
@@ -2421,7 +2439,7 @@ public class MainActivity extends Activity {
                 });
                 miniVideoContainer.addView(miniVideoView);
 
-                Button bPlay = makeCompactBtn("▶ / ⏸", palette.accent, Color.parseColor("#0A0E14"));
+                Button bPlay = makeCompactBtn("▶ / ⏸", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
                 bPlay.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
                 bPlay.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
@@ -2533,7 +2551,7 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { MediaMonitorService.sendMediaCommand(MainActivity.this, pkg, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); }
         });
 
-        Button bVOpen = makeCompactBtn("Abrir / PiP", palette.accent, Color.parseColor("#0A0E14"));
+        Button bVOpen = makeCompactBtn("Abrir / PiP", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
         LinearLayout.LayoutParams voLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.4f);
         voLp.leftMargin = dp(5);
         bVOpen.setLayoutParams(voLp);
@@ -2900,7 +2918,7 @@ public class MainActivity extends Activity {
 
         final AlertDialog[] dlgRef = new AlertDialog[1];
 
-        Button btnSearchOnline = makeTileBtn("Buscar Foto de Carro na Internet (Garagem)", palette.accent, Color.parseColor("#0A0E14"));
+        Button btnSearchOnline = makeTileBtn("Buscar Foto de Carro na Internet (Garagem)", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
         LinearLayout.LayoutParams soBtnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
         soBtnLp.bottomMargin = dp(10);
         btnSearchOnline.setLayoutParams(soBtnLp);
@@ -2962,7 +2980,7 @@ public class MainActivity extends Activity {
             if (isSelected) {
                 TextView activeTag = new TextView(this);
                 activeTag.setText("ATIVO");
-                activeTag.setTextColor(Color.parseColor("#0A0E14"));
+                activeTag.setTextColor((palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
                 activeTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
                 activeTag.setTypeface(null, Typeface.BOLD);
                 activeTag.setPadding(dp(10), dp(4), dp(10), dp(4));
