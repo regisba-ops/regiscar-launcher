@@ -653,7 +653,7 @@ public class MainActivity extends Activity {
                 freqDisp = String.format(Locale.US, "%.1f", curRadioFreqRaw / (double) scale);
             }
             tvRadioFreq.setText(freqDisp + (am ? " kHz" : " MHz"));
-            tvRadioStation.setText(!TextUtils.isEmpty(curRadioPs) ? curRadioPs : (am ? "Rádio AM" : "K4811 Rádio FM"));
+            tvRadioStation.setText(!TextUtils.isEmpty(curRadioPs) ? curRadioPs : (am ? "RegisCar Rádio AM" : "RegisCar Rádio FM"));
             if (tvAudioPermHint != null) tvAudioPermHint.setVisibility(View.GONE);
             if (btnAudioPlayPause != null) btnAudioPlayPause.setVisibility(View.GONE);
             if (btnAudioCenter != null) btnAudioCenter.setText("Abrir Rádio");
@@ -2144,7 +2144,7 @@ public class MainActivity extends Activity {
 
     private void openAudioSourceDialog() {
         String[] opts = new String[]{
-                "K4811 Rádio FM/AM (Nativo)",
+                "RegisCar Rádio FM/AM (Nativo)",
                 "Spotify",
                 "YouTube Music",
                 "Player MP3 / Música da Central",

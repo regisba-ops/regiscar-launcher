@@ -53,7 +53,7 @@ public class UpdateManager {
             "launcher", "RegisCar Launcher", "com.regiscar.launcher",
             "regisba-ops/regiscar-launcher", "/sdcard/RegisCar/");
     public static final AppTarget TARGET_RADIO = new AppTarget(
-            "radio", "K4811 Rádio", "com.lelong.k4811.radio",
+            "radio", "RegisCar Rádio", "com.lelong.k4811.radio",
             "regisba-ops/k4811-radio", "/sdcard/K4811/radio/");
     public static final AppTarget TARGET_PLAYER = new AppTarget(
             "player", "RegisCar Player", "com.regiscar.player",

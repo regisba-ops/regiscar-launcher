@@ -1125,7 +1125,7 @@ public class ConfigActivity extends Activity {
     // =========================================================================
     private void buildUpdatesTab(LinearLayout body) {
         body.addView(makePageHeader("Central de Atualizações (Ecossistema RegisCar)",
-                "Gerencie em um só lugar as atualizações e versões anteriores do Launcher, K4811 Rádio e RegisCar Player."));
+                "Gerencie em um só lugar as atualizações e versões anteriores do Launcher, RegisCar Rádio e RegisCar Player."));
 
         // 3 App Switcher Cards: RegisCar Launcher | K4811 Rádio | RegisCar Player
         updatesAppTabsRow = new LinearLayout(this);
@@ -1315,7 +1315,7 @@ public class ConfigActivity extends Activity {
 
     private void checkAllEcosystemReleases() {
         if (tvUpdateStatus != null) {
-            tvUpdateStatus.setText("Consultando versões no GitHub para Launcher, K4811 Rádio e RegisCar Player...");
+            tvUpdateStatus.setText("Consultando versões no GitHub para Launcher, RegisCar Rádio e RegisCar Player...");
             tvUpdateStatus.setTextColor(palette.accent);
         }
         if (updatesListBox != null) updatesListBox.removeAllViews();

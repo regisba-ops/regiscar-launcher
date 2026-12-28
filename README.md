@@ -34,7 +34,8 @@ powershell -ExecutionPolicy Bypass -File ".\build_apk.ps1"
 
 ## Aplicativo Companheiro
 
-- **[K4811 Rádio com Logomarcas](https://github.com/regisba-ops/k4811-radio)** — App próprio de Rádio FM/AM em código aberto integrado ao widget central do RegisCar Launcher.
+- **[RegisCar Rádio com Logomarcas](https://github.com/regisba-ops/k4811-radio)** — App próprio de Rádio FM/AM em código aberto integrado ao widget central do RegisCar Launcher.
+- **[RegisCar Player](https://github.com/regisba-ops/regiscar-player)** — Player automotivo de MP3/USB/Pastas com busca automática de capas online integrado ao cartão central do RegisCar Launcher.
 
 ## Licença (Código Aberto)
 
