@@ -170,6 +170,13 @@ public class CarCatalog {
                 null
         ));
         list.add(new CarModel(
+                "top14_toyota_yaris_cross",
+                "#14 Toyota Yaris Cross — Dourado",
+                "Top 2026 Brasil • SUV Compacto • Champagne Metálico",
+                R.drawable.car_top14_toyota_yaris_cross,
+                null
+        ));
+        list.add(new CarModel(
                 "top15_jeep_compass",
                 "#15 Jeep Compass — Verde",
                 "Top 2026 Brasil • SUV Médio • Verde Recon",
@@ -184,10 +191,24 @@ public class CarCatalog {
                 null
         ));
         list.add(new CarModel(
+                "top17_fiat_fastback",
+                "#17 Fiat Fastback — Vermelho",
+                "Top 2026 Brasil • SUV Coupé • Vermelho Montecarlo",
+                R.drawable.car_top17_fiat_fastback,
+                null
+        ));
+        list.add(new CarModel(
                 "top18_toyota_hilux",
                 "#18 Toyota Hilux — Branco",
                 "Top 2026 Brasil • Picape Média • Branco Pérola",
                 R.drawable.car_top18_toyota_hilux,
+                null
+        ));
+        list.add(new CarModel(
+                "top19_fiat_toro",
+                "#19 Fiat Toro — Azul",
+                "Top 2026 Brasil • Picape • Azul Jazz",
+                R.drawable.car_top19_fiat_toro,
                 null
         ));
         list.add(new CarModel(
@@ -198,10 +219,66 @@ public class CarCatalog {
                 null
         ));
         list.add(new CarModel(
+                "top21_jeep_renegade",
+                "#21 Jeep Renegade — Laranja",
+                "Top 2026 Brasil • SUV Compacto • Laranja Metálico",
+                R.drawable.car_top21_jeep_renegade,
+                null
+        ));
+        list.add(new CarModel(
+                "top22_nissan_kicks",
+                "#22 Nissan Kicks — Cinza",
+                "Top 2026 Brasil • SUV Compacto • Cinza Grafite",
+                R.drawable.car_top22_nissan_kicks,
+                null
+        ));
+        list.add(new CarModel(
+                "top23_fiat_pulse",
+                "#23 Fiat Pulse — Azul",
+                "Top 2026 Brasil • SUV Compacto • Azul Amalfi",
+                R.drawable.car_top23_fiat_pulse,
+                null
+        ));
+        list.add(new CarModel(
+                "top24_chevrolet_onix_plus",
+                "#24 Chevrolet Onix Plus — Branco",
+                "Top 2026 Brasil • Sedan Compacto • Branco Summit",
+                R.drawable.car_top24_chevrolet_onix_plus,
+                null
+        ));
+        list.add(new CarModel(
+                "top25_chevrolet_s10",
+                "#25 Chevrolet S10 — Preto",
+                "Top 2026 Brasil • Picape Média • Preto Ouro Negro",
+                R.drawable.car_top25_chevrolet_s10,
+                null
+        ));
+        list.add(new CarModel(
                 "top27_toyota_corolla",
                 "#27 Toyota Corolla — Preto",
                 "Top 2026 Brasil • Sedan Médio • Preto Eclipse",
                 R.drawable.car_top27_toyota_corolla,
+                null
+        ));
+        list.add(new CarModel(
+                "top28_vw_virtus",
+                "#28 VW Virtus — Prata",
+                "Top 2026 Brasil • Sedan • Prata Sirius",
+                R.drawable.car_top28_vw_virtus,
+                null
+        ));
+        list.add(new CarModel(
+                "top29_byd_song_plus",
+                "#29 BYD Song Plus — Cinza",
+                "Top 2026 Brasil • SUV Híbrido • Time Grey",
+                R.drawable.car_top29_byd_song_plus,
+                null
+        ));
+        list.add(new CarModel(
+                "top41_honda_city",
+                "#41 Honda City — Prata",
+                "Top 2026 Brasil • Sedan Touring • Prata Lunar",
+                R.drawable.car_top41_honda_city,
                 null
         ));
         list.add(new CarModel(
