@@ -62,6 +62,7 @@ import com.nwd.radio.service.RadioFeature;
 import com.nwd.radio.service.data.Frequency;
 import com.nwd.radio.service.data.RadioPoint;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -72,8 +73,12 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -171,11 +176,26 @@ public class MainActivity extends Activity {
     private Bitmap currentCarBitmap;
 
     // Center Card Views (Clock + GPS Weather + Audio Source)
+    private static class HomeRadioFav {
+        final boolean isAm;
+        final String freq;
+        final String name;
+        HomeRadioFav(boolean isAm, String freq, String name) {
+            this.isAm = isAm;
+            this.freq = freq == null ? "" : freq.trim();
+            this.name = name == null ? "" : name.trim();
+        }
+        String key() { return (isAm ? "AM_" : "FM_") + freq; }
+    }
     private TextView tvCenterClock, tvCenterDate, tvCenterWeatherMain, tvCenterWeatherSub;
-    private LinearLayout audioTabsRow;
+    private LinearLayout audioTabsRow, radioFavLeftCol, radioFavRightCol;
     private ImageView ivRadioLogo;
     private TextView tvRadioPlaceholder, tvRadioFreq, tvRadioStation, tvAudioPermHint;
     private Button btnAudioPrev, btnAudioCenter, btnAudioPlayPause, btnAudioNext;
+    private List<HomeRadioFav> homeRadioFavs = new ArrayList<>();
+    private long homeRadioFavsLastMod = -2L;
+    private String lastRadioFavHighlightKey = "";
+    private final Map<String, Bitmap> radioLogoCache = new HashMap<>();
 
     // Right Card Views (Mini Video + Controls)
     private FrameLayout miniVideoContainer;
@@ -357,6 +377,13 @@ public class MainActivity extends Activity {
                 updateVolumeLabel();
                 return;
             }
+            if ("com.regiscar.radio.HOME_FAVS_CHANGED".equals(act)) {
+                homeRadioFavsLastMod = -2L;
+                lastRadioFavHighlightKey = "";
+                radioLogoCache.clear();
+                updateRadioWidget();
+                return;
+            }
             int freq = intent.getIntExtra("extra_radio_frequence", 0);
             if (freq > 0) {
                 curRadioFreqRaw = freq;
@@ -460,6 +487,9 @@ public class MainActivity extends Activity {
         if (carRoadView != null) carRoadView.setAnimating(true);
         if (miniWebView != null) { try { miniWebView.onResume(); } catch (Exception ignored) {} }
         if (navWebView != null) { try { navWebView.onResume(); } catch (Exception ignored) {} }
+        homeRadioFavsLastMod = -2L;
+        lastRadioFavHighlightKey = "";
+        radioLogoCache.clear();
         updateCenterAudioWidget();
         if (tripTracker == null || !tripTracker.isActive()) {
             updateBordoPill(0, 0, false);
@@ -707,6 +737,7 @@ public class MainActivity extends Activity {
         f.addAction("com.nwd.ACTION_MUTE_STATE_CHANGE");
         f.addAction("com.android.action.ACTION_BACKCAR_STATE_CHANGE");
         f.addAction("com.percherry.roundadas.LOOK_AROUND_360_CAN");
+        f.addAction("com.regiscar.radio.HOME_FAVS_CHANGED");
         registerReceiver(radioBroadcast, f);
         try {
             int muteSetting = Settings.System.getInt(getContentResolver(), "mcu_mute_state", 0);
@@ -915,6 +946,9 @@ public class MainActivity extends Activity {
         String mode = mediaSlots.getAudioMode();
 
         if (MediaSlotConfig.AUDIO_RADIO.equals(mode)) {
+            if (radioFavLeftCol != null) radioFavLeftCol.setVisibility(View.VISIBLE);
+            if (radioFavRightCol != null) radioFavRightCol.setVisibility(View.VISIBLE);
+
             boolean am = curRadioBand >= 3;
             String freqDisp;
             if (am) {
@@ -933,22 +967,24 @@ public class MainActivity extends Activity {
             if (btnAudioPlayPause != null) btnAudioPlayPause.setVisibility(View.GONE);
             if (btnAudioCenter != null) btnAudioCenter.setText("Abrir Rádio");
 
-            String fileName = (am ? "AM_" : "FM_") + freqDisp + ".png";
-            File logoFile = new File(Environment.getExternalStorageDirectory(), "K4811/radio/" + fileName);
-            if (logoFile.exists() && logoFile.length() > 100) {
-                Bitmap bmp = BitmapFactory.decodeFile(logoFile.getAbsolutePath());
-                if (bmp != null) {
-                    ivRadioLogo.setImageBitmap(bmp);
-                    ivRadioLogo.setVisibility(View.VISIBLE);
-                    tvRadioPlaceholder.setVisibility(View.GONE);
-                    return;
-                }
+            syncHomeRadioFavoritesIfNeeded(am, freqDisp);
+
+            String logoKey = (am ? "AM_" : "FM_") + freqDisp;
+            Bitmap bmp = loadRadioLogoCached(logoKey);
+            if (bmp != null) {
+                ivRadioLogo.setImageBitmap(bmp);
+                ivRadioLogo.setVisibility(View.VISIBLE);
+                tvRadioPlaceholder.setVisibility(View.GONE);
+                return;
             }
             ivRadioLogo.setVisibility(View.GONE);
             tvRadioPlaceholder.setText(freqDisp + "\n" + (am ? "AM" : "FM"));
             tvRadioPlaceholder.setVisibility(View.VISIBLE);
             return;
         }
+
+        if (radioFavLeftCol != null) radioFavLeftCol.setVisibility(View.GONE);
+        if (radioFavRightCol != null) radioFavRightCol.setVisibility(View.GONE);
 
         // Audio app mode (Spotify, YouTube Music, MP3, or Custom Audio App)
         String pkg = mediaSlots.getPreferredAudioPackage();
@@ -1480,24 +1516,36 @@ public class MainActivity extends Activity {
         centerCard.addView(audioTabsRow);
         rebuildAudioTabs();
 
-        // Spacious Radio / Album Art + Frequency/Title display
+        // Spacious Radio / Album Art + Frequency/Title display + 6 Radio Favorite Thumbnails (3 Left + 3 Right)
         LinearLayout nowPlayingRow = new LinearLayout(this);
-        nowPlayingRow.setOrientation(LinearLayout.VERTICAL);
-        nowPlayingRow.setGravity(Gravity.CENTER);
+        nowPlayingRow.setOrientation(LinearLayout.HORIZONTAL);
+        nowPlayingRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams nprLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         nprLp.topMargin = dp(8);
         nprLp.bottomMargin = dp(8);
         nowPlayingRow.setLayoutParams(nprLp);
-        nowPlayingRow.setPadding(dp(10), dp(8), dp(10), dp(8));
+        nowPlayingRow.setPadding(dp(6), dp(6), dp(6), dp(6));
         nowPlayingRow.setBackground(makeRounded(palette.bg, palette.cardStroke, 14, 1));
 
+        int favColWidth = isTwoCol ? dp(88) : dp(68);
+        radioFavLeftCol = new LinearLayout(this);
+        radioFavLeftCol.setOrientation(LinearLayout.VERTICAL);
+        radioFavLeftCol.setLayoutParams(new LinearLayout.LayoutParams(favColWidth, ViewGroup.LayoutParams.MATCH_PARENT));
+        nowPlayingRow.addView(radioFavLeftCol);
+
+        LinearLayout centerDisplayCol = new LinearLayout(this);
+        centerDisplayCol.setOrientation(LinearLayout.VERTICAL);
+        centerDisplayCol.setGravity(Gravity.CENTER);
+        centerDisplayCol.setPadding(dp(4), 0, dp(4), 0);
+        centerDisplayCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
         FrameLayout logoFrame = new FrameLayout(this);
-        int logoBoxDp = isTwoCol ? dp(82) : dp(104);
+        int logoBoxDp = isTwoCol ? dp(80) : dp(88);
         LinearLayout.LayoutParams lfLp = new LinearLayout.LayoutParams(logoBoxDp, logoBoxDp);
         logoFrame.setLayoutParams(lfLp);
         logoFrame.setBackground(makeRounded(palette.cardBg, palette.accent, 16, 2));
-        logoFrame.setPadding(dp(6), dp(6), dp(6), dp(6));
+        logoFrame.setPadding(dp(5), dp(5), dp(5), dp(5));
         logoFrame.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openCurrentAudioApp(); }
         });
@@ -1513,35 +1561,35 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         tvRadioPlaceholder.setGravity(Gravity.CENTER);
         tvRadioPlaceholder.setTextColor(palette.accent);
-        tvRadioPlaceholder.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        tvRadioPlaceholder.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         tvRadioPlaceholder.setTypeface(null, Typeface.BOLD);
         logoFrame.addView(tvRadioPlaceholder);
-        nowPlayingRow.addView(logoFrame);
+        centerDisplayCol.addView(logoFrame);
 
         tvRadioFreq = new TextView(this);
         tvRadioFreq.setTextColor(palette.textPrimary);
-        tvRadioFreq.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        tvRadioFreq.setTextSize(TypedValue.COMPLEX_UNIT_SP, isTwoCol ? 22 : 20);
         tvRadioFreq.setTypeface(null, Typeface.BOLD);
         tvRadioFreq.setGravity(Gravity.CENTER);
         tvRadioFreq.setSingleLine(true);
         tvRadioFreq.setEllipsize(TextUtils.TruncateAt.END);
-        tvRadioFreq.setPadding(0, dp(6), 0, 0);
+        tvRadioFreq.setPadding(0, dp(5), 0, 0);
         tvRadioFreq.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         tvRadioFreq.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openCurrentAudioApp(); }
         });
-        nowPlayingRow.addView(tvRadioFreq);
+        centerDisplayCol.addView(tvRadioFreq);
 
         tvRadioStation = new TextView(this);
         tvRadioStation.setTextColor(palette.textSecondary);
-        tvRadioStation.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvRadioStation.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         tvRadioStation.setGravity(Gravity.CENTER);
         tvRadioStation.setSingleLine(true);
         tvRadioStation.setEllipsize(TextUtils.TruncateAt.END);
         tvRadioStation.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        nowPlayingRow.addView(tvRadioStation);
+        centerDisplayCol.addView(tvRadioStation);
 
         tvAudioPermHint = new TextView(this);
         tvAudioPermHint.setText("Ativar capa/título ao vivo");
@@ -1561,7 +1609,16 @@ public class MainActivity extends Activity {
                 MediaMonitorService.openNotificationAccessSettings(MainActivity.this);
             }
         });
-        nowPlayingRow.addView(tvAudioPermHint);
+        centerDisplayCol.addView(tvAudioPermHint);
+        nowPlayingRow.addView(centerDisplayCol);
+
+        radioFavRightCol = new LinearLayout(this);
+        radioFavRightCol.setOrientation(LinearLayout.VERTICAL);
+        radioFavRightCol.setLayoutParams(new LinearLayout.LayoutParams(favColWidth, ViewGroup.LayoutParams.MATCH_PARENT));
+        nowPlayingRow.addView(radioFavRightCol);
+
+        homeRadioFavsLastMod = -2L;
+        lastRadioFavHighlightKey = "";
         centerCard.addView(nowPlayingRow);
 
         // Radio / Audio controls row (<< | Play/Pause | Abrir Rádio | >>)
@@ -2594,6 +2651,244 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
         }
         updateCenterAudioWidget();
+    }
+
+    // ---- 6 HOME RADIO FAVORITES (3 LEFT + 3 RIGHT THUMBNAILS) ----
+    private Bitmap loadRadioLogoCached(String key) {
+        if (TextUtils.isEmpty(key)) return null;
+        if (radioLogoCache.containsKey(key)) {
+            return radioLogoCache.get(key);
+        }
+        try {
+            File logoFile = new File(Environment.getExternalStorageDirectory(), "K4811/radio/" + key + ".png");
+            if (logoFile.exists() && logoFile.length() > 100) {
+                Bitmap bmp = BitmapFactory.decodeFile(logoFile.getAbsolutePath());
+                radioLogoCache.put(key, bmp);
+                return bmp;
+            }
+        } catch (Exception ignored) {
+        }
+        radioLogoCache.put(key, null);
+        return null;
+    }
+
+    private List<HomeRadioFav> loadHomeRadioFavoritesFromDisk() {
+        List<HomeRadioFav> result = new ArrayList<>();
+        try {
+            File f = new File(Environment.getExternalStorageDirectory(), "K4811/radio/home_favorites.json");
+            if (f.exists() && f.length() > 5) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+                JSONObject root = new JSONObject(sb.toString());
+                JSONArray arr = root.optJSONArray("favorites");
+                if (arr != null) {
+                    Set<String> seen = new LinkedHashSet<>();
+                    for (int i = 0; i < arr.length() && result.size() < 6; i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        boolean am = "AM".equalsIgnoreCase(o.optString("band", "FM"));
+                        String freq = o.optString("freq", "").trim();
+                        String name = o.optString("name", "").trim();
+                        if (freq.isEmpty()) continue;
+                        HomeRadioFav fav = new HomeRadioFav(am, freq, name);
+                        if (seen.add(fav.key())) result.add(fav);
+                    }
+                }
+                return result;
+            }
+        } catch (Exception ignored) {
+        }
+
+        // Smart fallback before user chooses custom 6 favorites in RegisCar Rádio:
+        // pull first 6 registered FM stations so quick-access slots work out-of-the-box!
+        List<Double> fmList = loadRegisteredRadioStationsSorted(false);
+        for (int i = 0; i < Math.min(6, fmList.size()); i++) {
+            String fDisp = String.format(Locale.US, "%.1f", fmList.get(i));
+            result.add(new HomeRadioFav(false, fDisp, ""));
+        }
+        return result;
+    }
+
+    private void syncHomeRadioFavoritesIfNeeded(boolean curAm, String curFreqDisp) {
+        if (radioFavLeftCol == null || radioFavRightCol == null) return;
+        File f = new File(Environment.getExternalStorageDirectory(), "K4811/radio/home_favorites.json");
+        long lm = f.exists() ? f.lastModified() : -1L;
+        String activeKey = (curAm ? "AM_" : "FM_") + curFreqDisp;
+        boolean needReload = (lm != homeRadioFavsLastMod);
+        boolean needHighlight = !activeKey.equals(lastRadioFavHighlightKey);
+        if (!needReload && !needHighlight && radioFavLeftCol.getChildCount() == 3) {
+            return;
+        }
+        if (needReload) {
+            homeRadioFavsLastMod = lm;
+            radioLogoCache.clear();
+            homeRadioFavs = loadHomeRadioFavoritesFromDisk();
+        }
+        lastRadioFavHighlightKey = activeKey;
+        rebuildRadioFavThumbnails(activeKey);
+    }
+
+    private void rebuildRadioFavThumbnails(String activeKey) {
+        if (radioFavLeftCol == null || radioFavRightCol == null) return;
+        radioFavLeftCol.removeAllViews();
+        radioFavRightCol.removeAllViews();
+
+        for (int slot = 0; slot < 6; slot++) {
+            HomeRadioFav fav = (slot < homeRadioFavs.size()) ? homeRadioFavs.get(slot) : null;
+            View thumb = buildRadioFavThumbView(fav, slot, activeKey);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+            if (slot % 3 > 0) lp.topMargin = dp(4);
+            thumb.setLayoutParams(lp);
+            if (slot < 3) {
+                radioFavLeftCol.addView(thumb);
+            } else {
+                radioFavRightCol.addView(thumb);
+            }
+        }
+    }
+
+    private View buildRadioFavThumbView(final HomeRadioFav fav, final int slotIdx, String activeKey) {
+        FrameLayout tile = new FrameLayout(this);
+        if (fav == null) {
+            tile.setBackground(makeRounded(palette.btnBg, palette.cardStroke, 10, 1));
+            TextView tvAdd = new TextView(this);
+            tvAdd.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            tvAdd.setGravity(Gravity.CENTER);
+            tvAdd.setText("+\nRádio " + (slotIdx + 1));
+            tvAdd.setTextColor(palette.textSecondary);
+            tvAdd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+            tvAdd.setTypeface(null, Typeface.BOLD);
+            tile.addView(tvAdd);
+            tile.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { openRadioHomeFavoritesPicker(); }
+            });
+            return tile;
+        }
+
+        boolean active = fav.key().equals(activeKey);
+        int bgCol = active
+                ? (palette.isLight ? Color.parseColor("#DBEAFE") : Color.parseColor("#132A3E"))
+                : palette.cardBg;
+        int strokeCol = active ? palette.accent : palette.cardStroke;
+        tile.setBackground(makeRounded(bgCol, strokeCol, 10, active ? 2 : 1));
+        tile.setPadding(dp(3), dp(3), dp(3), dp(3));
+
+        Bitmap bmp = loadRadioLogoCached(fav.key());
+        if (bmp != null) {
+            ImageView iv = new ImageView(this);
+            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            ivLp.bottomMargin = dp(10);
+            iv.setLayoutParams(ivLp);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setImageBitmap(bmp);
+            tile.addView(iv);
+
+            TextView badge = new TextView(this);
+            badge.setText(fav.freq);
+            badge.setTextColor(active ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : Color.WHITE);
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+            badge.setTypeface(null, Typeface.BOLD);
+            badge.setGravity(Gravity.CENTER);
+            badge.setSingleLine(true);
+            badge.setPadding(dp(4), 0, dp(4), 0);
+            badge.setBackground(makeRounded(
+                    active ? palette.accent : Color.parseColor("#CC0A0E14"),
+                    active ? palette.accent : Color.TRANSPARENT, 6, 0));
+            FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            badge.setLayoutParams(bLp);
+            tile.addView(badge);
+        } else {
+            LinearLayout fallback = new LinearLayout(this);
+            fallback.setOrientation(LinearLayout.VERTICAL);
+            fallback.setGravity(Gravity.CENTER);
+            fallback.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            TextView tf = new TextView(this);
+            tf.setText(fav.freq);
+            tf.setTextColor(active ? palette.accent : palette.textPrimary);
+            tf.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tf.setTypeface(null, Typeface.BOLD);
+            tf.setGravity(Gravity.CENTER);
+            tf.setSingleLine(true);
+
+            TextView ts = new TextView(this);
+            String sub = !TextUtils.isEmpty(fav.name) ? fav.name : (fav.isAm ? "AM" : "FM");
+            ts.setText(sub);
+            ts.setTextColor(palette.textSecondary);
+            ts.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8);
+            ts.setGravity(Gravity.CENTER);
+            ts.setSingleLine(true);
+            ts.setEllipsize(TextUtils.TruncateAt.END);
+
+            fallback.addView(tf);
+            fallback.addView(ts);
+            tile.addView(fallback);
+        }
+
+        tile.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { tuneToHomeRadioFavorite(fav); }
+        });
+        tile.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                openRadioHomeFavoritesPicker();
+                return true;
+            }
+        });
+        return tile;
+    }
+
+    private void tuneToHomeRadioFavorite(HomeRadioFav fav) {
+        if (fav == null || TextUtils.isEmpty(fav.freq)) return;
+        // Stop any embedded mini-video so FM/AM audio plays cleanly
+        if (miniWebActive || miniWebView != null || miniVideoView != null) {
+            miniWebActive = false;
+            releaseMiniVideoViews();
+            renderMiniVideoSlot();
+        }
+        switchNwdAudioSource((byte) 4);
+
+        byte targetBand = fav.isAm ? (byte) 3 : (byte) 0;
+        int scale = fav.isAm ? 1 : (curRadioFreqRaw > 20000 ? 1000 : 100);
+        int targetRaw;
+        try {
+            double val = Double.parseDouble(fav.freq.replace(',', '.'));
+            targetRaw = fav.isAm ? (int) Math.round(val) : (int) Math.round(val * scale);
+        } catch (Exception e) {
+            return;
+        }
+
+        curRadioBand = targetBand;
+        curRadioFreqRaw = targetRaw;
+        curRadioPs = !TextUtils.isEmpty(fav.name) ? fav.name : (fav.isAm ? "Rádio AM" : "Rádio FM");
+
+        if (radioFeature != null) {
+            try {
+                // CRITICAL K4811 RULE: param3 MUST be 0 to tune exact frequency!
+                radioFeature.setCurrentFrequency(targetRaw, targetBand, 0);
+            } catch (Exception ignored) {}
+        }
+        updateCenterAudioWidget();
+    }
+
+    private void openRadioHomeFavoritesPicker() {
+        try {
+            Intent i = new Intent();
+            i.setComponent(new ComponentName("com.lelong.k4811.radio", "com.lelong.k4811.radio.MainActivity"));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            i.putExtra("extra_open_home_favs", true);
+            startActivity(i);
+        } catch (Exception e) {
+            openRadioApp();
+        }
     }
 
     private void openAudioSourceDialog() {
