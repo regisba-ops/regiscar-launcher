@@ -92,6 +92,10 @@ public class MainActivity extends Activity {
     private UpdateManager updateManager;
     private Obd2Manager obd2Manager;
     private VoiceAssistant voiceAssistant;
+    private RemoteControlServer remoteServer;
+    private volatile String remoteAudioTitle = "RegisCar";
+    private volatile String remoteAudioSub = "Pronto";
+    private volatile String remoteVolumeText = "";
     private TextView tvObdHomePill;
     private final Obd2Manager.Listener obdHomeListener = new Obd2Manager.Listener() {
         @Override
@@ -155,7 +159,7 @@ public class MainActivity extends Activity {
     private LinearLayout rootLayout;
     private LinearLayout tripBannerRow;
     private TextView tvTripBannerText, tvBordoPill;
-    private TextView tvClock, tvDate, tvWeather, tvThemeBtn, tvConfigBtn;
+    private TextView tvClock, tvDate, tvWeather, tvThemeBtn, tvConfigBtn, tvQrBtn;
     private TextView tvLeftHeaderTitle, tvLeftHeaderBtn;
     private LinearLayout leftTabsRow, leftActionRow;
     private FrameLayout leftContentFrame;
@@ -344,6 +348,7 @@ public class MainActivity extends Activity {
         obd2Manager = Obd2Manager.getInstance(this);
         obd2Manager.addListener(obdHomeListener);
         voiceAssistant = VoiceAssistant.getInstance(this);
+        initRemoteControlServer();
         tripTracker = new TripTracker(tripStore);
         tripTracker.setListener(new TripTracker.Listener() {
             @Override
@@ -462,6 +467,9 @@ public class MainActivity extends Activity {
         uiHandler.removeCallbacks(clockTicker);
         if (tripTracker != null && tripTracker.isActive()) {
             tripTracker.finishCurrentTrip();
+        }
+        if (remoteServer != null) {
+            remoteServer.stop();
         }
         releaseNavWebView();
         releaseMiniVideoViews();
@@ -598,13 +606,16 @@ public class MainActivity extends Activity {
 
     private void updateVolumeLabel() {
         if (tvVolumeLabel == null) return;
+        String volStr = "";
         if (nwdCurVolume >= 0) {
-            tvVolumeLabel.setText(nwdIsMuted ? ("Mudo • Vol " + nwdCurVolume) : ("Vol " + nwdCurVolume));
+            volStr = nwdIsMuted ? ("Mudo • Vol " + nwdCurVolume) : ("Vol " + nwdCurVolume);
         } else if (audioManager != null) {
             int cur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
             int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-            tvVolumeLabel.setText(nwdIsMuted ? ("Mudo • Vol " + cur + "/" + max) : ("Vol " + cur + "/" + max));
+            volStr = nwdIsMuted ? ("Mudo • Vol " + cur + "/" + max) : ("Vol " + cur + "/" + max);
         }
+        remoteVolumeText = volStr;
+        tvVolumeLabel.setText(volStr);
         if (btnMuteCtrl != null) {
             btnMuteCtrl.setText(nwdIsMuted ? "Ativar Som" : "Mudo");
         }
@@ -681,8 +692,12 @@ public class MainActivity extends Activity {
                 int scale = (curRadioFreqRaw > 20000) ? 1000 : 100;
                 freqDisp = String.format(Locale.US, "%.1f", curRadioFreqRaw / (double) scale);
             }
-            tvRadioFreq.setText(freqDisp + (am ? " kHz" : " MHz"));
-            tvRadioStation.setText(!TextUtils.isEmpty(curRadioPs) ? curRadioPs : (am ? "RegisCar Rádio AM" : "RegisCar Rádio FM"));
+            String radioTitle = freqDisp + (am ? " kHz" : " MHz");
+            String radioSub = !TextUtils.isEmpty(curRadioPs) ? curRadioPs : (am ? "RegisCar Rádio AM" : "RegisCar Rádio FM");
+            tvRadioFreq.setText(radioTitle);
+            tvRadioStation.setText(radioSub);
+            remoteAudioTitle = radioTitle;
+            remoteAudioSub = radioSub;
             if (tvAudioPermHint != null) tvAudioPermHint.setVisibility(View.GONE);
             if (btnAudioPlayPause != null) btnAudioPlayPause.setVisibility(View.GONE);
             if (btnAudioCenter != null) btnAudioCenter.setText("Abrir Rádio");
@@ -727,10 +742,15 @@ public class MainActivity extends Activity {
                 tvRadioFreq.setText(rpTitle);
                 String sub = !TextUtils.isEmpty(rpArtist) ? rpArtist : "RegisCar Player";
                 if (!TextUtils.isEmpty(rpFolder)) sub = sub + "  •  " + rpFolder;
-                tvRadioStation.setText((rpPlaying ? "▶ " : "⏸ ") + sub);
+                String fullSub = (rpPlaying ? "▶ " : "⏸ ") + sub;
+                tvRadioStation.setText(fullSub);
+                remoteAudioTitle = rpTitle;
+                remoteAudioSub = fullSub;
             } else {
                 tvRadioFreq.setText("RegisCar Player");
                 tvRadioStation.setText("Toque em ▶ ou Abrir Player para tocar MP3/USB");
+                remoteAudioTitle = "RegisCar Player";
+                remoteAudioSub = "Pronto para tocar MP3/USB";
             }
 
             Bitmap art = getRegisCarPlayerArtwork();
@@ -772,12 +792,18 @@ public class MainActivity extends Activity {
 
         if (np.hasActiveSession && !TextUtils.isEmpty(np.title)) {
             tvRadioFreq.setText(np.title);
-            tvRadioStation.setText(!TextUtils.isEmpty(np.artist) ? np.artist : friendly);
+            String subTxt = !TextUtils.isEmpty(np.artist) ? np.artist : friendly;
+            tvRadioStation.setText(subTxt);
+            remoteAudioTitle = np.title;
+            remoteAudioSub = subTxt;
         } else {
             tvRadioFreq.setText(friendly);
-            tvRadioStation.setText(MediaMonitorService.isNotificationAccessEnabled(this)
+            String idleTxt = MediaMonitorService.isNotificationAccessEnabled(this)
                     ? "Toque em ▶ ou Abrir para reproduzir"
-                    : "Controles ativos • toque abaixo para capas");
+                    : "Controles ativos • toque abaixo para capas";
+            tvRadioStation.setText(idleTxt);
+            remoteAudioTitle = friendly;
+            remoteAudioSub = idleTxt;
         }
 
         if (tvAudioPermHint != null) {
@@ -949,6 +975,14 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { confirmPowerOffHeadUnit(); }
         });
         topBar.addView(btnPowerOff);
+
+        tvQrBtn = makeTopPill("QR", palette.cardBg, palette.accent);
+        addMarginStart(tvQrBtn, 6);
+        tvQrBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openRemoteQrDialog(); }
+        });
+        refreshQrTopPill();
+        topBar.addView(tvQrBtn);
 
         View sp1 = new View(this);
         sp1.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
@@ -3411,6 +3445,283 @@ public class MainActivity extends Activity {
         b.setNegativeButton("Fechar", null);
         dlgRef[0] = b.create();
         dlgRef[0].show();
+    }
+
+    // ---- REMOTE CONTROL VIA QR CODE (SMARTPHONE BROWSER) ----
+    private void initRemoteControlServer() {
+        remoteServer = new RemoteControlServer(new RemoteControlServer.ActionDelegate() {
+            @Override
+            public JSONObject getLiveStatusJson() {
+                JSONObject o = new JSONObject();
+                try {
+                    String carName = (carCatalog != null) ? carCatalog.getSelectedCar().name : "RegisCar";
+                    String mode = (mediaSlots != null) ? mediaSlots.getAudioMode() : MediaSlotConfig.AUDIO_RADIO;
+                    o.put("car", carName);
+                    o.put("audioMode", mode);
+                    o.put("audioTitle", remoteAudioTitle);
+                    o.put("audioSub", remoteAudioSub);
+                    o.put("volume", remoteVolumeText);
+                    o.put("speedKmh", curSpeedKmh);
+                } catch (Exception ignored) {}
+                return o;
+            }
+
+            @Override
+            public List<AppRegistry.AppItem> getInstalledApps() {
+                return appRegistry != null ? appRegistry.loadAllLaunchableApps() : new ArrayList<AppRegistry.AppItem>();
+            }
+
+            @Override
+            public void onRemoteCommand(final String cmd, final String arg) {
+                uiHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        executeRemoteCommand(cmd, arg);
+                    }
+                });
+            }
+        });
+    }
+
+    private void executeRemoteCommand(String cmd, String arg) {
+        if (cmd == null) return;
+        if ("prev".equals(cmd)) {
+            handleAudioPrev();
+        } else if ("play_pause".equals(cmd)) {
+            handleAudioPlayPause();
+        } else if ("next".equals(cmd)) {
+            handleAudioNext();
+        } else if ("audio_mode".equals(cmd) && !TextUtils.isEmpty(arg)) {
+            mediaSlots.setAudioMode(arg);
+            if (MediaSlotConfig.AUDIO_RADIO.equals(arg)) {
+                if (miniWebActive || miniWebView != null) {
+                    miniWebActive = false;
+                    releaseMiniVideoViews();
+                    renderMiniVideoSlot();
+                }
+                switchNwdAudioSource((byte) 4);
+            } else {
+                switchNwdAudioSource((byte) 0);
+            }
+            rebuildAudioTabs();
+            updateCenterAudioWidget();
+        } else if ("vol_down".equals(cmd)) {
+            adjustVolume(AudioManager.ADJUST_LOWER);
+        } else if ("vol_up".equals(cmd)) {
+            adjustVolume(AudioManager.ADJUST_RAISE);
+        } else if ("mute".equals(cmd)) {
+            toggleMute();
+        } else if ("yt_search".equals(cmd) && !TextUtils.isEmpty(arg)) {
+            switchNwdAudioSource((byte) 0);
+            String q = arg.trim();
+            String url = "https://m.youtube.com/results?search_query=" + Uri.encode(q);
+            mediaSlots.setWebVideo(MediaSlotConfig.VIDEO_YOUTUBE_MINI, "YouTube", url);
+            miniWebActive = true;
+            renderMiniVideoSlot();
+            Toast.makeText(this, "Remoto: buscando '" + q + "' no YouTube", Toast.LENGTH_SHORT).show();
+        } else if ("launch".equals(cmd) && !TextUtils.isEmpty(arg)) {
+            if ("com.lelong.k4811.radio".equals(arg)) {
+                openRadioApp();
+            } else {
+                if ("com.regiscar.player".equals(arg)) switchNwdAudioSource((byte) 0);
+                if (!appRegistry.launchPackage(arg)) {
+                    Toast.makeText(this, "App não instalado: " + arg, Toast.LENGTH_SHORT).show();
+                }
+            }
+        } else if ("home".equals(cmd)) {
+            Intent h = new Intent(this, MainActivity.class);
+            h.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(h);
+        } else if ("day_night".equals(cmd)) {
+            themeConfig.cycleDayNightMode();
+            lastAppliedVisualKey = themeConfig.getEffectiveStateKey();
+            buildDashboard();
+        } else if ("clear_ram".equals(cmd)) {
+            triggerClearMemoryAndCache();
+        } else if ("screen_off".equals(cmd)) {
+            triggerScreenOff();
+        }
+    }
+
+    private void refreshQrTopPill() {
+        if (tvQrBtn == null) return;
+        boolean on = (remoteServer != null && remoteServer.isRunning());
+        if (on) {
+            tvQrBtn.setText("QR • ON");
+            tvQrBtn.setTextColor(palette.isLight ? Color.parseColor("#047857") : Color.parseColor("#2EE59D"));
+            tvQrBtn.setBackground(makeRounded(
+                    palette.isLight ? Color.parseColor("#D1FAE5") : Color.parseColor("#0F2D24"),
+                    palette.isLight ? Color.parseColor("#059669") : Color.parseColor("#2EE59D"),
+                    14, 1));
+        } else {
+            tvQrBtn.setText("QR");
+            tvQrBtn.setTextColor(palette.accent);
+            tvQrBtn.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 14, 1));
+        }
+    }
+
+    private void openRemoteQrDialog() {
+        if (remoteServer == null) initRemoteControlServer();
+        if (!remoteServer.isRunning()) {
+            if (!remoteServer.start()) {
+                Toast.makeText(this, "Não foi possível abrir a porta " + RemoteControlServer.PORT, Toast.LENGTH_LONG).show();
+                return;
+            }
+            refreshQrTopPill();
+        }
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setGravity(Gravity.CENTER_VERTICAL);
+        root.setPadding(dp(20), dp(18), dp(20), dp(18));
+        root.setBackgroundColor(palette.bg);
+
+        // Left: Crisp white padded QR Code card (ensures fast smartphone camera lock)
+        LinearLayout qrBox = new LinearLayout(this);
+        qrBox.setOrientation(LinearLayout.VERTICAL);
+        qrBox.setGravity(Gravity.CENTER);
+        qrBox.setPadding(dp(12), dp(12), dp(12), dp(12));
+        qrBox.setBackground(makeRounded(Color.WHITE, palette.accent, 16, 2));
+        LinearLayout.LayoutParams qbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qrBox.setLayoutParams(qbLp);
+
+        final ImageView ivQr = new ImageView(this);
+        ivQr.setLayoutParams(new LinearLayout.LayoutParams(dp(250), dp(250)));
+        ivQr.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        qrBox.addView(ivQr);
+        root.addView(qrBox);
+
+        // Right: Instructions, live URL, status and controls
+        LinearLayout infoCol = new LinearLayout(this);
+        infoCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        icLp.leftMargin = dp(20);
+        infoCol.setLayoutParams(icLp);
+
+        TextView badge = new TextView(this);
+        badge.setText("CONTROLE REMOTO PELO CELULAR");
+        badge.setTextColor(palette.accent);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        badge.setTypeface(null, Typeface.BOLD);
+        infoCol.addView(badge);
+
+        TextView title = new TextView(this);
+        title.setText("Escaneie o QR Code com a câmera");
+        title.setTextColor(palette.textPrimary);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setPadding(0, dp(4), 0, dp(8));
+        infoCol.addView(title);
+
+        TextView steps = new TextView(this);
+        steps.setText("1. Conecte o celular no mesmo Wi-Fi ou Hotspot da central.\n"
+                + "2. Aponte a câmera do celular para o QR Code ao lado (não precisa instalar nenhum aplicativo).\n"
+                + "3. Troque músicas/rádio, ajuste volume, busque vídeos no YouTube e abra qualquer app direto do celular.");
+        steps.setTextColor(palette.textSecondary);
+        steps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        steps.setLineSpacing(dp(2), 1.0f);
+        infoCol.addView(steps);
+
+        final TextView tvUrl = new TextView(this);
+        tvUrl.setTextColor(palette.accent);
+        tvUrl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvUrl.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvUrl.setPadding(dp(12), dp(8), dp(12), dp(8));
+        tvUrl.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 10, 1));
+        LinearLayout.LayoutParams urlLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        urlLp.topMargin = dp(12);
+        tvUrl.setLayoutParams(urlLp);
+        infoCol.addView(tvUrl);
+
+        final TextView tvStatus = new TextView(this);
+        tvStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvStatus.setTypeface(null, Typeface.BOLD);
+        tvStatus.setPadding(0, dp(8), 0, dp(12));
+        infoCol.addView(tvStatus);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+
+        final Button btnNewPin = makeTileBtn("Novo Código (PIN)", palette.btnBg, palette.textPrimary);
+        btnNewPin.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+        final Button btnToggle = makeTileBtn("Desligar Servidor",
+                palette.isLight ? Color.parseColor("#FEE2E2") : Color.parseColor("#2A1218"),
+                palette.isLight ? Color.parseColor("#B91C1C") : Color.parseColor("#FF6B6B"));
+        LinearLayout.LayoutParams tgLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        tgLp.leftMargin = dp(8);
+        btnToggle.setLayoutParams(tgLp);
+
+        btnRow.addView(btnNewPin);
+        btnRow.addView(btnToggle);
+        infoCol.addView(btnRow);
+
+        root.addView(infoCol);
+
+        final Runnable refreshUi = new Runnable() {
+            @Override
+            public void run() {
+                boolean running = remoteServer.isRunning();
+                String url = remoteServer.getAccessUrl();
+                tvUrl.setText(running ? url : "Servidor desligado");
+                if (running) {
+                    Bitmap qr = QrCodeGenerator.generateQrBitmap(url, dp(250));
+                    ivQr.setImageBitmap(qr);
+                    ivQr.setAlpha(1.0f);
+                    tvStatus.setText("● Servidor ativo na porta " + RemoteControlServer.PORT
+                            + "  •  PIN: " + remoteServer.getSessionPin()
+                            + "  •  Comandos: " + remoteServer.getCommandCount());
+                    tvStatus.setTextColor(palette.isLight ? Color.parseColor("#047857") : Color.parseColor("#2EE59D"));
+                    btnToggle.setText("Desligar Servidor");
+                } else {
+                    ivQr.setAlpha(0.25f);
+                    tvStatus.setText("○ Servidor desligado — toque em Ligar Servidor para reconectar");
+                    tvStatus.setTextColor(palette.textSecondary);
+                    btnToggle.setText("Ligar Servidor");
+                }
+                refreshQrTopPill();
+            }
+        };
+        refreshUi.run();
+
+        btnNewPin.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                remoteServer.regeneratePin();
+                if (!remoteServer.isRunning()) remoteServer.start();
+                refreshUi.run();
+                Toast.makeText(MainActivity.this, "Novo PIN gerado: " + remoteServer.getSessionPin(), Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        btnToggle.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (remoteServer.isRunning()) {
+                    remoteServer.stop();
+                    Toast.makeText(MainActivity.this, "Controle remoto desligado", Toast.LENGTH_SHORT).show();
+                } else {
+                    remoteServer.start();
+                    Toast.makeText(MainActivity.this, "Controle remoto ativado", Toast.LENGTH_SHORT).show();
+                }
+                refreshUi.run();
+            }
+        });
+
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setView(root)
+                .setPositiveButton("Manter Ativo e Fechar", null)
+                .create();
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setLayout(
+                    (int) (getResources().getDisplayMetrics().widthPixels * 0.78f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     // ---- UI Helpers ----
