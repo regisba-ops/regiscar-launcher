@@ -51,8 +51,9 @@ public class ConfigActivity extends Activity {
     public static final int TAB_FUEL = 2;
     public static final int TAB_REPORTS = 3;
     public static final int TAB_MAINTENANCE = 4;
-    public static final int TAB_SYSTEM = 5;
-    public static final int TAB_UPDATES = 6;
+    public static final int TAB_OBD2 = 5;
+    public static final int TAB_SYSTEM = 6;
+    public static final int TAB_UPDATES = 7;
     private static final int REQ_PICK_WALLPAPER = 505;
     private static final int REQ_RESTORE_BACKUP = 506;
 
@@ -66,12 +67,25 @@ public class ConfigActivity extends Activity {
     private AppRegistry appRegistry;
     private UpdateManager updateManager;
     private BackupManager backupManager;
+    private Obd2Manager obd2Manager;
 
     private int activeTab = TAB_GARAGE;
     private LinearLayout sidebarMenu;
     private FrameLayout contentPane;
     private TextView tvSearchStatus;
     private LinearLayout searchResultsBox;
+    private TextView tvObdStatus, tvObdRpm, tvObdTemp, tvObdVolt, tvObdSpeed, tvObdLoad, tvObdThrottle;
+    private LinearLayout obdDtcListBox;
+    private final Obd2Manager.Listener obdListener = new Obd2Manager.Listener() {
+        @Override
+        public void onObdDataUpdated(final Obd2Manager.ObdData d) {
+            uiHandler.post(new Runnable() {
+                @Override public void run() {
+                    if (activeTab == TAB_OBD2) refreshObdLiveViews(d);
+                }
+            });
+        }
+    };
     private TextView tvUpdateStatus;
     private ProgressBar pbUpdateDownload;
     private LinearLayout updatesAppTabsRow;
@@ -97,6 +111,8 @@ public class ConfigActivity extends Activity {
         appRegistry = new AppRegistry(this);
         updateManager = new UpdateManager(this);
         backupManager = new BackupManager(this);
+        obd2Manager = Obd2Manager.getInstance(this);
+        obd2Manager.addListener(obdListener);
 
         if (getIntent() != null) {
             activeTab = getIntent().getIntExtra(EXTRA_INITIAL_TAB, TAB_GARAGE);
@@ -108,6 +124,7 @@ public class ConfigActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (obd2Manager != null) obd2Manager.removeListener(obdListener);
         bg.shutdownNow();
         super.onDestroy();
     }
@@ -176,6 +193,7 @@ public class ConfigActivity extends Activity {
                 "Abastecimentos",
                 "Trajetos & Relatórios",
                 "Manutenção Preventiva",
+                "OBD2 & Motor (ELM327)",
                 "Sistema & Temas",
                 "Atualizações (GitHub)"
         };
@@ -187,12 +205,12 @@ public class ConfigActivity extends Activity {
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             tv.setTypeface(null, Typeface.BOLD);
             tv.setGravity(Gravity.CENTER_VERTICAL);
-            tv.setPadding(dp(12), dp(12), dp(12), dp(12));
+            tv.setPadding(dp(12), dp(9), dp(12), dp(9));
             tv.setTextColor(sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
             tv.setBackground(makeRounded(sel ? palette.accent : palette.btnBg, sel ? palette.accent : palette.cardStroke, 12, 1));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) lp.topMargin = dp(8);
+            if (i > 0) lp.topMargin = dp(6);
             tv.setLayoutParams(lp);
             tv.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { selectTab(tabIdx); }
@@ -221,6 +239,7 @@ public class ConfigActivity extends Activity {
         else if (tab == TAB_FUEL) buildFuelTab(body);
         else if (tab == TAB_REPORTS) buildReportsTab(body);
         else if (tab == TAB_MAINTENANCE) buildMaintenanceTab(body);
+        else if (tab == TAB_OBD2) buildObd2Tab(body);
         else if (tab == TAB_SYSTEM) buildSystemTab(body);
         else buildUpdatesTab(body);
     }
@@ -1349,7 +1368,328 @@ public class ConfigActivity extends Activity {
     }
 
     // =========================================================================
-    // TAB 5: SYSTEM, DAY/NIGHT MODE, THEMES & BACKUP (.ZIP)
+    // TAB 5: OBD2 BLUETOOTH (ELM327 LIVE TELEMETRY & DTC SCANNER)
+    // =========================================================================
+    private void buildObd2Tab(LinearLayout body) {
+        body.addView(makePageHeader("Scanner OBD2 Bluetooth (ELM327)",
+                "Conecte um adaptador OBD2 Bluetooth (ELM327 v1.5/v2.1) para ver RPM real, temperatura do motor, bateria e erros da injeção."));
+
+        final int onAcc = palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14");
+        final Obd2Manager.ObdData d = obd2Manager.getData();
+
+        // Connection Status & Controls Card
+        LinearLayout connCard = new LinearLayout(this);
+        connCard.setOrientation(LinearLayout.VERTICAL);
+        connCard.setPadding(dp(14), dp(10), dp(14), dp(10));
+        connCard.setBackground(makeRounded(palette.bg, palette.cardStroke, 12, 1));
+        LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ccLp.topMargin = dp(10);
+        connCard.setLayoutParams(ccLp);
+
+        tvObdStatus = new TextView(this);
+        tvObdStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvObdStatus.setTypeface(null, Typeface.BOLD);
+        connCard.addView(tvObdStatus);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        brLp.topMargin = dp(8);
+        btnRow.setLayoutParams(brLp);
+
+        Button bPick = makeBtn("Escolher ELM327", palette.btnBg, palette.textPrimary);
+        bPick.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        bPick.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bPick.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openObdDevicePickerDialog(); }
+        });
+        btnRow.addView(bPick);
+
+        Button bConn = makeBtn(d.connected ? "Desconectar" : "Conectar OBD2",
+                d.connected ? Color.parseColor("#D32F2F") : palette.accent,
+                d.connected ? Color.WHITE : onAcc);
+        bConn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        clp.leftMargin = dp(8);
+        bConn.setLayoutParams(clp);
+        bConn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (obd2Manager.getData().connected) {
+                    obd2Manager.disconnect();
+                } else {
+                    obd2Manager.connectSavedDevice();
+                }
+                selectTab(TAB_OBD2);
+            }
+        });
+        btnRow.addView(bConn);
+
+        Button bDemo = makeBtn(d.demoMode ? "Parar Demo" : "Testar Simulação (Demo)",
+                d.demoMode ? Color.parseColor("#3B2B16") : palette.btnBg,
+                Color.parseColor("#FFB74D"));
+        bDemo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.15f);
+        dlp.leftMargin = dp(8);
+        bDemo.setLayoutParams(dlp);
+        bDemo.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (obd2Manager.getData().demoMode) {
+                    obd2Manager.disconnect();
+                } else {
+                    obd2Manager.startDemoSimulation();
+                }
+                selectTab(TAB_OBD2);
+            }
+        });
+        btnRow.addView(bDemo);
+        connCard.addView(btnRow);
+
+        final CheckBox cbAuto = new CheckBox(this);
+        cbAuto.setText("Conectar automaticamente ao ELM327 ao abrir o RegisCar Launcher");
+        cbAuto.setTextColor(palette.textSecondary);
+        cbAuto.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbAuto.setChecked(obd2Manager.isAutoConnectEnabled());
+        cbAuto.setPadding(0, dp(6), 0, 0);
+        cbAuto.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                obd2Manager.setAutoConnectEnabled(cbAuto.isChecked());
+            }
+        });
+        connCard.addView(cbAuto);
+        body.addView(connCard);
+
+        // Live 6-Gauge Telemetry Grid (2 rows x 3 cards)
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams r1Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r1Lp.topMargin = dp(10);
+        row1.setLayoutParams(r1Lp);
+
+        tvObdRpm = addObdMetricCard(row1, "RPM DO MOTOR", "0 RPM", false);
+        tvObdTemp = addObdMetricCard(row1, "TEMP. DO MOTOR", "-- °C", true);
+        tvObdVolt = addObdMetricCard(row1, "BATERIA 12V", "-- V", true);
+        body.addView(row1);
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r2Lp.topMargin = dp(8);
+        row2.setLayoutParams(r2Lp);
+
+        tvObdSpeed = addObdMetricCard(row2, "VELOCIDADE ECU", "0 km/h", false);
+        tvObdLoad = addObdMetricCard(row2, "CARGA DO MOTOR", "0 %", true);
+        tvObdThrottle = addObdMetricCard(row2, "ACELERADOR / AR", "0 %", true);
+        body.addView(row2);
+
+        // DTC Fault Scanner Section
+        TextView hDtc = new TextView(this);
+        hDtc.setText("CÓDIGOS DE ERRO DA INJEÇÃO (DTC — MODE 03 / 04)");
+        hDtc.setTextColor(palette.accent);
+        hDtc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        hDtc.setTypeface(null, Typeface.BOLD);
+        hDtc.setPadding(0, dp(14), 0, dp(8));
+        body.addView(hDtc);
+
+        LinearLayout dtcBtns = new LinearLayout(this);
+        dtcBtns.setOrientation(LinearLayout.HORIZONTAL);
+        dtcBtns.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+
+        Button bReadDtc = makeBtn("Ler Códigos de Erro (ECU)", palette.accent, onAcc);
+        bReadDtc.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.2f));
+        bReadDtc.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!obd2Manager.getData().connected) {
+                    Toast.makeText(ConfigActivity.this, "Conecte o adaptador ELM327 primeiro (ou ative Modo Demo)", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                obd2Manager.requestReadDtcCodes();
+                Toast.makeText(ConfigActivity.this, "Lendo códigos de erro da ECU...", Toast.LENGTH_SHORT).show();
+            }
+        });
+        dtcBtns.addView(bReadDtc);
+
+        Button bClearDtc = makeBtn("Apagar Erros (Reset Luz Injeção)",
+                palette.isLight ? Color.parseColor("#FEE2E2") : Color.parseColor("#2A1218"),
+                palette.isLight ? Color.parseColor("#B91C1C") : Color.parseColor("#FF6B6B"));
+        LinearLayout.LayoutParams cdLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        cdLp.leftMargin = dp(8);
+        bClearDtc.setLayoutParams(cdLp);
+        bClearDtc.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!obd2Manager.getData().connected) {
+                    Toast.makeText(ConfigActivity.this, "Conecte o adaptador ELM327 primeiro", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                new AlertDialog.Builder(ConfigActivity.this)
+                        .setTitle("Apagar Códigos de Erro (Mode 04)?")
+                        .setMessage("Isso envia o comando OBD2 '04' para apagar a luz da injeção e limpar os códigos gravados na ECU. Deseja continuar?")
+                        .setPositiveButton("Apagar Erros", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dlg, int w) {
+                                obd2Manager.requestClearDtcCodes();
+                                Toast.makeText(ConfigActivity.this, "Comando de limpeza enviado à ECU!", Toast.LENGTH_SHORT).show();
+                            }
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            }
+        });
+        dtcBtns.addView(bClearDtc);
+        body.addView(dtcBtns);
+
+        obdDtcListBox = new LinearLayout(this);
+        obdDtcListBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams olLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        olLp.topMargin = dp(8);
+        obdDtcListBox.setLayoutParams(olLp);
+        body.addView(obdDtcListBox);
+
+        refreshObdLiveViews(d);
+    }
+
+    private TextView addObdMetricCard(LinearLayout row, String label, String initialVal, boolean marginLeft) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(12), dp(10), dp(12), dp(10));
+        box.setBackground(makeRounded(palette.bg, palette.cardStroke, 12, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (marginLeft) lp.leftMargin = dp(8);
+        box.setLayoutParams(lp);
+
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextColor(palette.textSecondary);
+        l.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        l.setTypeface(null, Typeface.BOLD);
+        box.addView(l);
+
+        TextView v = new TextView(this);
+        v.setText(initialVal);
+        v.setTextColor(palette.accent);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        v.setTypeface(null, Typeface.BOLD);
+        v.setPadding(0, dp(3), 0, 0);
+        box.addView(v);
+
+        row.addView(box);
+        return v;
+    }
+
+    private void refreshObdLiveViews(Obd2Manager.ObdData d) {
+        if (tvObdStatus == null || d == null) return;
+        String savedName = obd2Manager.getSavedDeviceName();
+        String savedInfo = savedName.isEmpty() ? "Nenhum adaptador selecionado" : ("Adaptador: " + savedName);
+        tvObdStatus.setText("Status: " + d.statusText + "   |   " + savedInfo);
+        tvObdStatus.setTextColor(d.connected ? Color.parseColor("#2EE59D") : palette.textSecondary);
+
+        Locale br = new Locale("pt", "BR");
+        if (tvObdRpm != null) {
+            tvObdRpm.setText(d.connected ? String.format(br, "%,d RPM", d.rpm) : "-- RPM");
+            tvObdRpm.setTextColor(d.rpm >= 5500 ? Color.parseColor("#FF5252") : palette.accent);
+        }
+        if (tvObdTemp != null) {
+            tvObdTemp.setText(d.connected ? (d.coolantTempC + " °C") : "-- °C");
+            tvObdTemp.setTextColor(d.coolantTempC >= 102 ? Color.parseColor("#FF5252")
+                    : (d.coolantTempC >= 70 ? Color.parseColor("#2EE59D") : palette.textPrimary));
+        }
+        if (tvObdVolt != null) {
+            tvObdVolt.setText(d.connected && d.batteryVolts > 0 ? String.format(br, "%.1f V", d.batteryVolts) : "-- V");
+            tvObdVolt.setTextColor(d.batteryVolts > 0 && d.batteryVolts < 11.8 ? Color.parseColor("#FF5252")
+                    : (d.batteryVolts >= 13.4 ? Color.parseColor("#2EE59D") : palette.accent2));
+        }
+        if (tvObdSpeed != null) tvObdSpeed.setText(d.connected ? (d.speedKmh + " km/h") : "-- km/h");
+        if (tvObdLoad != null) tvObdLoad.setText(d.connected ? (d.engineLoadPct + " %") : "-- %");
+        if (tvObdThrottle != null) tvObdThrottle.setText(d.connected ? (d.throttlePct + "% • " + d.intakeTempC + "°C") : "--");
+
+        if (obdDtcListBox != null) {
+            obdDtcListBox.removeAllViews();
+            if (!d.connected) {
+                TextView info = new TextView(this);
+                info.setText("Pareie seu adaptador ELM327 nas configurações Bluetooth da central (PIN geralmente 1234 ou 0000), depois toque em 'Escolher ELM327' e 'Conectar OBD2'.");
+                info.setTextColor(palette.textSecondary);
+                info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                info.setPadding(dp(8), dp(6), dp(8), dp(6));
+                obdDtcListBox.addView(info);
+            } else if (d.dtcCodes == null || d.dtcCodes.isEmpty()) {
+                TextView ok = new TextView(this);
+                ok.setText("✓ Nenhum código de erro (DTC) ativo na ECU!");
+                ok.setTextColor(Color.parseColor("#2EE59D"));
+                ok.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                ok.setTypeface(null, Typeface.BOLD);
+                ok.setPadding(dp(12), dp(10), dp(12), dp(10));
+                ok.setBackground(makeRounded(palette.bg, Color.parseColor("#2EE59D"), 10, 1));
+                obdDtcListBox.addView(ok);
+            } else {
+                for (String code : d.dtcCodes) {
+                    LinearLayout row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.VERTICAL);
+                    row.setPadding(dp(12), dp(8), dp(12), dp(8));
+                    row.setBackground(makeRounded(palette.bg, Color.parseColor("#FF5252"), 10, 1));
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.bottomMargin = dp(6);
+                    row.setLayoutParams(lp);
+
+                    TextView c1 = new TextView(this);
+                    c1.setText("⚠ " + code);
+                    c1.setTextColor(Color.parseColor("#FF5252"));
+                    c1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                    c1.setTypeface(null, Typeface.BOLD);
+                    row.addView(c1);
+
+                    TextView c2 = new TextView(this);
+                    c2.setText(Obd2Manager.describeDtc(code));
+                    c2.setTextColor(palette.textPrimary);
+                    c2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                    row.addView(c2);
+                    obdDtcListBox.addView(row);
+                }
+            }
+        }
+    }
+
+    private void openObdDevicePickerDialog() {
+        final List<Obd2Manager.PairedDeviceInfo> devs = obd2Manager.listPairedBluetoothDevices();
+        if (devs.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Nenhum Bluetooth Pareado")
+                    .setMessage("Pareie primeiro seu adaptador ELM327 / OBDII nas configurações de Bluetooth da central (PIN geralmente 1234 ou 0000) e tente novamente.")
+                    .setPositiveButton("Abrir Bluetooth", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            try { startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)); }
+                            catch (Exception ignored) {}
+                        }
+                    })
+                    .setNegativeButton("Fechar", null)
+                    .show();
+            return;
+        }
+        String[] labels = new String[devs.size()];
+        for (int i = 0; i < devs.size(); i++) {
+            Obd2Manager.PairedDeviceInfo di = devs.get(i);
+            labels[i] = (di.looksLikeObd ? "★ " : "") + di.name + "  (" + di.address + ")";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Escolher Adaptador OBD2 (ELM327)")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        Obd2Manager.PairedDeviceInfo chosen = devs.get(which);
+                        obd2Manager.setSavedDevice(chosen.name, chosen.address);
+                        Toast.makeText(ConfigActivity.this, "Selecionado: " + chosen.name + ". Conectando...", Toast.LENGTH_SHORT).show();
+                        obd2Manager.connectSavedDevice();
+                        selectTab(TAB_OBD2);
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    // =========================================================================
+    // TAB 6: SYSTEM, DAY/NIGHT MODE, THEMES & BACKUP (.ZIP)
     // =========================================================================
     private void buildSystemTab(LinearLayout body) {
         body.addView(makePageHeader("Sistema, Temas, Dia/Noite & Backup",

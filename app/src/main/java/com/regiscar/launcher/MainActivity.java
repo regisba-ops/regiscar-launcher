@@ -90,6 +90,16 @@ public class MainActivity extends Activity {
     private TripComputerStore tripStore;
     private TripTracker tripTracker;
     private UpdateManager updateManager;
+    private Obd2Manager obd2Manager;
+    private TextView tvObdHomePill;
+    private final Obd2Manager.Listener obdHomeListener = new Obd2Manager.Listener() {
+        @Override
+        public void onObdDataUpdated(final Obd2Manager.ObdData d) {
+            uiHandler.post(new Runnable() {
+                @Override public void run() { updateObdHomeOverlay(d); }
+            });
+        }
+    };
     private String lastAppliedVisualKey = "";
     private String availableUpdateTag = "";
 
@@ -329,6 +339,8 @@ public class MainActivity extends Activity {
         mediaSlots = new MediaSlotConfig(this);
         tripStore = new TripComputerStore(this);
         updateManager = new UpdateManager(this);
+        obd2Manager = Obd2Manager.getInstance(this);
+        obd2Manager.addListener(obdHomeListener);
         tripTracker = new TripTracker(tripStore);
         tripTracker.setListener(new TripTracker.Listener() {
             @Override
@@ -376,6 +388,7 @@ public class MainActivity extends Activity {
             showLastTripBanner(last, false);
         }
         checkUpdateSilently();
+        obd2Manager.tryAutoConnectIfEnabled();
     }
 
     @Override
@@ -397,6 +410,9 @@ public class MainActivity extends Activity {
         updateCenterAudioWidget();
         if (tripTracker == null || !tripTracker.isActive()) {
             updateBordoPill(0, 0, false);
+        }
+        if (obd2Manager != null) {
+            updateObdHomeOverlay(obd2Manager.getData());
         }
         if (MediaSlotConfig.AUDIO_MP3.equals(mediaSlots.getAudioMode())) {
             requestRegisCarPlayerState();
@@ -439,6 +455,7 @@ public class MainActivity extends Activity {
         releaseMiniVideoViews();
         try { unregisterReceiver(radioBroadcast); } catch (Exception ignored) {}
         try { unregisterReceiver(playerStateReceiver); } catch (Exception ignored) {}
+        if (obd2Manager != null) obd2Manager.removeListener(obdHomeListener);
         try { if (locationManager != null) locationManager.removeUpdates(gpsListener); } catch (Exception ignored) {}
         if (isRadioBound) {
             try { if (radioFeature != null) radioFeature.unRegistCallback(radioCallback); } catch (Exception ignored) {}
@@ -1609,6 +1626,7 @@ public class MainActivity extends Activity {
         tvSpeedUnit = null;
         speedoView = null;
         tvCarNameBadge = null;
+        tvObdHomePill = null;
         tvNavSpeedBadge = null;
 
         String mode = mediaSlots.getLeftMode();
@@ -1675,6 +1693,25 @@ public class MainActivity extends Activity {
             cbLp.bottomMargin = dp(6);
             tvCarNameBadge.setLayoutParams(cbLp);
             leftContentFrame.addView(tvCarNameBadge);
+
+            // Live OBD2 Telemetry Pill (shown automatically when ELM327 or Demo is active)
+            tvObdHomePill = new TextView(this);
+            tvObdHomePill.setTextColor(Color.WHITE);
+            tvObdHomePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tvObdHomePill.setTypeface(null, Typeface.BOLD);
+            tvObdHomePill.setPadding(dp(10), dp(4), dp(10), dp(4));
+            tvObdHomePill.setBackground(makeRounded(Color.parseColor("#CC0B1622"), palette.accent, 10, 1));
+            FrameLayout.LayoutParams obLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            obLp.bottomMargin = dp(34);
+            tvObdHomePill.setLayoutParams(obLp);
+            tvObdHomePill.setVisibility(View.GONE);
+            tvObdHomePill.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_OBD2); }
+            });
+            leftContentFrame.addView(tvObdHomePill);
+            if (obd2Manager != null) updateObdHomeOverlay(obd2Manager.getData());
 
             applySelectedCar();
 
@@ -3155,6 +3192,33 @@ public class MainActivity extends Activity {
         Intent i = new Intent(this, ConfigActivity.class);
         i.putExtra(ConfigActivity.EXTRA_INITIAL_TAB, initialTab);
         startActivity(i);
+    }
+
+    private void updateObdHomeOverlay(Obd2Manager.ObdData d) {
+        if (speedoView != null) {
+            speedoView.setObdRpm((d != null && d.connected) ? d.rpm : -1);
+            if (d != null && d.connected && curSpeedKmh == 0 && d.speedKmh > 0) {
+                speedoView.setSpeedKmh(d.speedKmh);
+            }
+        }
+        if (tvObdHomePill == null) return;
+        if (d == null || !d.connected) {
+            tvObdHomePill.setVisibility(View.GONE);
+            return;
+        }
+        boolean hot = d.coolantTempC >= 102;
+        boolean lowBat = d.batteryVolts > 0 && d.batteryVolts < 11.8;
+        boolean hasDtc = d.dtcCodes != null && !d.dtcCodes.isEmpty();
+
+        Locale br = new Locale("pt", "BR");
+        String txt = String.format(br, "%,d RPM  •  %d°C  •  %.1fV%s",
+                d.rpm, d.coolantTempC, d.batteryVolts, hasDtc ? ("  •  ⚠" + d.dtcCodes.size()) : "");
+        tvObdHomePill.setText(txt);
+        int border = (hot || lowBat || hasDtc) ? Color.parseColor("#FF5252") : palette.accent;
+        int bg = (hot || lowBat) ? Color.parseColor("#D94A1118") : Color.parseColor("#D00B1622");
+        tvObdHomePill.setBackground(makeRounded(bg, border, 10, 1));
+        tvObdHomePill.setTextColor((hot || lowBat) ? Color.parseColor("#FFCDD2") : Color.WHITE);
+        tvObdHomePill.setVisibility(View.VISIBLE);
     }
 
     private void updateBordoPill(double distKm, long durSec, boolean active) {

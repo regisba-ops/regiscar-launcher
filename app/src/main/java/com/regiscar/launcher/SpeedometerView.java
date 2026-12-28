@@ -15,6 +15,7 @@ public class SpeedometerView extends View {
     public static final String STYLE_ANALOG = "analog";
 
     private int speedKmh = 0;
+    private int obdRpm = -1; // >= 0 when ELM327 OBD2 is connected
     private String style = STYLE_DIGITAL;
     private int accentColor = Color.parseColor("#00D4FF");
     private int accent2Color = Color.parseColor("#FF9500");
@@ -47,6 +48,14 @@ public class SpeedometerView extends View {
         int clamped = Math.max(0, Math.min(260, kmh));
         if (clamped != this.speedKmh) {
             this.speedKmh = clamped;
+            invalidate();
+        }
+    }
+
+    public void setObdRpm(int rpm) {
+        int clamped = rpm < 0 ? -1 : Math.min(8000, rpm);
+        if (clamped != this.obdRpm) {
+            this.obdRpm = clamped;
             invalidate();
         }
     }
@@ -92,7 +101,7 @@ public class SpeedometerView extends View {
         int segments = 18;
         float gap = 3f * d;
         float segW = (w - 2f * padX - (segments - 1) * gap) / segments;
-        float frac = Math.min(1f, speedKmh / 180f);
+        float frac = (obdRpm >= 0) ? Math.min(1f, obdRpm / 6500f) : Math.min(1f, speedKmh / 180f);
         int lit = Math.round(frac * segments);
 
         for (int i = 0; i < segments; i++) {
@@ -124,7 +133,7 @@ public class SpeedometerView extends View {
         pSub.setTypeface(Typeface.DEFAULT_BOLD);
         pSub.setTextSize(11f * d);
         pSub.setShadowLayer(6f, 0f, 2f, Color.BLACK);
-        c.drawText("KM/H  •  SPORT", w / 2f, 80f * d, pSub);
+        c.drawText(obdRpm >= 0 ? ("KM/H  •  " + obdRpm + " RPM") : "KM/H  •  SPORT", w / 2f, 80f * d, pSub);
     }
 
     private void drawAnalog(Canvas c, int w, int h, float d) {
