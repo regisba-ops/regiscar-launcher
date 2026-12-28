@@ -6,20 +6,48 @@ import android.graphics.Color;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Pure Java ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level M, Versions 1..6).
- * Generates crisp, 100% offline scannable QR Codes for local URLs up to 106 bytes.
+ * Pure Java ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level M, Versions 1..14).
+ * Generates crisp, 100% offline scannable QR Codes for local URLs, Brazilian PIX EMV BR Codes
+ * (typically 115-150 bytes -> Version 8), and pre-filled GitHub Issue URLs up to 362 bytes.
  */
 public class QrCodeGenerator {
-    // Version 1..6 parameters for ECC Level M:
-    // {totalCodewords, ecCodewordsPerBlock, numBlocks, alignCenter (0 if none)}
+    // Version 1..14 parameters for ECC Level M:
+    // {totalCodewords, ecPerBlock, g1Blocks, g1DataLen, g2Blocks, g2DataLen}
     private static final int[][] VER_M = new int[][]{
-            {0, 0, 0, 0},          // dummy 0
-            {26, 10, 1, 0},        // V1 (21x21): 16 data bytes
-            {44, 16, 1, 18},       // V2 (25x25): 28 data bytes
-            {70, 26, 1, 22},       // V3 (29x29): 44 data bytes
-            {100, 18, 2, 26},      // V4 (33x33): 64 data bytes
-            {134, 24, 2, 30},      // V5 (37x37): 86 data bytes
-            {172, 16, 4, 34}       // V6 (41x41): 108 data bytes
+            {0, 0, 0, 0, 0, 0},             // dummy 0
+            {26, 10, 1, 16, 0, 0},          // V1  (21x21): 16 data cw (14 bytes)
+            {44, 16, 1, 28, 0, 0},          // V2  (25x25): 28 data cw (26 bytes)
+            {70, 26, 1, 44, 0, 0},          // V3  (29x29): 44 data cw (42 bytes)
+            {100, 18, 2, 32, 0, 0},         // V4  (33x33): 64 data cw (62 bytes)
+            {134, 24, 2, 43, 0, 0},         // V5  (37x37): 86 data cw (84 bytes)
+            {172, 16, 4, 27, 0, 0},         // V6  (41x41): 108 data cw (106 bytes)
+            {196, 18, 4, 31, 0, 0},         // V7  (45x45): 124 data cw (122 bytes)
+            {242, 22, 2, 38, 2, 39},        // V8  (49x49): 154 data cw (152 bytes)
+            {292, 22, 3, 36, 2, 37},        // V9  (53x53): 182 data cw (180 bytes)
+            {346, 26, 4, 43, 1, 44},        // V10 (57x57): 216 data cw (213 bytes, 16-bit len)
+            {404, 30, 1, 50, 4, 51},        // V11 (61x61): 254 data cw (251 bytes)
+            {466, 22, 6, 36, 2, 37},        // V12 (65x65): 290 data cw (287 bytes)
+            {532, 22, 8, 37, 1, 38},        // V13 (69x69): 334 data cw (331 bytes)
+            {581, 24, 4, 40, 5, 41}         // V14 (73x73): 365 data cw (362 bytes)
+    };
+
+    // ISO/IEC 18004 alignment pattern center coordinates for Versions 1..14
+    private static final int[][] ALIGN_POS = new int[][]{
+            {},
+            {},
+            {6, 18},
+            {6, 22},
+            {6, 26},
+            {6, 30},
+            {6, 34},
+            {6, 22, 38},
+            {6, 24, 42},
+            {6, 26, 46},
+            {6, 28, 50},
+            {6, 30, 54},
+            {6, 32, 58},
+            {6, 34, 62},
+            {6, 26, 46, 66}
     };
 
     // Precomputed 15-bit BCH(15,5) format strings for ECC Level M (00) + mask 0..7, XORed with 0x5412
@@ -58,34 +86,39 @@ public class QrCodeGenerator {
     }
 
     public static boolean[][] encode(String text) {
+        if (text == null) text = "";
         byte[] raw = text.getBytes(StandardCharsets.UTF_8);
         int ver = -1;
-        for (int v = 1; v <= 6; v++) {
-            int dataCap = VER_M[v][0] - VER_M[v][1] * VER_M[v][2];
-            // Byte mode overhead: 4 bits mode + 8 bits length + 4 bits terminator = 2 bytes
-            if (raw.length + 2 <= dataCap) {
+        for (int v = 1; v < VER_M.length; v++) {
+            int dataCap = VER_M[v][2] * VER_M[v][3] + VER_M[v][4] * VER_M[v][5];
+            int headerBytes = (v <= 9) ? 2 : 3; // 4-bit mode + (8 or 16)-bit length + 4-bit terminator
+            if (raw.length + headerBytes <= dataCap) {
                 ver = v;
                 break;
             }
         }
         if (ver < 0) {
-            // Truncate cleanly if ever longer than 106 bytes
-            ver = 6;
-            byte[] cut = new byte[104];
-            System.arraycopy(raw, 0, cut, 0, 104);
+            ver = VER_M.length - 1;
+            int maxBytes = VER_M[ver][2] * VER_M[ver][3] + VER_M[ver][4] * VER_M[ver][5] - 3;
+            byte[] cut = new byte[maxBytes];
+            System.arraycopy(raw, 0, cut, 0, maxBytes);
             raw = cut;
         }
 
         int totalCw = VER_M[ver][0];
         int ecPerBlock = VER_M[ver][1];
-        int numBlocks = VER_M[ver][2];
-        int dataCw = totalCw - ecPerBlock * numBlocks;
+        int g1Blocks = VER_M[ver][2];
+        int g1DataLen = VER_M[ver][3];
+        int g2Blocks = VER_M[ver][4];
+        int g2DataLen = VER_M[ver][5];
+        int numBlocks = g1Blocks + g2Blocks;
+        int dataCw = g1Blocks * g1DataLen + g2Blocks * g2DataLen;
 
-        // 1. Build bit stream: Mode 0100 (Byte), 8-bit length, payload, terminator, pad bytes
+        // 1. Build bit stream: Mode 0100 (Byte), 8-bit (V1-9) or 16-bit (V10+) length, payload, terminator, pad
         byte[] data = new byte[dataCw];
         int bitPos = 0;
         bitPos = putBits(data, bitPos, 0x4, 4);
-        bitPos = putBits(data, bitPos, raw.length, 8);
+        bitPos = putBits(data, bitPos, raw.length, (ver <= 9) ? 8 : 16);
         for (byte b : raw) {
             bitPos = putBits(data, bitPos, b & 0xFF, 8);
         }
@@ -98,24 +131,34 @@ public class QrCodeGenerator {
             data[bytePos++] = (byte) ((padIdx++ % 2 == 0) ? 0xEC : 0x11);
         }
 
-        // 2. Split into blocks (all Version 1..6 ECC-M have equal block sizes!) & compute Reed-Solomon EC
-        int blockDataLen = dataCw / numBlocks;
-        byte[][] dataBlocks = new byte[numBlocks][blockDataLen];
+        // 2. Split into Group 1 & Group 2 blocks & compute Reed-Solomon EC
+        byte[][] dataBlocks = new byte[numBlocks][];
         byte[][] ecBlocks = new byte[numBlocks][ecPerBlock];
         byte[] rsDiv = rsComputeDivisor(ecPerBlock);
+        int offset = 0;
         for (int b = 0; b < numBlocks; b++) {
-            System.arraycopy(data, b * blockDataLen, dataBlocks[b], 0, blockDataLen);
+            int len = (b < g1Blocks) ? g1DataLen : g2DataLen;
+            dataBlocks[b] = new byte[len];
+            System.arraycopy(data, offset, dataBlocks[b], 0, len);
+            offset += len;
             ecBlocks[b] = rsComputeRemainder(dataBlocks[b], rsDiv);
         }
 
-        // 3. Interleave codewords
+        // 3. Interleave data codewords across blocks, then EC codewords
         byte[] finalCw = new byte[totalCw];
         int outIdx = 0;
-        for (int i = 0; i < blockDataLen; i++) {
-            for (int b = 0; b < numBlocks; b++) finalCw[outIdx++] = dataBlocks[b][i];
+        int maxDataLen = Math.max(g1DataLen, g2DataLen);
+        for (int i = 0; i < maxDataLen; i++) {
+            for (int b = 0; b < numBlocks; b++) {
+                if (i < dataBlocks[b].length) {
+                    finalCw[outIdx++] = dataBlocks[b][i];
+                }
+            }
         }
         for (int i = 0; i < ecPerBlock; i++) {
-            for (int b = 0; b < numBlocks; b++) finalCw[outIdx++] = ecBlocks[b][i];
+            for (int b = 0; b < numBlocks; b++) {
+                finalCw[outIdx++] = ecBlocks[b][i];
+            }
         }
 
         // 4. Construct module matrix & draw function patterns
@@ -134,10 +177,16 @@ public class QrCodeGenerator {
             modules[i][6] = dark; isFunc[i][6] = true;
         }
 
-        // Alignment pattern (Versions 2..6 have single alignment pattern at (align, align))
-        int align = VER_M[ver][3];
-        if (align > 0) {
-            drawAlignment(modules, isFunc, align, align);
+        // Alignment patterns (skipping the 3 finder corners)
+        int[] aligns = ALIGN_POS[ver];
+        for (int i = 0; i < aligns.length; i++) {
+            for (int j = 0; j < aligns.length; j++) {
+                boolean topLeft = (i == 0 && j == 0);
+                boolean topRight = (i == 0 && j == aligns.length - 1);
+                boolean botLeft = (i == aligns.length - 1 && j == 0);
+                if (topLeft || topRight || botLeft) continue;
+                drawAlignment(modules, isFunc, aligns[j], aligns[i]);
+            }
         }
 
         // Dark module
@@ -146,6 +195,11 @@ public class QrCodeGenerator {
 
         // Reserve format info areas
         reserveFormatInfo(isFunc, size);
+
+        // Version information (mandatory for Version >= 7)
+        if (ver >= 7) {
+            writeVersionBits(modules, isFunc, size, ver);
+        }
 
         // 5. Place data + EC bits in zigzag upward/downward 2-column strips
         int bitIdx = 0;
@@ -186,6 +240,24 @@ public class QrCodeGenerator {
         applyMask(modules, isFunc, bestMask);
         writeFormatBits(modules, size, FORMAT_M[bestMask]);
         return modules;
+    }
+
+    private static void writeVersionBits(boolean[][] m, boolean[][] f, int size, int ver) {
+        // Compute 18-bit BCH(18, 6) version info with generator polynomial 0x1F25
+        int rem = ver;
+        for (int i = 0; i < 12; i++) {
+            rem = (rem << 1) ^ ((rem >>> 11) * 0x1F25);
+        }
+        int bits = (ver << 12) | rem;
+        for (int i = 0; i < 18; i++) {
+            boolean dark = ((bits >> i) & 1) != 0;
+            int a = size - 11 + (i % 3);
+            int b = i / 3;
+            m[b][a] = dark;
+            f[b][a] = true;
+            m[a][b] = dark;
+            f[a][b] = true;
+        }
     }
 
     private static int putBits(byte[] buf, int bitPos, int val, int count) {

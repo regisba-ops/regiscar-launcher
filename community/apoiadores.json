@@ -1,0 +1,11 @@
+{
+  "projeto": "REGISCAR Launcher",
+  "descricao": "Lista publica de apoiadores do projeto REGISCAR (exibe apenas o nome informado, respeitando a privacidade e doacoes anonimas).",
+  "atualizado_em": "2026-12-28",
+  "apoiadores": [
+    {
+      "nome": "Ricardo Régis (Criador)",
+      "data": "2026-12-28"
+    }
+  ]
+}

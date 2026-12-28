@@ -2,6 +2,9 @@ package com.regiscar.launcher;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -54,6 +57,7 @@ public class ConfigActivity extends Activity {
     public static final int TAB_OBD2 = 5;
     public static final int TAB_SYSTEM = 6;
     public static final int TAB_UPDATES = 7;
+    public static final int TAB_COMMUNITY = 8;
     private static final int REQ_PICK_WALLPAPER = 505;
     private static final int REQ_RESTORE_BACKUP = 506;
 
@@ -69,6 +73,7 @@ public class ConfigActivity extends Activity {
     private BackupManager backupManager;
     private Obd2Manager obd2Manager;
     private VoiceAssistant voiceAssistant;
+    private CommunityManager communityManager;
 
     private int activeTab = TAB_GARAGE;
     private LinearLayout sidebarMenu;
@@ -116,6 +121,7 @@ public class ConfigActivity extends Activity {
         obd2Manager = Obd2Manager.getInstance(this);
         obd2Manager.addListener(obdListener);
         voiceAssistant = VoiceAssistant.getInstance(this);
+        communityManager = new CommunityManager(this);
 
         if (getIntent() != null) {
             activeTab = getIntent().getIntExtra(EXTRA_INITIAL_TAB, TAB_GARAGE);
@@ -161,11 +167,15 @@ public class ConfigActivity extends Activity {
         sub.setPadding(0, 0, 0, dp(14));
         leftCol.addView(sub);
 
+        ScrollView sidebarScroll = new ScrollView(this);
+        sidebarScroll.setVerticalScrollBarEnabled(false);
+        sidebarScroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         sidebarMenu = new LinearLayout(this);
         sidebarMenu.setOrientation(LinearLayout.VERTICAL);
-        sidebarMenu.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        leftCol.addView(sidebarMenu);
+        sidebarMenu.setPadding(0, 0, 0, dp(8));
+        sidebarScroll.addView(sidebarMenu);
+        leftCol.addView(sidebarScroll);
 
         Button btnBack = makeBtn("← Voltar à Tela Principal", palette.btnBg, palette.textPrimary);
         btnBack.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
@@ -198,22 +208,23 @@ public class ConfigActivity extends Activity {
                 "Manutenção Preventiva",
                 "OBD2 & Motor (ELM327)",
                 "Sistema & Temas",
-                "Atualizações (GitHub)"
+                "Atualizações (GitHub)",
+                "Sugestões & Apoiadores"
         };
         for (int i = 0; i < items.length; i++) {
             final int tabIdx = i;
             boolean sel = (i == activeTab);
             TextView tv = new TextView(this);
             tv.setText(items[i]);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             tv.setTypeface(null, Typeface.BOLD);
             tv.setGravity(Gravity.CENTER_VERTICAL);
-            tv.setPadding(dp(12), dp(9), dp(12), dp(9));
+            tv.setPadding(dp(11), dp(8), dp(11), dp(8));
             tv.setTextColor(sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
-            tv.setBackground(makeRounded(sel ? palette.accent : palette.btnBg, sel ? palette.accent : palette.cardStroke, 12, 1));
+            tv.setBackground(makeRounded(sel ? palette.accent : palette.btnBg, sel ? palette.accent : palette.cardStroke, 11, 1));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) lp.topMargin = dp(6);
+            if (i > 0) lp.topMargin = dp(5);
             tv.setLayoutParams(lp);
             tv.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { selectTab(tabIdx); }
@@ -244,7 +255,8 @@ public class ConfigActivity extends Activity {
         else if (tab == TAB_MAINTENANCE) buildMaintenanceTab(body);
         else if (tab == TAB_OBD2) buildObd2Tab(body);
         else if (tab == TAB_SYSTEM) buildSystemTab(body);
-        else buildUpdatesTab(body);
+        else if (tab == TAB_UPDATES) buildUpdatesTab(body);
+        else buildCommunityTab(body);
     }
 
     // =========================================================================
@@ -325,6 +337,19 @@ public class ConfigActivity extends Activity {
             @Override public void onClick(View v) { toggleBatchDownloadTopCars(btnBatchTop); }
         });
         top50Row.addView(btnBatchTop);
+
+        Button btnReqNewCar = makeBtn("+ Solicitar Carro", palette.btnBg, Color.parseColor("#2EE59D"));
+        btnReqNewCar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams rqLp = new LinearLayout.LayoutParams(dp(145), ViewGroup.LayoutParams.MATCH_PARENT);
+        rqLp.leftMargin = dp(8);
+        btnReqNewCar.setLayoutParams(rqLp);
+        btnReqNewCar.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                TripComputerStore.VehicleProfile vp = store.loadVehicle();
+                openCarRequestDialog(vp != null ? vp.model : "", vp != null ? vp.year : "");
+            }
+        });
+        top50Row.addView(btnReqNewCar);
         body.addView(top50Row);
 
         tvSearchStatus = new TextView(this);
@@ -410,12 +435,39 @@ public class ConfigActivity extends Activity {
                 tvName.setTypeface(null, Typeface.BOLD);
                 tvName.setSingleLine(true);
                 tvName.setEllipsize(TextUtils.TruncateAt.END);
-                tvName.setPadding(0, dp(6), 0, dp(4));
+                tvName.setPadding(0, dp(6), 0, dp(2));
                 card.addView(tvName);
+
+                String activeColorId = carCatalog.getCarColorId(car);
+                CarPaintRecolorer.CarColorOption activeColorOpt = CarPaintRecolorer.getColorById(activeColorId);
+                LinearLayout colorTagRow = new LinearLayout(this);
+                colorTagRow.setOrientation(LinearLayout.HORIZONTAL);
+                colorTagRow.setGravity(Gravity.CENTER_VERTICAL);
+                colorTagRow.setPadding(0, 0, 0, dp(5));
+
+                View swatchDot = new View(this);
+                GradientDrawable dotBg = new GradientDrawable();
+                dotBg.setShape(GradientDrawable.OVAL);
+                dotBg.setColor(activeColorOpt.swatchColor);
+                dotBg.setStroke(dp(1), palette.textSecondary);
+                swatchDot.setBackground(dotBg);
+                LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(10), dp(10));
+                dotLp.rightMargin = dp(5);
+                swatchDot.setLayoutParams(dotLp);
+                colorTagRow.addView(swatchDot);
+
+                TextView tvColorLbl = new TextView(this);
+                tvColorLbl.setText("Cor: " + activeColorOpt.name);
+                tvColorLbl.setTextColor(palette.textSecondary);
+                tvColorLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+                tvColorLbl.setSingleLine(true);
+                tvColorLbl.setEllipsize(TextUtils.TruncateAt.END);
+                colorTagRow.addView(tvColorLbl);
+                card.addView(colorTagRow);
 
                 LinearLayout actRow = new LinearLayout(this);
                 actRow.setOrientation(LinearLayout.HORIZONTAL);
-                Button bUse = makeBtn(selected ? "Selecionado" : "Usar na Home",
+                Button bUse = makeBtn(selected ? "Ativo" : "Usar",
                         selected ? palette.accent : palette.btnBg,
                         selected ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
                 bUse.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
@@ -428,6 +480,16 @@ public class ConfigActivity extends Activity {
                     }
                 });
                 actRow.addView(bUse);
+
+                Button bColor = makeBtn("Trocar Cor", palette.btnBg, palette.accent2);
+                bColor.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+                LinearLayout.LayoutParams clrLp = new LinearLayout.LayoutParams(0, dp(34), 1.05f);
+                clrLp.leftMargin = dp(5);
+                bColor.setLayoutParams(clrLp);
+                bColor.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { openCarColorPickerDialog(car); }
+                });
+                actRow.addView(bColor);
 
                 if (car.customFilePath != null) {
                     Button bDel = makeBtn("✕", palette.btnBg, Color.parseColor("#FF5252"));
@@ -680,6 +742,48 @@ public class ConfigActivity extends Activity {
         });
         form.addView(btnSave);
         body.addView(form);
+
+        // Card: Request creation of a new car in the Garage directly from Trip Computer
+        LinearLayout reqCard = new LinearLayout(this);
+        reqCard.setOrientation(LinearLayout.HORIZONTAL);
+        reqCard.setGravity(Gravity.CENTER_VERTICAL);
+        reqCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        reqCard.setBackground(makeRounded(palette.bg, palette.accent2, 14, 1));
+        LinearLayout.LayoutParams rclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rclp.topMargin = dp(12);
+        reqCard.setLayoutParams(rclp);
+
+        LinearLayout reqTxtCol = new LinearLayout(this);
+        reqTxtCol.setOrientation(LinearLayout.VERTICAL);
+        reqTxtCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView reqTitle = new TextView(this);
+        reqTitle.setText("Não encontrou seu carro na Garagem?");
+        reqTitle.setTextColor(palette.textPrimary);
+        reqTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        reqTitle.setTypeface(null, Typeface.BOLD);
+        reqTxtCol.addView(reqTitle);
+
+        TextView reqSub = new TextView(this);
+        reqSub.setText("Solicite a criação do seu modelo informando Marca, Modelo, Ano de fabricação e Cor. Enviaremos seu pedido para nossa equipe e GitHub!");
+        reqSub.setTextColor(palette.textSecondary);
+        reqSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        reqSub.setPadding(0, dp(3), dp(10), 0);
+        reqTxtCol.addView(reqSub);
+        reqCard.addView(reqTxtCol);
+
+        Button btnReqCar = makeBtn("Solicitar Criação de Carro", palette.accent2, Color.parseColor("#0A0E14"));
+        btnReqCar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        btnReqCar.setPadding(dp(14), 0, dp(14), 0);
+        btnReqCar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+        btnReqCar.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                openCarRequestDialog(etModel.getText().toString().trim(), etYear.getText().toString().trim());
+            }
+        });
+        reqCard.addView(btnReqCar);
+        body.addView(reqCard);
     }
 
     private void renderFuelSelector(final LinearLayout row, final String[] opts, final String[] holder) {
@@ -3096,6 +3200,790 @@ public class ConfigActivity extends Activity {
                 }
             });
         }
+    }
+
+    // =========================================================================
+    // TAB 8: SUGGESTIONS, CAR REQUESTS & SUPPORTERS (PIX)
+    // =========================================================================
+    private void buildCommunityTab(LinearLayout body) {
+        body.addView(makePageHeader("Dicas, Sugestões & Apoiadores",
+                "Envie ideias de melhorias, peça novos carros para a garagem ou apoie o projeto REGISCAR via PIX."));
+
+        final String pixPayload = CommunityManager.buildStaticPixBrCode();
+
+        // ---------------------------------------------------------------------
+        // CARD 1: APOIADORES & DOAÇÃO PIX
+        // ---------------------------------------------------------------------
+        LinearLayout pixCard = new LinearLayout(this);
+        pixCard.setOrientation(LinearLayout.VERTICAL);
+        pixCard.setPadding(dp(14), dp(12), dp(14), dp(14));
+        pixCard.setBackground(makeRounded(palette.bg, palette.accent, 14, 1));
+        LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pcLp.topMargin = dp(12);
+        pixCard.setLayoutParams(pcLp);
+
+        TextView pixHdr = new TextView(this);
+        pixHdr.setText("❤ APOIE O PROJETO REGISCAR (PIX)");
+        pixHdr.setTextColor(palette.accent);
+        pixHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        pixHdr.setTypeface(null, Typeface.BOLD);
+        pixCard.addView(pixHdr);
+
+        TextView pixIntro = new TextView(this);
+        pixIntro.setText("O REGISCAR é gratuito e de código aberto. Fique à vontade para contribuir com qualquer valor — você pode doar de forma anônima ou registrar apenas o seu nome no Mural de Apoiadores!");
+        pixIntro.setTextColor(palette.textSecondary);
+        pixIntro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        pixIntro.setPadding(0, dp(3), 0, dp(10));
+        pixCard.addView(pixIntro);
+
+        // Two-column PIX row: Left = crisp scannable QR Code, Right = PIX details & Copy buttons
+        LinearLayout pixRow = new LinearLayout(this);
+        pixRow.setOrientation(LinearLayout.HORIZONTAL);
+        pixRow.setGravity(Gravity.CENTER_VERTICAL);
+        pixCard.addView(pixRow);
+
+        LinearLayout qrBox = new LinearLayout(this);
+        qrBox.setOrientation(LinearLayout.VERTICAL);
+        qrBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        qrBox.setPadding(dp(8), dp(8), dp(8), dp(6));
+        qrBox.setBackground(makeRounded(Color.WHITE, palette.accent, 12, 2));
+        LinearLayout.LayoutParams qbLp = new LinearLayout.LayoutParams(dp(186), ViewGroup.LayoutParams.WRAP_CONTENT);
+        qbLp.rightMargin = dp(14);
+        qrBox.setLayoutParams(qbLp);
+
+        ImageView ivPixQr = new ImageView(this);
+        ivPixQr.setLayoutParams(new LinearLayout.LayoutParams(dp(168), dp(168)));
+        ivPixQr.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        Bitmap pixQrBmp = QrCodeGenerator.generateQrBitmap(pixPayload, 420);
+        if (pixQrBmp != null) ivPixQr.setImageBitmap(pixQrBmp);
+        qrBox.addView(ivPixQr);
+
+        TextView tvQrCap = new TextView(this);
+        tvQrCap.setText("Escaneie no App do Banco");
+        tvQrCap.setTextColor(Color.parseColor("#111827"));
+        tvQrCap.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvQrCap.setTypeface(null, Typeface.BOLD);
+        tvQrCap.setGravity(Gravity.CENTER);
+        tvQrCap.setPadding(0, dp(4), 0, 0);
+        qrBox.addView(tvQrCap);
+        pixRow.addView(qrBox);
+
+        LinearLayout pixInfo = new LinearLayout(this);
+        pixInfo.setOrientation(LinearLayout.VERTICAL);
+        pixInfo.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvPixDetails = new TextView(this);
+        tvPixDetails.setText(
+                "Chave PIX (Celular):  " + CommunityManager.PIX_KEY_DISPLAY + "\n"
+                + "Favorecido:  " + CommunityManager.PIX_BENEFICIARY_DISPLAY + "\n"
+                + "Instituição:  " + CommunityManager.PIX_BANK_DISPLAY + "\n"
+                + "Doação Anônima:  100% liberada — basta escanear o QR Code!"
+        );
+        tvPixDetails.setTextColor(palette.textPrimary);
+        tvPixDetails.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvPixDetails.setLineSpacing(dp(4), 1f);
+        pixInfo.addView(tvPixDetails);
+
+        LinearLayout copyRow = new LinearLayout(this);
+        copyRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        crLp.topMargin = dp(10);
+        copyRow.setLayoutParams(crLp);
+
+        Button btnCopyKey = makeBtn("Copiar Chave PIX", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
+        btnCopyKey.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        btnCopyKey.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        btnCopyKey.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                copyToClipboard("Chave PIX REGISCAR", CommunityManager.PIX_KEY_EMV);
+                Toast.makeText(ConfigActivity.this, "Chave PIX copiada: " + CommunityManager.PIX_KEY_DISPLAY, Toast.LENGTH_SHORT).show();
+            }
+        });
+        copyRow.addView(btnCopyKey);
+
+        Button btnCopyCode = makeBtn("Copiar PIX Copia e Cola", palette.btnBg, palette.accent2);
+        btnCopyCode.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.1f);
+        ccLp.leftMargin = dp(8);
+        btnCopyCode.setLayoutParams(ccLp);
+        btnCopyCode.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                copyToClipboard("PIX Copia e Cola REGISCAR", pixPayload);
+                Toast.makeText(ConfigActivity.this, "Código PIX Copia e Cola copiado!", Toast.LENGTH_SHORT).show();
+            }
+        });
+        copyRow.addView(btnCopyCode);
+        pixInfo.addView(copyRow);
+
+        // Register supporter name row (ONLY name is stored publicly!)
+        TextView tvRegLbl = new TextView(this);
+        tvRegLbl.setText("Fez uma doação e quer seu nome na Lista de Apoiadores? (Somente o nome será exibido)");
+        tvRegLbl.setTextColor(palette.textSecondary);
+        tvRegLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvRegLbl.setPadding(0, dp(10), 0, dp(4));
+        pixInfo.addView(tvRegLbl);
+
+        LinearLayout regSupRow = new LinearLayout(this);
+        regSupRow.setOrientation(LinearLayout.HORIZONTAL);
+        regSupRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        final EditText etSupName = makeInput("Seu nome (deixe em branco se preferir anônimo)");
+        etSupName.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 1f));
+        regSupRow.addView(etSupName);
+
+        final Button btnRegSup = makeBtn("Registrar Apoio", Color.parseColor("#2EE59D"), Color.parseColor("#0A0E14"));
+        btnRegSup.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams rsLp = new LinearLayout.LayoutParams(dp(140), dp(40));
+        rsLp.leftMargin = dp(8);
+        btnRegSup.setLayoutParams(rsLp);
+        regSupRow.addView(btnRegSup);
+        pixInfo.addView(regSupRow);
+        pixRow.addView(pixInfo);
+
+        // Supporters Wall (shows ONLY supporter names!)
+        LinearLayout wallHdrRow = new LinearLayout(this);
+        wallHdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        wallHdrRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams whLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        whLp.topMargin = dp(12);
+        wallHdrRow.setLayoutParams(whLp);
+
+        TextView tvWallHdr = new TextView(this);
+        tvWallHdr.setText("MURAL DE APOIADORES (SOMENTE NOMES)");
+        tvWallHdr.setTextColor(palette.accent2);
+        tvWallHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvWallHdr.setTypeface(null, Typeface.BOLD);
+        tvWallHdr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        wallHdrRow.addView(tvWallHdr);
+
+        Button btnRefreshSup = makeBtn("↻ Atualizar Lista", palette.btnBg, palette.textPrimary);
+        btnRefreshSup.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        btnRefreshSup.setLayoutParams(new LinearLayout.LayoutParams(dp(120), dp(30)));
+        wallHdrRow.addView(btnRefreshSup);
+        pixCard.addView(wallHdrRow);
+
+        final LinearLayout supportersBox = new LinearLayout(this);
+        supportersBox.setOrientation(LinearLayout.VERTICAL);
+        supportersBox.setPadding(0, dp(6), 0, 0);
+        pixCard.addView(supportersBox);
+
+        final Runnable loadSupportersTask = new Runnable() {
+            @Override public void run() {
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        final List<CommunityManager.Supporter> list = communityManager.loadSupporters(true);
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() { renderSupportersWall(supportersBox, list); }
+                        });
+                    }
+                });
+            }
+        };
+        // Instant local/cache render first, then refresh from GitHub
+        renderSupportersWall(supportersBox, communityManager.loadSupporters(false));
+        loadSupportersTask.run();
+
+        btnRefreshSup.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Toast.makeText(ConfigActivity.this, "Atualizando lista de apoiadores do GitHub...", Toast.LENGTH_SHORT).show();
+                loadSupportersTask.run();
+            }
+        });
+
+        btnRegSup.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final String nm = etSupName.getText().toString().trim();
+                if (nm.isEmpty()) {
+                    Toast.makeText(ConfigActivity.this, "Doação anônima agradecida! Informe um nome se quiser aparecer no mural.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                btnRegSup.setEnabled(false);
+                btnRegSup.setText("Registrando...");
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        final CommunityManager.SubmitResult res = communityManager.registerSupporter(nm);
+                        final List<CommunityManager.Supporter> updated = communityManager.loadSupporters(false);
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                btnRegSup.setEnabled(true);
+                                btnRegSup.setText("Registrar Apoio");
+                                etSupName.setText("");
+                                renderSupportersWall(supportersBox, updated);
+                                showSubmissionResultDialog("Apoiador Registrado!", res);
+                            }
+                        });
+                    }
+                });
+            }
+        });
+
+        body.addView(pixCard);
+
+        // ---------------------------------------------------------------------
+        // CARD 2: DICAS & SUGESTÕES DE MELHORIAS
+        // ---------------------------------------------------------------------
+        LinearLayout sugCard = new LinearLayout(this);
+        sugCard.setOrientation(LinearLayout.VERTICAL);
+        sugCard.setPadding(dp(14), dp(12), dp(14), dp(14));
+        sugCard.setBackground(makeRounded(palette.bg, palette.cardStroke, 14, 1));
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scLp.topMargin = dp(12);
+        sugCard.setLayoutParams(scLp);
+
+        TextView sugHdr = new TextView(this);
+        sugHdr.setText("💡 DICAS & SUGESTÕES DE MELHORIA");
+        sugHdr.setTextColor(palette.accent);
+        sugHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        sugHdr.setTypeface(null, Typeface.BOLD);
+        sugCard.addView(sugHdr);
+
+        TextView sugSub = new TextView(this);
+        sugSub.setText("Conte qual funcionalidade você gostaria de ver no REGISCAR! Enviado para " + CommunityManager.TARGET_EMAIL + " e opcionalmente gravado no GitHub.");
+        sugSub.setTextColor(palette.textSecondary);
+        sugSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sugSub.setPadding(0, dp(2), 0, dp(6));
+        sugCard.addView(sugSub);
+
+        final EditText etSugName = makeInput("Seu Nome");
+        final EditText etSugEmail = makeInput("Seu E-mail (opcional)");
+        etSugEmail.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        sugCard.addView(makeFormPair("Nome", etSugName, "E-mail", etSugEmail));
+
+        final EditText etSugWhats = makeInput("Ex: (62) 99999-9999 (opcional)");
+        etSugWhats.setInputType(InputType.TYPE_CLASS_PHONE);
+        LinearLayout whatsBox = makeLabeledField("WhatsApp (opcional)", etSugWhats);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wlp.topMargin = dp(8);
+        whatsBox.setLayoutParams(wlp);
+        sugCard.addView(whatsBox);
+
+        final EditText etSugDesc = makeInput("Descreva sua dica, sugestão ou nova funcionalidade que deseja...");
+        etSugDesc.setSingleLine(false);
+        etSugDesc.setMinLines(3);
+        etSugDesc.setMaxLines(5);
+        etSugDesc.setGravity(Gravity.TOP | Gravity.START);
+        etSugDesc.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96)));
+        LinearLayout descBox = makeLabeledField("Descrição da Sugestão / Funcionalidade Desejada", etSugDesc);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlp.topMargin = dp(8);
+        descBox.setLayoutParams(dlp);
+        sugCard.addView(descBox);
+
+        LinearLayout sugBtnRow = new LinearLayout(this);
+        sugBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        sbLp.topMargin = dp(10);
+        sugBtnRow.setLayoutParams(sbLp);
+
+        final Button btnSendSug = makeBtn("Enviar Sugestão (E-mail)", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
+        btnSendSug.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f));
+        sugBtnRow.addView(btnSendSug);
+
+        Button btnSugGhQr = makeBtn("Gravar no GitHub (QR Celular)", palette.btnBg, palette.accent2);
+        LinearLayout.LayoutParams sqLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        sqLp.leftMargin = dp(8);
+        btnSugGhQr.setLayoutParams(sqLp);
+        sugBtnRow.addView(btnSugGhQr);
+        sugCard.addView(sugBtnRow);
+
+        btnSendSug.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final String nm = etSugName.getText().toString().trim();
+                final String em = etSugEmail.getText().toString().trim();
+                final String wh = etSugWhats.getText().toString().trim();
+                final String ds = etSugDesc.getText().toString().trim();
+                if (ds.isEmpty()) {
+                    Toast.makeText(ConfigActivity.this, "Descreva sua dica ou sugestão antes de enviar!", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                btnSendSug.setEnabled(false);
+                btnSendSug.setText("Enviando...");
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        final CommunityManager.SubmitResult res = communityManager.submitSuggestion(nm, em, wh, ds);
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                btnSendSug.setEnabled(true);
+                                btnSendSug.setText("Enviar Sugestão (E-mail)");
+                                if (res.emailed || res.savedLocally) etSugDesc.setText("");
+                                showSubmissionResultDialog("Sugestão Recebida!", res);
+                            }
+                        });
+                    }
+                });
+            }
+        });
+
+        btnSugGhQr.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String nm = etSugName.getText().toString().trim();
+                String ds = etSugDesc.getText().toString().trim();
+                if (ds.isEmpty()) {
+                    Toast.makeText(ConfigActivity.this, "Digite sua sugestão primeiro para gerar o QR Code do GitHub!", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                String title = "[Sugestão] " + (ds.length() > 50 ? ds.substring(0, 50) + "..." : ds);
+                String bodyTxt = "Nome: " + (nm.isEmpty() ? "Anônimo" : nm) + "\nSugestão: " + ds;
+                String url = CommunityManager.buildGitHubIssueUrl("sugestao", title, bodyTxt);
+                showGitHubQrDialog("Gravar Sugestão no GitHub",
+                        "Escaneie no celular e toque em \"Submit new issue\" — o GitHub salvará automaticamente no arquivo community/sugestoes.json!",
+                        url);
+            }
+        });
+        body.addView(sugCard);
+
+        // ---------------------------------------------------------------------
+        // CARD 3: SOLICITAR CRIAÇÃO DE NOVO CARRO NA GARAGEM
+        // ---------------------------------------------------------------------
+        LinearLayout carReqCard = new LinearLayout(this);
+        carReqCard.setOrientation(LinearLayout.VERTICAL);
+        carReqCard.setPadding(dp(14), dp(12), dp(14), dp(14));
+        carReqCard.setBackground(makeRounded(palette.bg, palette.cardStroke, 14, 1));
+        LinearLayout.LayoutParams crCardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        crCardLp.topMargin = dp(12);
+        crCardLp.bottomMargin = dp(14);
+        carReqCard.setLayoutParams(crCardLp);
+
+        TextView carReqHdr = new TextView(this);
+        carReqHdr.setText("🚗 SOLICITAR CRIAÇÃO DE NOVO CARRO");
+        carReqHdr.setTextColor(Color.parseColor("#2EE59D"));
+        carReqHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        carReqHdr.setTypeface(null, Typeface.BOLD);
+        carReqCard.addView(carReqHdr);
+
+        TextView carReqSub = new TextView(this);
+        carReqSub.setText("Informe Marca, Modelo, Ano de fabricação e Cor do seu veículo para adicionarmos à Garagem Oficial (enviado para " + CommunityManager.TARGET_EMAIL + " e GitHub).");
+        carReqSub.setTextColor(palette.textSecondary);
+        carReqSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        carReqSub.setPadding(0, dp(2), 0, dp(6));
+        carReqCard.addView(carReqSub);
+
+        final EditText etCarBrand = makeInput("Ex: Honda, Kia, Fiat, Toyota...");
+        final EditText etCarModel = makeInput("Ex: Fit, Sportage, Corolla...");
+        carReqCard.addView(makeFormPair("Marca", etCarBrand, "Modelo", etCarModel));
+
+        final EditText etCarYear = makeNumberInput("Ex: 2015", false);
+        final EditText etCarColor = makeInput("Ex: Grafite, Prata, Cinza, Preto...");
+        carReqCard.addView(makeFormPair("Ano de Fabricação", etCarYear, "Cor", etCarColor));
+
+        final EditText etCarUser = makeInput("Seu Nome (opcional)");
+        final EditText etCarContact = makeInput("E-mail ou WhatsApp (opcional)");
+        carReqCard.addView(makeFormPair("Seu Nome (opcional)", etCarUser, "Contato (opcional)", etCarContact));
+
+        LinearLayout carBtnRow = new LinearLayout(this);
+        carBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        cbLp.topMargin = dp(10);
+        carBtnRow.setLayoutParams(cbLp);
+
+        final Button btnSendCar = makeBtn("Solicitar Carro (E-mail)", Color.parseColor("#2EE59D"), Color.parseColor("#0A0E14"));
+        btnSendCar.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f));
+        carBtnRow.addView(btnSendCar);
+
+        Button btnCarGhQr = makeBtn("Gravar no GitHub (QR Celular)", palette.btnBg, palette.accent2);
+        LinearLayout.LayoutParams cqLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        cqLp.leftMargin = dp(8);
+        btnCarGhQr.setLayoutParams(cqLp);
+        carBtnRow.addView(btnCarGhQr);
+        carReqCard.addView(carBtnRow);
+
+        btnSendCar.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final String br = etCarBrand.getText().toString().trim();
+                final String mo = etCarModel.getText().toString().trim();
+                final String yr = etCarYear.getText().toString().trim();
+                final String cl = etCarColor.getText().toString().trim();
+                final String us = etCarUser.getText().toString().trim();
+                final String ct = etCarContact.getText().toString().trim();
+                if (br.isEmpty() || mo.isEmpty()) {
+                    Toast.makeText(ConfigActivity.this, "Informe pelo menos a Marca e o Modelo do carro!", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                btnSendCar.setEnabled(false);
+                btnSendCar.setText("Enviando pedido...");
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        final CommunityManager.SubmitResult res = communityManager.submitCarRequest(br, mo, yr, cl, us, ct);
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                btnSendCar.setEnabled(true);
+                                btnSendCar.setText("Solicitar Carro (E-mail)");
+                                if (res.emailed || res.savedLocally) {
+                                    etCarBrand.setText("");
+                                    etCarModel.setText("");
+                                    etCarYear.setText("");
+                                    etCarColor.setText("");
+                                }
+                                showSubmissionResultDialog("Pedido de Carro Enviado!", res);
+                            }
+                        });
+                    }
+                });
+            }
+        });
+
+        btnCarGhQr.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String br = etCarBrand.getText().toString().trim();
+                String mo = etCarModel.getText().toString().trim();
+                String yr = etCarYear.getText().toString().trim();
+                String cl = etCarColor.getText().toString().trim();
+                String us = etCarUser.getText().toString().trim();
+                if (br.isEmpty() || mo.isEmpty()) {
+                    Toast.makeText(ConfigActivity.this, "Informe Marca e Modelo primeiro para gerar o QR Code!", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                String title = "[Carro] " + br + " " + mo + " " + yr + " " + cl;
+                String bodyTxt = "Marca: " + br + "\nModelo: " + mo + "\nAno: " + yr + "\nCor: " + cl
+                        + "\nNome: " + (us.isEmpty() ? "Anônimo" : us);
+                String url = CommunityManager.buildGitHubIssueUrl("pedido-carro", title, bodyTxt);
+                showGitHubQrDialog("Gravar Pedido de Carro no GitHub",
+                        "Escaneie no celular e confirme o envio — o GitHub salvará automaticamente em community/pedidos_carros.json!",
+                        url);
+            }
+        });
+        body.addView(carReqCard);
+    }
+
+    private void renderSupportersWall(LinearLayout container, List<CommunityManager.Supporter> list) {
+        if (container == null) return;
+        container.removeAllViews();
+        if (list == null || list.isEmpty()) {
+            TextView tv = new TextView(this);
+            tv.setText("Seja o primeiro apoiador no mural!");
+            tv.setTextColor(palette.textSecondary);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            container.addView(tv);
+            return;
+        }
+        int cols = 3;
+        for (int i = 0; i < list.size(); i += cols) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = dp(6);
+            row.setLayoutParams(rlp);
+            for (int c = 0; c < cols; c++) {
+                int idx = i + c;
+                if (idx >= list.size()) {
+                    View sp = new View(this);
+                    sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                    row.addView(sp);
+                    continue;
+                }
+                CommunityManager.Supporter s = list.get(idx);
+                TextView chip = new TextView(this);
+                chip.setText("★  " + s.name);
+                chip.setTextColor(palette.textPrimary);
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                chip.setTypeface(null, Typeface.BOLD);
+                chip.setSingleLine(true);
+                chip.setEllipsize(TextUtils.TruncateAt.END);
+                chip.setPadding(dp(10), dp(7), dp(10), dp(7));
+                chip.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 10, 1));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (c > 0) clp.leftMargin = dp(6);
+                chip.setLayoutParams(clp);
+                row.addView(chip);
+            }
+            container.addView(row);
+        }
+    }
+
+    private void showSubmissionResultDialog(String title, final CommunityManager.SubmitResult res) {
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(res.message + "\n\nDeseja também escanear um QR Code no celular para gravar automaticamente no repositório GitHub?")
+                .setPositiveButton("OK", null);
+        if (!TextUtils.isEmpty(res.githubIssueUrl)) {
+            b.setNeutralButton("QR Code p/ GitHub", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    showGitHubQrDialog("Sincronizar com GitHub",
+                            "Escaneie este QR Code com seu celular e toque em \"Submit new issue\" para gravar direto nos arquivos do GitHub!",
+                            res.githubIssueUrl);
+                }
+            });
+        }
+        b.show();
+    }
+
+    private void showGitHubQrDialog(String title, String subtitle, final String url) {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(18), dp(14), dp(18), dp(14));
+        root.setBackgroundColor(palette.cardBg);
+
+        TextView tvSub = new TextView(this);
+        tvSub.setText(subtitle);
+        tvSub.setTextColor(palette.textSecondary);
+        tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvSub.setGravity(Gravity.CENTER);
+        tvSub.setPadding(0, 0, 0, dp(12));
+        root.addView(tvSub);
+
+        LinearLayout qrWrap = new LinearLayout(this);
+        qrWrap.setPadding(dp(10), dp(10), dp(10), dp(10));
+        qrWrap.setBackground(makeRounded(Color.WHITE, palette.accent, 12, 2));
+        ImageView iv = new ImageView(this);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(230), dp(230)));
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        Bitmap qr = QrCodeGenerator.generateQrBitmap(url, 480);
+        if (qr != null) iv.setImageBitmap(qr);
+        qrWrap.addView(iv);
+        root.addView(qrWrap);
+
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(root)
+                .setPositiveButton("Fechar", null)
+                .setNeutralButton("Abrir no Navegador", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                        } catch (Exception e) {
+                            Toast.makeText(ConfigActivity.this, "Escaneie o QR Code pelo celular!", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .show();
+    }
+
+    private void openCarRequestDialog(String prefillModel, String prefillYear) {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(18), dp(14), dp(18), dp(14));
+        form.setBackgroundColor(palette.cardBg);
+        sv.addView(form);
+
+        TextView tvInfo = new TextView(this);
+        tvInfo.setText("Informe os dados do veículo para criarmos na Garagem Oficial do REGISCAR (enviado para " + CommunityManager.TARGET_EMAIL + " e opcionalmente GitHub):");
+        tvInfo.setTextColor(palette.textSecondary);
+        tvInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvInfo.setPadding(0, 0, 0, dp(8));
+        form.addView(tvInfo);
+
+        String guessBrand = "";
+        String guessModel = prefillModel == null ? "" : prefillModel.trim();
+        if (guessModel.contains(" ")) {
+            int sp = guessModel.indexOf(' ');
+            guessBrand = guessModel.substring(0, sp).trim();
+            guessModel = guessModel.substring(sp + 1).trim();
+        }
+
+        final EditText etBrand = makeInput("Ex: Honda, Kia, Toyota, VW...");
+        etBrand.setText(guessBrand);
+        final EditText etModel = makeInput("Ex: Fit, Sportage, Civic...");
+        etModel.setText(guessModel);
+        form.addView(makeFormPair("Marca *", etBrand, "Modelo *", etModel));
+
+        final EditText etYear = makeNumberInput("Ex: 2015", false);
+        etYear.setText(prefillYear == null ? "" : prefillYear.trim());
+        final EditText etColor = makeInput("Ex: Cinza Grafite, Prata, Preto...");
+        form.addView(makeFormPair("Ano de Fabricação *", etYear, "Cor *", etColor));
+
+        final EditText etName = makeInput("Seu Nome (opcional)");
+        final EditText etContact = makeInput("E-mail ou WhatsApp (opcional)");
+        form.addView(makeFormPair("Seu Nome", etName, "E-mail ou WhatsApp", etContact));
+
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("Solicitar Criação de Carro")
+                .setView(sv)
+                .setPositiveButton("Enviar Pedido", null)
+                .setNegativeButton("Cancelar", null)
+                .create();
+        dlg.show();
+
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final String br = etBrand.getText().toString().trim();
+                final String mo = etModel.getText().toString().trim();
+                final String yr = etYear.getText().toString().trim();
+                final String cl = etColor.getText().toString().trim();
+                final String nm = etName.getText().toString().trim();
+                final String ct = etContact.getText().toString().trim();
+                if (br.isEmpty() || mo.isEmpty()) {
+                    Toast.makeText(ConfigActivity.this, "Informe Marca e Modelo do carro!", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                dlg.dismiss();
+                Toast.makeText(ConfigActivity.this, "Enviando pedido do carro " + br + " " + mo + "...", Toast.LENGTH_SHORT).show();
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        final CommunityManager.SubmitResult res = communityManager.submitCarRequest(br, mo, yr, cl, nm, ct);
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                showSubmissionResultDialog("Pedido de Carro Enviado!", res);
+                            }
+                        });
+                    }
+                });
+            }
+        });
+    }
+
+    private void openCarColorPickerDialog(final CarCatalog.CarModel car) {
+        final List<CarPaintRecolorer.CarColorOption> colors = CarPaintRecolorer.getColorOptions();
+        final String[] chosenColorId = new String[]{ carCatalog.getCarColorId(car) };
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setPadding(dp(14), dp(12), dp(14), dp(12));
+        root.setBackgroundColor(palette.cardBg);
+
+        // Left: Live preview of selected car with chosen automotive paint!
+        LinearLayout leftPrev = new LinearLayout(this);
+        leftPrev.setOrientation(LinearLayout.VERTICAL);
+        leftPrev.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams lpLeft = new LinearLayout.LayoutParams(dp(230), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lpLeft.rightMargin = dp(14);
+        leftPrev.setLayoutParams(lpLeft);
+
+        final ImageView ivPrev = new ImageView(this);
+        ivPrev.setLayoutParams(new LinearLayout.LayoutParams(dp(220), dp(220)));
+        ivPrev.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ivPrev.setBackground(makeRounded(palette.bg, palette.accent, 12, 2));
+        Bitmap initialBmp = carCatalog.loadBitmapWithColor(car, 340, chosenColorId[0]);
+        if (initialBmp != null) ivPrev.setImageBitmap(initialBmp);
+        leftPrev.addView(ivPrev);
+
+        final TextView tvPrevColor = new TextView(this);
+        tvPrevColor.setText(car.name + "\nCor: " + CarPaintRecolorer.getColorById(chosenColorId[0]).name);
+        tvPrevColor.setTextColor(palette.textPrimary);
+        tvPrevColor.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvPrevColor.setTypeface(null, Typeface.BOLD);
+        tvPrevColor.setGravity(Gravity.CENTER);
+        tvPrevColor.setPadding(0, dp(8), 0, 0);
+        leftPrev.addView(tvPrevColor);
+        root.addView(leftPrev);
+
+        // Right: Scrollable grid of popular automotive colors
+        ScrollView sv = new ScrollView(this);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(0, dp(290), 1f));
+        final LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(grid);
+        root.addView(sv);
+
+        final Runnable[] renderSwatches = new Runnable[1];
+        renderSwatches[0] = new Runnable() {
+            @Override public void run() {
+                grid.removeAllViews();
+                int cols = 2;
+                for (int i = 0; i < colors.size(); i += cols) {
+                    LinearLayout row = new LinearLayout(ConfigActivity.this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rlp.bottomMargin = dp(6);
+                    row.setLayoutParams(rlp);
+                    for (int c = 0; c < cols; c++) {
+                        int idx = i + c;
+                        if (idx >= colors.size()) {
+                            View sp = new View(ConfigActivity.this);
+                            sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                            row.addView(sp);
+                            continue;
+                        }
+                        final CarPaintRecolorer.CarColorOption opt = colors.get(idx);
+                        boolean active = opt.id.equalsIgnoreCase(chosenColorId[0]);
+
+                        LinearLayout tile = new LinearLayout(ConfigActivity.this);
+                        tile.setOrientation(LinearLayout.HORIZONTAL);
+                        tile.setGravity(Gravity.CENTER_VERTICAL);
+                        tile.setPadding(dp(8), dp(8), dp(8), dp(8));
+                        tile.setBackground(makeRounded(
+                                active ? palette.btnBg : palette.bg,
+                                active ? palette.accent : palette.cardStroke,
+                                10, active ? 2 : 1));
+                        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                        if (c > 0) tlp.leftMargin = dp(6);
+                        tile.setLayoutParams(tlp);
+
+                        View dot = new View(ConfigActivity.this);
+                        GradientDrawable dg = new GradientDrawable();
+                        dg.setShape(GradientDrawable.OVAL);
+                        dg.setColor(opt.swatchColor);
+                        dg.setStroke(dp(1), Color.WHITE);
+                        dot.setBackground(dg);
+                        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(20), dp(20));
+                        dlp.rightMargin = dp(8);
+                        dot.setLayoutParams(dlp);
+                        tile.addView(dot);
+
+                        TextView lbl = new TextView(ConfigActivity.this);
+                        lbl.setText(opt.name);
+                        lbl.setTextColor(active ? palette.accent : palette.textPrimary);
+                        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                        lbl.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+                        lbl.setSingleLine(true);
+                        lbl.setEllipsize(TextUtils.TruncateAt.END);
+                        tile.addView(lbl);
+
+                        tile.setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                chosenColorId[0] = opt.id;
+                                tvPrevColor.setText(car.name + "\nCor: " + opt.name);
+                                renderSwatches[0].run();
+                                bg.execute(new Runnable() {
+                                    @Override public void run() {
+                                        final Bitmap preview = carCatalog.loadBitmapWithColor(car, 340, opt.id);
+                                        uiHandler.post(new Runnable() {
+                                            @Override public void run() {
+                                                if (preview != null) ivPrev.setImageBitmap(preview);
+                                            }
+                                        });
+                                    }
+                                });
+                            }
+                        });
+                        row.addView(tile);
+                    }
+                    grid.addView(row);
+                }
+            }
+        };
+        renderSwatches[0].run();
+
+        new AlertDialog.Builder(this)
+                .setTitle("Escolher Cor — " + car.name)
+                .setView(root)
+                .setPositiveButton("Aplicar Cor & Usar na Home", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        carCatalog.setCarColorId(car.id, chosenColorId[0]);
+                        carCatalog.setSelectedCarId(car.id);
+                        Toast.makeText(ConfigActivity.this,
+                                car.name + " atualizado para " + CarPaintRecolorer.getColorById(chosenColorId[0]).name + "!",
+                                Toast.LENGTH_SHORT).show();
+                        selectTab(TAB_GARAGE);
+                    }
+                })
+                .setNeutralButton("Só Salvar Cor", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        carCatalog.setCarColorId(car.id, chosenColorId[0]);
+                        Toast.makeText(ConfigActivity.this,
+                                "Cor salva: " + CarPaintRecolorer.getColorById(chosenColorId[0]).name,
+                                Toast.LENGTH_SHORT).show();
+                        selectTab(TAB_GARAGE);
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void copyToClipboard(String label, String text) {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText(label, text));
+            }
+        } catch (Exception ignored) {}
     }
 
     // ---- UI HELPERS ----

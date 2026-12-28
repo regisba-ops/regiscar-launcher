@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Environment;
+import android.util.LruCache;
 
 import org.json.JSONObject;
 
@@ -22,19 +23,34 @@ public class CarCatalog {
         public final String subtitle;
         public final int drawableResId; // 0 if custom file
         public final String customFilePath; // null if built-in
+        public final String defaultColorId; // default paint recolor id ("original", "grafite", etc.)
 
         public CarModel(String id, String name, String subtitle, int drawableResId, String customFilePath) {
+            this(id, name, subtitle, drawableResId, customFilePath, CarPaintRecolorer.COLOR_ORIGINAL);
+        }
+
+        public CarModel(String id, String name, String subtitle, int drawableResId, String customFilePath, String defaultColorId) {
             this.id = id;
             this.name = name;
             this.subtitle = subtitle;
             this.drawableResId = drawableResId;
             this.customFilePath = customFilePath;
+            this.defaultColorId = (defaultColorId == null || defaultColorId.isEmpty())
+                    ? CarPaintRecolorer.COLOR_ORIGINAL : defaultColorId;
         }
     }
 
     private static final String PREFS = "regiscar_car_prefs";
     private static final String KEY_CAR_ID = "selected_car_id";
+    private static final String KEY_CAR_COLOR_PREFIX = "paint_color_";
     public static final String DEFAULT_CAR_ID = "honda_fit_2007_prata";
+
+    private static final LruCache<String, Bitmap> RECOLOR_CACHE = new LruCache<String, Bitmap>(10 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, Bitmap value) {
+            return value == null ? 0 : value.getByteCount();
+        }
+    };
 
     private final Context ctx;
     private final SharedPreferences prefs;
@@ -52,6 +68,14 @@ public class CarCatalog {
                 "Hatchback • 1ª Geração (GD) • Prata Metálico",
                 R.drawable.car_honda_fit_2007_prata,
                 null
+        ));
+        list.add(new CarModel(
+                "honda_fit_2007_grafite",
+                "Honda Fit 2007 Grafite",
+                "Hatchback • 1ª Geração (GD) • Cinza Grafite Metálico",
+                R.drawable.car_honda_fit_2007_prata,
+                null,
+                "grafite"
         ));
         list.add(new CarModel(
                 "honda_hrv_2021_prata",
@@ -362,6 +386,26 @@ public class CarCatalog {
         exportSelectedCarSync();
     }
 
+    public String getCarColorId(CarModel model) {
+        if (model == null) return CarPaintRecolorer.COLOR_ORIGINAL;
+        return prefs.getString(KEY_CAR_COLOR_PREFIX + model.id, model.defaultColorId);
+    }
+
+    public void setCarColorId(String carId, String colorId) {
+        if (carId == null) return;
+        String c = (colorId == null || colorId.isEmpty()) ? CarPaintRecolorer.COLOR_ORIGINAL : colorId;
+        prefs.edit().putString(KEY_CAR_COLOR_PREFIX + carId, c).apply();
+        RECOLOR_CACHE.evictAll();
+        if (carId.equals(getSelectedCarId())) {
+            exportSelectedCarSync();
+        }
+    }
+
+    public String getCarColorDisplayName(CarModel model) {
+        String cid = getCarColorId(model);
+        return CarPaintRecolorer.getColorById(cid).name;
+    }
+
     public CarModel getSelectedCar() {
         String id = getSelectedCarId();
         List<CarModel> all = getAllCars();
@@ -402,6 +446,7 @@ public class CarCatalog {
             o.put("id", m.id);
             o.put("name", m.name);
             o.put("subtitle", m.subtitle);
+            o.put("paintColor", getCarColorId(m));
             FileOutputStream fos = new FileOutputStream(new File(dir, "selected_car.json"));
             fos.write(o.toString().getBytes("UTF-8"));
             fos.flush();
@@ -411,9 +456,40 @@ public class CarCatalog {
 
     public Bitmap loadBitmap(CarModel model, int reqSize) {
         if (model == null) return null;
+        return loadBitmapWithColor(model, reqSize, getCarColorId(model));
+    }
+
+    public Bitmap loadBitmapWithColor(CarModel model, int reqSize, String colorId) {
+        if (model == null) return null;
+        String effectiveColor = (colorId == null || colorId.isEmpty())
+                ? CarPaintRecolorer.COLOR_ORIGINAL : colorId;
+        String cacheKey = model.id + "|" + effectiveColor + "|" + reqSize;
+        if (!CarPaintRecolorer.COLOR_ORIGINAL.equalsIgnoreCase(effectiveColor)) {
+            Bitmap cached = RECOLOR_CACHE.get(cacheKey);
+            if (cached != null && !cached.isRecycled()) {
+                Bitmap copy = cached.copy(Bitmap.Config.ARGB_8888, false);
+                return copy != null ? copy : cached;
+            }
+        }
+        Bitmap raw = loadRawBitmap(model, reqSize);
+        if (raw == null) return null;
+        if (CarPaintRecolorer.COLOR_ORIGINAL.equalsIgnoreCase(effectiveColor)) {
+            return raw;
+        }
+        Bitmap recolored = CarPaintRecolorer.recolorCarBitmap(raw, effectiveColor);
+        if (recolored != null && recolored != raw) {
+            if (!raw.isRecycled()) raw.recycle();
+            RECOLOR_CACHE.put(cacheKey, recolored);
+            Bitmap copy = recolored.copy(Bitmap.Config.ARGB_8888, false);
+            return copy != null ? copy : recolored;
+        }
+        return raw;
+    }
+
+    private Bitmap loadRawBitmap(CarModel model, int reqSize) {
         try {
             BitmapFactory.Options opts = new BitmapFactory.Options();
-            opts.inPreferredConfig = Bitmap.Config.RGB_565;
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
             if (model.drawableResId != 0) {
                 if (reqSize > 0) {
                     opts.inJustDecodeBounds = true;

@@ -1,0 +1,120 @@
+name: Sync Community Submissions
+
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Append submission to community JSON
+        env:
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_LABELS: ${{ join(github.event.issue.labels.*.name, ',') }}
+          ISSUE_CREATED_AT: ${{ github.event.issue.created_at }}
+        run: |
+          python3 - << 'PY'
+          import json, os, re
+          from datetime import datetime, timezone
+
+          labels = [l.strip().lower() for l in os.environ.get("ISSUE_LABELS", "").split(",") if l.strip()]
+          title = os.environ.get("ISSUE_TITLE", "").strip()
+          body = os.environ.get("ISSUE_BODY", "").strip()
+          issue_num = int(os.environ.get("ISSUE_NUMBER", "0"))
+          today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+          def extract_field(text, keys):
+              for k in keys:
+                  m = re.search(rf"(?im)^\s*[-*]?\s*\**{re.escape(k)}\**\s*[:\-]\s*(.+)$", text)
+                  if m:
+                      return m.group(1).strip()
+              return ""
+
+          def load_json(path, default_obj):
+              if os.path.exists(path):
+                  with open(path, "r", encoding="utf-8") as f:
+                      return json.load(f)
+              return default_obj
+
+          def save_json(path, obj):
+              os.makedirs(os.path.dirname(path), exist_ok=True)
+              obj["atualizado_em"] = today
+              with open(path, "w", encoding="utf-8") as f:
+                  json.dump(obj, f, ensure_ascii=False, indent=2)
+                  f.write("\n")
+
+          changed = False
+
+          if "apoiador" in labels or title.lower().startswith("[apoiador]"):
+              path = "community/apoiadores.json"
+              data = load_json(path, {"projeto": "REGISCAR Launcher", "apoiadores": []})
+              nome = extract_field(body, ["Nome", "Apoiador"]) or re.sub(r"(?i)^\[apoiador\]\s*", "", title).strip()
+              if nome and nome.lower() not in ("anonimo", "anônimo"):
+                  exists = any(a.get("issue") == issue_num or a.get("nome", "").lower() == nome.lower()
+                               for a in data.get("apoiadores", []))
+                  if not exists:
+                      data.setdefault("apoiadores", []).append({
+                          "nome": nome[:60],
+                          "data": today,
+                          "issue": issue_num
+                      })
+                      save_json(path, data)
+                      changed = True
+
+          elif "pedido-carro" in labels or title.lower().startswith("[carro]"):
+              path = "community/pedidos_carros.json"
+              data = load_json(path, {"projeto": "REGISCAR Launcher", "pedidos": []})
+              exists = any(p.get("issue") == issue_num for p in data.get("pedidos", []))
+              if not exists:
+                  data.setdefault("pedidos", []).append({
+                      "issue": issue_num,
+                      "data": today,
+                      "marca": extract_field(body, ["Marca"]),
+                      "modelo": extract_field(body, ["Modelo"]),
+                      "ano": extract_field(body, ["Ano", "Ano de fabricação", "Ano de fabricacao"]),
+                      "cor": extract_field(body, ["Cor"]),
+                      "solicitante": extract_field(body, ["Nome", "Solicitante"]) or "Anônimo",
+                      "titulo": title[:120],
+                      "status": "pendente"
+                  })
+                  save_json(path, data)
+                  changed = True
+
+          elif "sugestao" in labels or "sugestão" in labels or title.lower().startswith("[sugest"):
+              path = "community/sugestoes.json"
+              data = load_json(path, {"projeto": "REGISCAR Launcher", "sugestoes": []})
+              exists = any(s.get("issue") == issue_num for s in data.get("sugestoes", []))
+              if not exists:
+                  data.setdefault("sugestoes", []).append({
+                      "issue": issue_num,
+                      "data": today,
+                      "nome": extract_field(body, ["Nome"]) or "Anônimo",
+                      "titulo": title[:120],
+                      "descricao": extract_field(body, ["Sugestão", "Sugestao", "Descrição", "Descricao"]) or body[:1000],
+                      "status": "recebida"
+                  })
+                  save_json(path, data)
+                  changed = True
+
+          print(f"SYNC_CHANGED={changed}")
+          PY
+
+      - name: Commit updated community JSON
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [[ -n "$(git status --porcelain community/)" ]]; then
+            git add community/
+            git commit -m "chore(community): sync submission #${{ github.event.issue.number }}"
+            git push
+          fi

@@ -3615,7 +3615,13 @@ public class MainActivity extends Activity {
         carRoadView.setThemeColors(palette.accent, palette.cardBg);
         applyLicensePlateToCarRoadView(selected.id);
         if (tvCarNameBadge != null) {
-            tvCarNameBadge.setText(selected.name + "  ▾");
+            String cid = carCatalog.getCarColorId(selected);
+            String label = selected.name;
+            if (!cid.equalsIgnoreCase(selected.defaultColorId)
+                    && !CarPaintRecolorer.COLOR_ORIGINAL.equalsIgnoreCase(cid)) {
+                label = selected.name + " • " + CarPaintRecolorer.getColorById(cid).name;
+            }
+            tvCarNameBadge.setText(label + "  ▾");
         }
     }
 
