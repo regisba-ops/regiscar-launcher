@@ -98,6 +98,7 @@ public class ConfigActivity extends Activity {
     private final java.util.Map<String, String> lastErrorByApp =
             new java.util.HashMap<String, String>();
     private boolean isDownloadingUpdate = false;
+    private volatile boolean isBatchDownloadingCars = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -273,11 +274,16 @@ public class ConfigActivity extends Activity {
         searchRow.addView(btnSearch);
         body.addView(searchRow);
 
-        // Quick Top 50 Brazil 2026 selector button (1-tap search for any model in the 50 list)
-        Button btnTop50 = makeBtn("Catálogo Top 50 Brasil 2026 (Escolher modelo para buscar foto)", palette.btnBg, palette.accent2);
-        LinearLayout.LayoutParams t50Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        // Quick Top 50 Brazil 2026 row: 1-tap catalog + 1-tap batch download of +15 cars
+        LinearLayout top50Row = new LinearLayout(this);
+        top50Row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams t50Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
         t50Lp.topMargin = dp(8);
-        btnTop50.setLayoutParams(t50Lp);
+        top50Row.setLayoutParams(t50Lp);
+
+        Button btnTop50 = makeBtn("Catálogo Top 50 Brasil 2026", palette.btnBg, palette.accent2);
+        btnTop50.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        btnTop50.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         btnTop50.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 final String[] top50 = new String[]{
@@ -307,7 +313,19 @@ public class ConfigActivity extends Activity {
                         .show();
             }
         });
-        body.addView(btnTop50);
+        top50Row.addView(btnTop50);
+
+        final Button btnBatchTop = makeBtn(isBatchDownloadingCars ? "Parar Download em Lote" : "Baixar +15 Carros Top 2026 (1 Toque)",
+                palette.btnBg, palette.accent);
+        btnBatchTop.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams btLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f);
+        btLp.leftMargin = dp(8);
+        btnBatchTop.setLayoutParams(btLp);
+        btnBatchTop.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleBatchDownloadTopCars(btnBatchTop); }
+        });
+        top50Row.addView(btnBatchTop);
+        body.addView(top50Row);
 
         tvSearchStatus = new TextView(this);
         tvSearchStatus.setTextColor(palette.textSecondary);
@@ -431,6 +449,75 @@ public class ConfigActivity extends Activity {
             }
             body.addView(row);
         }
+    }
+
+    private void toggleBatchDownloadTopCars(final Button btnBatch) {
+        if (isBatchDownloadingCars) {
+            isBatchDownloadingCars = false;
+            btnBatch.setText("Baixar +15 Carros Top 2026 (1 Toque)");
+            return;
+        }
+        final String[][] pack = new String[][]{
+                {"#14 Toyota Yaris Cross Cinza", "Toyota Yaris Cross cinza"},
+                {"#17 Fiat Fastback Preto", "Fiat Fastback preto"},
+                {"#19 Fiat Toro Vinho", "Fiat Toro vinho"},
+                {"#21 Jeep Renegade Laranja", "Jeep Renegade laranja"},
+                {"#22 Nissan Kicks Vermelho", "Nissan Kicks vermelho"},
+                {"#23 Fiat Pulse Azul", "Fiat Pulse azul"},
+                {"#24 Chevrolet Onix Plus Prata", "Chevrolet Onix Plus prata"},
+                {"#28 VW Virtus Prata", "Volkswagen Virtus prata"},
+                {"#29 BYD Song Plus Azul", "BYD Song Plus azul"},
+                {"#30 GWM Haval H6 Cinza", "GWM Haval H6 cinza"},
+                {"#31 Tiggo 7 Vermelho", "Caoa Chery Tiggo 7 vermelho"},
+                {"#33 Ford Ranger Azul", "Ford Ranger azul"},
+                {"#35 Ram Rampage Vermelho", "Ram Rampage vermelho"},
+                {"#41 Honda City Cinza", "Honda City sedan cinza"},
+                {"#45 Peugeot 208 Azul", "Peugeot 208 azul"}
+        };
+        isBatchDownloadingCars = true;
+        btnBatch.setText("Baixando 0/" + pack.length + " (Parar)");
+        if (tvSearchStatus != null) {
+            tvSearchStatus.setText("Baixando Pack +15 Carros Top 2026 vistos pela traseira para sua garagem...");
+        }
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                int added = 0;
+                for (int i = 0; i < pack.length && isBatchDownloadingCars; i++) {
+                    final int idx = i + 1;
+                    final String displayName = pack[i][0];
+                    final String query = pack[i][1];
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            btnBatch.setText("Baixando " + idx + "/" + pack.length + " (Parar)");
+                            if (tvSearchStatus != null) {
+                                tvSearchStatus.setText("Buscando traseira (" + idx + "/" + pack.length + "): " + displayName + "...");
+                            }
+                        }
+                    });
+                    List<CarImageSearcher.SearchResult> found = CarImageSearcher.searchRearCarImages(query);
+                    if (found != null && !found.isEmpty()) {
+                        for (int r = 0; r < Math.min(3, found.size()); r++) {
+                            File saved = CarImageSearcher.saveCarToGarage(displayName, found.get(r).fullUrl, found.get(r).thumbUrl);
+                            if (saved != null) {
+                                added++;
+                                break;
+                            }
+                        }
+                    }
+                }
+                final int totalAdded = added;
+                isBatchDownloadingCars = false;
+                uiHandler.post(new Runnable() {
+                    @Override public void run() {
+                        btnBatch.setText("Baixar +15 Carros Top 2026 (1 Toque)");
+                        Toast.makeText(ConfigActivity.this,
+                                "Pack Top 2026 concluído! " + totalAdded + " carro(s) adicionados à garagem.",
+                                Toast.LENGTH_LONG).show();
+                        if (activeTab == TAB_GARAGE) selectTab(TAB_GARAGE);
+                    }
+                });
+            }
+        });
     }
 
     private void renderSearchResults(final String queryName, List<CarImageSearcher.SearchResult> found) {

@@ -191,6 +191,13 @@ public class CarCatalog {
                 null
         ));
         list.add(new CarModel(
+                "top20_toyota_corolla_cross",
+                "#20 Toyota Corolla Cross — Azul",
+                "Top 2026 Brasil • SUV Médio • Azul Metálico",
+                R.drawable.car_top20_toyota_corolla_cross,
+                null
+        ));
+        list.add(new CarModel(
                 "top27_toyota_corolla",
                 "#27 Toyota Corolla — Preto",
                 "Top 2026 Brasil • Sedan Médio • Preto Eclipse",
