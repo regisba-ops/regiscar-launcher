@@ -50,8 +50,9 @@ public class ConfigActivity extends Activity {
     public static final int TAB_VEHICLE = 1;
     public static final int TAB_FUEL = 2;
     public static final int TAB_REPORTS = 3;
-    public static final int TAB_SYSTEM = 4;
-    public static final int TAB_UPDATES = 5;
+    public static final int TAB_MAINTENANCE = 4;
+    public static final int TAB_SYSTEM = 5;
+    public static final int TAB_UPDATES = 6;
     private static final int REQ_PICK_WALLPAPER = 505;
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
@@ -171,6 +172,7 @@ public class ConfigActivity extends Activity {
                 "Meu Veículo",
                 "Abastecimentos",
                 "Trajetos & Relatórios",
+                "Manutenção Preventiva",
                 "Sistema & Temas",
                 "Atualizações (GitHub)"
         };
@@ -215,6 +217,7 @@ public class ConfigActivity extends Activity {
         else if (tab == TAB_VEHICLE) buildVehicleTab(body);
         else if (tab == TAB_FUEL) buildFuelTab(body);
         else if (tab == TAB_REPORTS) buildReportsTab(body);
+        else if (tab == TAB_MAINTENANCE) buildMaintenanceTab(body);
         else if (tab == TAB_SYSTEM) buildSystemTab(body);
         else buildUpdatesTab(body);
     }
@@ -940,7 +943,410 @@ public class ConfigActivity extends Activity {
     }
 
     // =========================================================================
-    // TAB 4: SYSTEM & THEMES
+    // TAB 4: PREVENTIVE MAINTENANCE (KM & DATE ALERTS)
+    // =========================================================================
+    private void buildMaintenanceTab(LinearLayout body) {
+        body.addView(makePageHeader("Manutenção Preventiva & Revisões",
+                "Cadastre revisões por km ou data (óleo, filtros, freios, pneus, IPVA) com alerta automático na tela inicial."));
+
+        final TripComputerStore.VehicleProfile v = store.loadVehicle();
+        TripComputerStore.MaintenanceAlertSummary alertSum = store.computeMaintenanceAlerts();
+        List<TripComputerStore.MaintenanceItem> items = store.loadMaintenanceItems();
+        Locale br = new Locale("pt", "BR");
+
+        // 3 KPI Cards
+        LinearLayout kpiRow = new LinearLayout(this);
+        kpiRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        klp.topMargin = dp(10);
+        kpiRow.setLayoutParams(klp);
+
+        String alertVal;
+        String alertSub;
+        int alertColor;
+        if (alertSum.overdueCount > 0) {
+            alertVal = alertSum.overdueCount + " Vencida(s)";
+            alertSub = alertSum.dueSoonCount > 0 ? ("+ " + alertSum.dueSoonCount + " em breve") : alertSum.mostUrgentTitle;
+            alertColor = Color.parseColor("#FF5252");
+        } else if (alertSum.dueSoonCount > 0) {
+            alertVal = alertSum.dueSoonCount + " Em Breve";
+            alertSub = alertSum.mostUrgentTitle;
+            alertColor = Color.parseColor("#FFB74D");
+        } else {
+            alertVal = "Tudo em Dia";
+            alertSub = alertSum.totalCount + " revisão(ões) monitorada(s)";
+            alertColor = Color.parseColor("#2EE59D");
+        }
+
+        kpiRow.addView(makeKpiBox("ODÔMETRO ATUAL",
+                String.format(br, "%.0f km", v.currentOdometerKm),
+                v.model + (TextUtils.isEmpty(v.year) ? "" : (" " + v.year)),
+                palette.accent, false));
+        kpiRow.addView(makeKpiBox("ALERTAS DE REVISÃO", alertVal, alertSub, alertColor, true));
+        kpiRow.addView(makeKpiBox("ÚLTIMOS GASTOS",
+                String.format(br, "R$ %.2f", alertSum.totalSpent),
+                "Soma dos últimos valores",
+                palette.textPrimary, true));
+        body.addView(kpiRow);
+
+        // Action Buttons Row
+        LinearLayout actRow = new LinearLayout(this);
+        actRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams arlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        arlp.topMargin = dp(10);
+        arlp.bottomMargin = dp(12);
+        actRow.setLayoutParams(arlp);
+
+        Button btnAdd = makeBtn("+ Cadastrar Manutenção / Revisão", palette.accent, Color.parseColor("#0A0E14"));
+        btnAdd.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f));
+        btnAdd.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) { openMaintenanceEditorDialog(null); }
+        });
+        actRow.addView(btnAdd);
+
+        Button btnSeed = makeBtn("Carregar Checklist Padrão", palette.btnBg, palette.accent2);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f);
+        slp.leftMargin = dp(8);
+        btnSeed.setLayoutParams(slp);
+        btnSeed.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                new AlertDialog.Builder(ConfigActivity.this)
+                        .setTitle("Carregar Checklist Padrão?")
+                        .setMessage("Adiciona 5 revisões essenciais (Óleo, Filtros, Rodízio, Freios e IPVA) calculadas a partir do odômetro atual ("
+                                + String.format(new Locale("pt", "BR"), "%.0f km", v.currentOdometerKm) + ").")
+                        .setPositiveButton("Adicionar 5 Itens", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                store.seedDefaultMaintenanceChecklist();
+                                Toast.makeText(ConfigActivity.this, "Checklist padrão adicionado!", Toast.LENGTH_SHORT).show();
+                                selectTab(TAB_MAINTENANCE);
+                            }
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            }
+        });
+        actRow.addView(btnSeed);
+        body.addView(actRow);
+
+        if (items.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Nenhuma manutenção cadastrada ainda.\nToque em 'Carregar Checklist Padrão' para começar em 1 toque ou '+ Cadastrar Manutenção' para criar a sua!");
+            empty.setTextColor(palette.textSecondary);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(12), dp(24), dp(12), dp(12));
+            body.addView(empty);
+            return;
+        }
+
+        SimpleDateFormat df = new SimpleDateFormat("dd/MM/yyyy", br);
+        long now = System.currentTimeMillis();
+        for (final TripComputerStore.MaintenanceItem m : items) {
+            int st = TripComputerStore.computeMaintenanceStatus(m, v.currentOdometerKm);
+            int borderColor = (st == TripComputerStore.MaintenanceItem.STATUS_OVERDUE) ? Color.parseColor("#FF5252")
+                    : (st == TripComputerStore.MaintenanceItem.STATUS_DUE_SOON ? Color.parseColor("#FFB74D") : palette.cardStroke);
+
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(14), dp(10), dp(14), dp(10));
+            card.setBackground(makeRounded(palette.bg, borderColor, 12, st > 0 ? 2 : 1));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.bottomMargin = dp(8);
+            card.setLayoutParams(clp);
+
+            // Top Row: Title + Badge + Action Buttons
+            LinearLayout topRow = new LinearLayout(this);
+            topRow.setOrientation(LinearLayout.HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            LinearLayout leftInfo = new LinearLayout(this);
+            leftInfo.setOrientation(LinearLayout.VERTICAL);
+            leftInfo.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            LinearLayout titleLine = new LinearLayout(this);
+            titleLine.setOrientation(LinearLayout.HORIZONTAL);
+            titleLine.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView tvT = new TextView(this);
+            tvT.setText(m.title);
+            tvT.setTextColor(palette.textPrimary);
+            tvT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            tvT.setTypeface(null, Typeface.BOLD);
+            titleLine.addView(tvT);
+
+            TextView badge = new TextView(this);
+            if (st == TripComputerStore.MaintenanceItem.STATUS_OVERDUE) {
+                badge.setText(" VENCIDA ");
+                badge.setTextColor(Color.WHITE);
+                badge.setBackground(makeRounded(Color.parseColor("#D32F2F"), Color.parseColor("#FF5252"), 8, 1));
+            } else if (st == TripComputerStore.MaintenanceItem.STATUS_DUE_SOON) {
+                badge.setText(" EM BREVE ");
+                badge.setTextColor(Color.parseColor("#0A0E14"));
+                badge.setBackground(makeRounded(Color.parseColor("#FFB74D"), Color.parseColor("#FFB74D"), 8, 1));
+            } else {
+                badge.setText(" EM DIA ");
+                badge.setTextColor(Color.parseColor("#0A0E14"));
+                badge.setBackground(makeRounded(Color.parseColor("#2EE59D"), Color.parseColor("#2EE59D"), 8, 1));
+            }
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            badge.setTypeface(null, Typeface.BOLD);
+            badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bLp.leftMargin = dp(8);
+            badge.setLayoutParams(bLp);
+            titleLine.addView(badge);
+            leftInfo.addView(titleLine);
+
+            // Status detail line (km & date remaining)
+            StringBuilder detail = new StringBuilder();
+            if (m.nextDueKm > 0) {
+                double remKm = m.nextDueKm - v.currentOdometerKm;
+                if (remKm <= 0) {
+                    detail.append(String.format(br, "Venceu há %.0f km (meta %.0f km)", Math.abs(remKm), m.nextDueKm));
+                } else {
+                    detail.append(String.format(br, "Faltam %.0f km (em %.0f km)", remKm, m.nextDueKm));
+                }
+            }
+            if (m.nextDueDateMs > 0) {
+                if (detail.length() > 0) detail.append("   •   ");
+                long remDays = (m.nextDueDateMs - now) / 86400000L;
+                if (remDays <= 0) {
+                    detail.append("Venceu em " + df.format(new Date(m.nextDueDateMs)));
+                } else {
+                    detail.append("Data: " + df.format(new Date(m.nextDueDateMs)) + " (" + remDays + " dias)");
+                }
+            }
+            if (m.lastCost > 0) {
+                if (detail.length() > 0) detail.append("   •   ");
+                detail.append(String.format(br, "Último: R$ %.2f", m.lastCost));
+            }
+
+            TextView tvDet = new TextView(this);
+            tvDet.setText(detail.length() > 0 ? detail.toString() : ("Categoria: " + m.category));
+            tvDet.setTextColor(st == TripComputerStore.MaintenanceItem.STATUS_OVERDUE ? Color.parseColor("#FF8A80")
+                    : (st == TripComputerStore.MaintenanceItem.STATUS_DUE_SOON ? Color.parseColor("#FFD180") : palette.textSecondary));
+            tvDet.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tvDet.setPadding(0, dp(3), 0, 0);
+            leftInfo.addView(tvDet);
+
+            if (!TextUtils.isEmpty(m.notes)) {
+                TextView tvN = new TextView(this);
+                tvN.setText(m.category + " • " + m.notes);
+                tvN.setTextColor(palette.textSecondary);
+                tvN.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                tvN.setPadding(0, dp(2), 0, 0);
+                leftInfo.addView(tvN);
+            }
+            topRow.addView(leftInfo);
+
+            Button bDone = makeBtn("✓ Feita", Color.parseColor("#0F2D24"), Color.parseColor("#2EE59D"));
+            bDone.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(84), dp(36));
+            dLp.leftMargin = dp(8);
+            bDone.setLayoutParams(dLp);
+            bDone.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View vw) { openMarkMaintenanceDoneDialog(m); }
+            });
+            topRow.addView(bDone);
+
+            Button bEdit = makeBtn("Editar", palette.btnBg, palette.textPrimary);
+            bEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(dp(68), dp(36));
+            eLp.leftMargin = dp(6);
+            bEdit.setLayoutParams(eLp);
+            bEdit.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View vw) { openMaintenanceEditorDialog(m); }
+            });
+            topRow.addView(bEdit);
+
+            Button bDel = makeBtn("✕", palette.btnBg, Color.parseColor("#FF5252"));
+            bDel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams xLp = new LinearLayout.LayoutParams(dp(38), dp(36));
+            xLp.leftMargin = dp(6);
+            bDel.setLayoutParams(xLp);
+            bDel.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View vw) {
+                    store.deleteMaintenanceItem(m.id);
+                    Toast.makeText(ConfigActivity.this, "Removido: " + m.title, Toast.LENGTH_SHORT).show();
+                    selectTab(TAB_MAINTENANCE);
+                }
+            });
+            topRow.addView(bDel);
+
+            card.addView(topRow);
+            body.addView(card);
+        }
+    }
+
+    private void openMarkMaintenanceDoneDialog(final TripComputerStore.MaintenanceItem m) {
+        final TripComputerStore.VehicleProfile v = store.loadVehicle();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(8));
+
+        final EditText etCost = makeNumberInput("Valor pago R$ (opcional)", true);
+        if (m.lastCost > 0) etCost.setText(String.format(Locale.US, "%.2f", m.lastCost));
+        box.addView(makeLabeledField("Valor pago na revisão (R$)", etCost));
+
+        new AlertDialog.Builder(this)
+                .setTitle("Confirmar Revisão Feita Hoje")
+                .setMessage("Marcar \"" + m.title + "\" como realizada hoje com odômetro "
+                        + String.format(new Locale("pt", "BR"), "%.0f km", v.currentOdometerKm)
+                        + "?\nO próximo vencimento será recalculado automaticamente.")
+                .setView(box)
+                .setPositiveButton("Confirmar ✓", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        double cost = parseDoubleSafe(etCost.getText().toString(), 0);
+                        store.markMaintenanceDoneToday(m.id, cost);
+                        Toast.makeText(ConfigActivity.this, "Revisão renovada!", Toast.LENGTH_SHORT).show();
+                        selectTab(TAB_MAINTENANCE);
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void openMaintenanceEditorDialog(final TripComputerStore.MaintenanceItem existing) {
+        final TripComputerStore.VehicleProfile v = store.loadVehicle();
+        final SimpleDateFormat df = new SimpleDateFormat("dd/MM/yyyy", new Locale("pt", "BR"));
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(10), dp(16), dp(10));
+        box.setBackgroundColor(palette.bg);
+        sv.addView(box);
+
+        final EditText etTitle = makeInput("Ex: Troca de Óleo do Motor");
+        final EditText etIntKm = makeNumberInput("Ex: 10000 (0 = sem km)", true);
+        final EditText etNextKm = makeNumberInput("Ex: " + Math.round(v.currentOdometerKm + 10000), true);
+        final EditText etIntMonths = makeNumberInput("Ex: 6 (0 = sem data)", false);
+        final EditText etNextDate = makeInput("dd/MM/yyyy");
+        final EditText etCost = makeNumberInput("Ex: 280.00", true);
+        final EditText etNotes = makeInput("Ex: Óleo 5W30 sintético, oficina...");
+
+        final String[] chosenCat = new String[]{existing != null ? existing.category : "Motor"};
+
+        if (existing == null) {
+            Button bTemplates = makeBtn("Modelos Prontos (Preencher em 1 toque)", palette.btnBg, palette.accent2);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            tlp.bottomMargin = dp(8);
+            bTemplates.setLayoutParams(tlp);
+            bTemplates.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View vw) {
+                    final String[] labels = new String[]{
+                            "Troca de Óleo + Filtro (10.000 km / 6 meses)",
+                            "Filtro de Ar e Cabine (10.000 km / 12 meses)",
+                            "Rodízio e Alinhamento (10.000 km / 6 meses)",
+                            "Pastilhas e Fluido de Freio (25.000 km / 12 meses)",
+                            "Correia Dentada / Velas (50.000 km / 36 meses)",
+                            "Bateria 12V (24 meses)",
+                            "IPVA / Licenciamento Anual (12 meses)"
+                    };
+                    final Object[][] vals = new Object[][]{
+                            {"Troca de Óleo + Filtro", "Motor", 10000.0, 6},
+                            {"Filtro de Ar e Cabine", "Motor", 10000.0, 12},
+                            {"Rodízio e Alinhamento", "Pneus", 10000.0, 6},
+                            {"Pastilhas e Fluido de Freio", "Freios", 25000.0, 12},
+                            {"Correia Dentada / Velas", "Motor", 50000.0, 36},
+                            {"Bateria 12V", "Geral", 0.0, 24},
+                            {"IPVA / Licenciamento Anual", "Documentos", 0.0, 12}
+                    };
+                    new AlertDialog.Builder(ConfigActivity.this)
+                            .setTitle("Escolher Modelo Pronto")
+                            .setItems(labels, new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int which) {
+                                    etTitle.setText((String) vals[which][0]);
+                                    chosenCat[0] = (String) vals[which][1];
+                                    double ikm = (Double) vals[which][2];
+                                    int imon = (Integer) vals[which][3];
+                                    etIntKm.setText(ikm > 0 ? String.format(Locale.US, "%.0f", ikm) : "0");
+                                    etNextKm.setText(ikm > 0 ? String.format(Locale.US, "%.0f", v.currentOdometerKm + ikm) : "");
+                                    etIntMonths.setText(String.valueOf(imon));
+                                    etNextDate.setText(imon > 0 ? df.format(new Date(TripComputerStore.addMonths(System.currentTimeMillis(), imon))) : "");
+                                }
+                            })
+                            .show();
+                }
+            });
+            box.addView(bTemplates);
+        } else {
+            etTitle.setText(existing.title);
+            if (existing.intervalKm > 0) etIntKm.setText(String.format(Locale.US, "%.0f", existing.intervalKm));
+            if (existing.nextDueKm > 0) etNextKm.setText(String.format(Locale.US, "%.0f", existing.nextDueKm));
+            if (existing.intervalMonths > 0) etIntMonths.setText(String.valueOf(existing.intervalMonths));
+            if (existing.nextDueDateMs > 0) etNextDate.setText(df.format(new Date(existing.nextDueDateMs)));
+            if (existing.lastCost > 0) etCost.setText(String.format(Locale.US, "%.2f", existing.lastCost));
+            etNotes.setText(existing.notes);
+        }
+
+        box.addView(makeLabeledField("Nome da Manutenção / Revisão", etTitle));
+
+        LinearLayout catRow = new LinearLayout(this);
+        catRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        crLp.topMargin = dp(8);
+        catRow.setLayoutParams(crLp);
+        renderFuelSelector(catRow, new String[]{"Motor", "Freios", "Pneus", "Documentos", "Geral"}, chosenCat);
+        box.addView(catRow);
+
+        box.addView(makeFormPair("Intervalo (km)", etIntKm, "Próximo Vencimento (km)", etNextKm));
+        box.addView(makeFormPair("Intervalo (meses)", etIntMonths, "Próxima Data (dd/MM/aaaa)", etNextDate));
+        box.addView(makeFormPair("Último Valor Pago (R$)", etCost, "Observações", etNotes));
+
+        new AlertDialog.Builder(this)
+                .setTitle(existing == null ? "Nova Manutenção Preventiva" : "Editar Manutenção")
+                .setView(sv)
+                .setPositiveButton("Salvar", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        String title = etTitle.getText().toString().trim();
+                        if (title.isEmpty()) {
+                            Toast.makeText(ConfigActivity.this, "Informe o nome da manutenção", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        TripComputerStore.MaintenanceItem item = (existing != null) ? existing : new TripComputerStore.MaintenanceItem();
+                        item.title = title;
+                        item.category = chosenCat[0];
+                        item.intervalKm = Math.max(0, parseDoubleSafe(etIntKm.getText().toString(), 0));
+                        double nKm = parseDoubleSafe(etNextKm.getText().toString(), 0);
+                        if (nKm <= 0 && item.intervalKm > 0) nKm = v.currentOdometerKm + item.intervalKm;
+                        item.nextDueKm = nKm;
+                        item.intervalMonths = Math.max(0, (int) Math.round(parseDoubleSafe(etIntMonths.getText().toString(), 0)));
+                        long parsedDate = parseDateSafe(etNextDate.getText().toString());
+                        if (parsedDate <= 0 && item.intervalMonths > 0) {
+                            parsedDate = TripComputerStore.addMonths(System.currentTimeMillis(), item.intervalMonths);
+                        }
+                        item.nextDueDateMs = parsedDate;
+                        item.lastCost = Math.max(0, parseDoubleSafe(etCost.getText().toString(), 0));
+                        item.notes = etNotes.getText().toString().trim();
+                        if (item.lastDateMs <= 0) item.lastDateMs = System.currentTimeMillis();
+                        if (item.lastKm <= 0) item.lastKm = v.currentOdometerKm;
+
+                        store.saveMaintenanceItem(item);
+                        Toast.makeText(ConfigActivity.this, "Manutenção salva!", Toast.LENGTH_SHORT).show();
+                        selectTab(TAB_MAINTENANCE);
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private long parseDateSafe(String s) {
+        if (TextUtils.isEmpty(s)) return 0;
+        try {
+            Date d = new SimpleDateFormat("dd/MM/yyyy", new Locale("pt", "BR")).parse(s.trim());
+            return d != null ? d.getTime() : 0;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    // =========================================================================
+    // TAB 5: SYSTEM & THEMES
     // =========================================================================
     private void buildSystemTab(LinearLayout body) {
         body.addView(makePageHeader("Sistema, Temas & Arquivos",

@@ -398,6 +398,9 @@ public class MainActivity extends Activity {
         if (miniWebView != null) { try { miniWebView.onResume(); } catch (Exception ignored) {} }
         if (navWebView != null) { try { navWebView.onResume(); } catch (Exception ignored) {} }
         updateCenterAudioWidget();
+        if (tripTracker == null || !tripTracker.isActive()) {
+            updateBordoPill(0, 0, false);
+        }
         if (MediaSlotConfig.AUDIO_MP3.equals(mediaSlots.getAudioMode())) {
             requestRegisCarPlayerState();
         }
@@ -929,8 +932,16 @@ public class MainActivity extends Activity {
         tvBordoPill = makeTopPill("Bordo", palette.cardBg, palette.accent2);
         addMarginStart(tvBordoPill, 6);
         tvBordoPill.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_REPORTS); }
+            @Override public void onClick(View v) {
+                TripComputerStore.MaintenanceAlertSummary ma = tripStore != null ? tripStore.computeMaintenanceAlerts() : null;
+                if (ma != null && (ma.overdueCount > 0 || ma.dueSoonCount > 0)) {
+                    openConfigScreen(ConfigActivity.TAB_MAINTENANCE);
+                } else {
+                    openConfigScreen(ConfigActivity.TAB_REPORTS);
+                }
+            }
         });
+        updateBordoPill(0, 0, false);
         topBar.addView(tvBordoPill);
 
         tvConfigBtn = makeTopPill("Config.", palette.cardBg, palette.textPrimary);
@@ -3133,8 +3144,23 @@ public class MainActivity extends Activity {
         if (active) {
             tvBordoPill.setText(String.format(new Locale("pt", "BR"), "Em trajeto: %.1f km • %s",
                     distKm, TripComputerStore.formatDuration(durSec)));
+            tvBordoPill.setTextColor(palette.accent2);
+            tvBordoPill.setBackground(makeRounded(palette.cardBg, palette.accent2, 14, 1));
         } else {
-            tvBordoPill.setText("Bordo");
+            TripComputerStore.MaintenanceAlertSummary ma = tripStore != null ? tripStore.computeMaintenanceAlerts() : null;
+            if (ma != null && ma.overdueCount > 0) {
+                tvBordoPill.setText("Revisão! (" + ma.overdueCount + ")");
+                tvBordoPill.setTextColor(Color.parseColor("#FF6B6B"));
+                tvBordoPill.setBackground(makeRounded(Color.parseColor("#2A1218"), Color.parseColor("#FF5252"), 14, 1));
+            } else if (ma != null && ma.dueSoonCount > 0) {
+                tvBordoPill.setText("Revisão (" + ma.dueSoonCount + ")");
+                tvBordoPill.setTextColor(Color.parseColor("#FFB74D"));
+                tvBordoPill.setBackground(makeRounded(Color.parseColor("#2A2115"), Color.parseColor("#FFB74D"), 14, 1));
+            } else {
+                tvBordoPill.setText("Bordo");
+                tvBordoPill.setTextColor(palette.accent2);
+                tvBordoPill.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 14, 1));
+            }
         }
     }
 

@@ -14,6 +14,9 @@ import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -69,6 +72,32 @@ public class TripComputerStore {
         public int tripCount = 0;
     }
 
+    public static class MaintenanceItem {
+        public static final int STATUS_OK = 0;
+        public static final int STATUS_DUE_SOON = 1;
+        public static final int STATUS_OVERDUE = 2;
+
+        public long id;
+        public String title = "";
+        public String category = "Motor"; // Motor, Freios, Pneus, Documentos, Geral
+        public double lastKm = 0;
+        public double intervalKm = 0;
+        public double nextDueKm = 0;
+        public long lastDateMs = 0;
+        public int intervalMonths = 0;
+        public long nextDueDateMs = 0;
+        public double lastCost = 0;
+        public String notes = "";
+    }
+
+    public static class MaintenanceAlertSummary {
+        public int overdueCount = 0;
+        public int dueSoonCount = 0;
+        public int totalCount = 0;
+        public double totalSpent = 0;
+        public String mostUrgentTitle = "";
+    }
+
     private final Context ctx;
 
     public TripComputerStore(Context ctx) {
@@ -91,6 +120,7 @@ public class TripComputerStore {
     private File getVehicleFile() { return new File(getStorageDir(), "veiculo.json"); }
     private File getFuelFile() { return new File(getStorageDir(), "abastecimentos.json"); }
     private File getTripsFile() { return new File(getStorageDir(), "trajetos.json"); }
+    private File getMaintenanceFile() { return new File(getStorageDir(), "manutencoes.json"); }
 
     // --- VEHICLE PROFILE ---
     public VehicleProfile loadVehicle() {
@@ -298,6 +328,179 @@ public class TripComputerStore {
         }
     }
 
+    // --- PREVENTIVE MAINTENANCE ---
+    public List<MaintenanceItem> loadMaintenanceItems() {
+        List<MaintenanceItem> list = new ArrayList<MaintenanceItem>();
+        String raw = readText(getMaintenanceFile());
+        if (TextUtils.isEmpty(raw)) return list;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                MaintenanceItem m = new MaintenanceItem();
+                m.id = o.optLong("id", i + 1);
+                m.title = o.optString("title", "");
+                m.category = o.optString("category", "Geral");
+                m.lastKm = o.optDouble("lastKm", 0);
+                m.intervalKm = o.optDouble("intervalKm", 0);
+                m.nextDueKm = o.optDouble("nextDueKm", 0);
+                m.lastDateMs = o.optLong("lastDateMs", 0);
+                m.intervalMonths = o.optInt("intervalMonths", 0);
+                m.nextDueDateMs = o.optLong("nextDueDateMs", 0);
+                m.lastCost = o.optDouble("lastCost", 0);
+                m.notes = o.optString("notes", "");
+                list.add(m);
+            }
+        } catch (Exception ignored) {
+        }
+        final double odo = loadVehicle().currentOdometerKm;
+        Collections.sort(list, new Comparator<MaintenanceItem>() {
+            @Override
+            public int compare(MaintenanceItem a, MaintenanceItem b) {
+                int sa = computeMaintenanceStatus(a, odo);
+                int sb = computeMaintenanceStatus(b, odo);
+                if (sa != sb) return sb - sa; // OVERDUE (2) -> DUE_SOON (1) -> OK (0)
+                return a.title.compareToIgnoreCase(b.title);
+            }
+        });
+        return list;
+    }
+
+    public void saveMaintenanceItem(MaintenanceItem item) {
+        List<MaintenanceItem> list = loadMaintenanceItems();
+        if (item.id <= 0) item.id = System.currentTimeMillis();
+        boolean replaced = false;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).id == item.id) {
+                list.set(i, item);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) list.add(item);
+        writeMaintenanceItems(list);
+    }
+
+    public void deleteMaintenanceItem(long id) {
+        List<MaintenanceItem> list = loadMaintenanceItems();
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (list.get(i).id == id) list.remove(i);
+        }
+        writeMaintenanceItems(list);
+    }
+
+    public void markMaintenanceDoneToday(long id, double costPaid) {
+        List<MaintenanceItem> list = loadMaintenanceItems();
+        double odo = loadVehicle().currentOdometerKm;
+        long now = System.currentTimeMillis();
+        for (MaintenanceItem m : list) {
+            if (m.id == id) {
+                m.lastKm = odo;
+                m.lastDateMs = now;
+                if (m.intervalKm > 0) m.nextDueKm = odo + m.intervalKm;
+                if (m.intervalMonths > 0) m.nextDueDateMs = addMonths(now, m.intervalMonths);
+                if (costPaid > 0) m.lastCost = costPaid;
+                break;
+            }
+        }
+        writeMaintenanceItems(list);
+    }
+
+    public void seedDefaultMaintenanceChecklist() {
+        double odo = loadVehicle().currentOdometerKm;
+        long now = System.currentTimeMillis();
+        long baseId = System.currentTimeMillis();
+        Object[][] defs = new Object[][]{
+                {"Troca de Óleo do Motor + Filtro", "Motor", 10000.0, 6, "Óleo sintético recomendado pelo fabricante"},
+                {"Filtro de Ar & Filtro de Cabine", "Motor", 10000.0, 12, "Melhora consumo e ar-condicionado"},
+                {"Rodízio, Alinhamento & Balanceamento", "Pneus", 10000.0, 6, "Prolonga vida útil dos pneus"},
+                {"Revisão de Pastilhas e Fluido de Freio", "Freios", 25000.0, 12, "Verificação de segurança"},
+                {"IPVA / Licenciamento Anual", "Documentos", 0.0, 12, "Documentação obrigatória anual"}
+        };
+        List<MaintenanceItem> list = loadMaintenanceItems();
+        for (int i = 0; i < defs.length; i++) {
+            MaintenanceItem m = new MaintenanceItem();
+            m.id = baseId + i;
+            m.title = (String) defs[i][0];
+            m.category = (String) defs[i][1];
+            m.intervalKm = (Double) defs[i][2];
+            m.intervalMonths = (Integer) defs[i][3];
+            m.notes = (String) defs[i][4];
+            m.lastKm = odo;
+            m.lastDateMs = now;
+            m.nextDueKm = m.intervalKm > 0 ? (odo + m.intervalKm) : 0;
+            m.nextDueDateMs = m.intervalMonths > 0 ? addMonths(now, m.intervalMonths) : 0;
+            list.add(m);
+        }
+        writeMaintenanceItems(list);
+    }
+
+    public static long addMonths(long fromMs, int months) {
+        Calendar cal = Calendar.getInstance();
+        cal.setTimeInMillis(fromMs);
+        cal.add(Calendar.MONTH, months);
+        return cal.getTimeInMillis();
+    }
+
+    public static int computeMaintenanceStatus(MaintenanceItem m, double currentOdoKm) {
+        if (m == null) return MaintenanceItem.STATUS_OK;
+        int status = MaintenanceItem.STATUS_OK;
+        if (m.nextDueKm > 0) {
+            double remKm = m.nextDueKm - currentOdoKm;
+            if (remKm <= 0) status = Math.max(status, MaintenanceItem.STATUS_OVERDUE);
+            else if (remKm <= 1000.0) status = Math.max(status, MaintenanceItem.STATUS_DUE_SOON);
+        }
+        if (m.nextDueDateMs > 0) {
+            long remDays = (m.nextDueDateMs - System.currentTimeMillis()) / 86400000L;
+            if (remDays <= 0) status = Math.max(status, MaintenanceItem.STATUS_OVERDUE);
+            else if (remDays <= 30) status = Math.max(status, MaintenanceItem.STATUS_DUE_SOON);
+        }
+        return status;
+    }
+
+    public MaintenanceAlertSummary computeMaintenanceAlerts() {
+        MaintenanceAlertSummary sum = new MaintenanceAlertSummary();
+        double odo = loadVehicle().currentOdometerKm;
+        List<MaintenanceItem> items = loadMaintenanceItems();
+        sum.totalCount = items.size();
+        for (MaintenanceItem m : items) {
+            sum.totalSpent += m.lastCost;
+            int st = computeMaintenanceStatus(m, odo);
+            if (st == MaintenanceItem.STATUS_OVERDUE) {
+                sum.overdueCount++;
+                if (sum.mostUrgentTitle.isEmpty()) sum.mostUrgentTitle = m.title;
+            } else if (st == MaintenanceItem.STATUS_DUE_SOON) {
+                sum.dueSoonCount++;
+                if (sum.mostUrgentTitle.isEmpty()) sum.mostUrgentTitle = m.title;
+            }
+        }
+        return sum;
+    }
+
+    private void writeMaintenanceItems(List<MaintenanceItem> list) {
+        try {
+            JSONArray arr = new JSONArray();
+            for (MaintenanceItem m : list) {
+                JSONObject o = new JSONObject();
+                o.put("id", m.id);
+                o.put("title", m.title);
+                o.put("category", m.category);
+                o.put("lastKm", m.lastKm);
+                o.put("intervalKm", m.intervalKm);
+                o.put("nextDueKm", m.nextDueKm);
+                o.put("lastDateMs", m.lastDateMs);
+                o.put("intervalMonths", m.intervalMonths);
+                o.put("nextDueDateMs", m.nextDueDateMs);
+                o.put("lastCost", m.lastCost);
+                o.put("notes", m.notes);
+                arr.put(o);
+            }
+            writeText(getMaintenanceFile(), arr.toString(2));
+        } catch (Exception ignored) {
+        }
+    }
+
     // --- SUMMARY & REPORTS ---
     public ConsumptionSummary computeSummary() {
         ConsumptionSummary s = new ConsumptionSummary();
@@ -390,6 +593,21 @@ public class TripComputerStore {
                 txt.append(String.format(br, "%s -> %s | %.2f km | %s | Vel.Med %.0f km/h\n",
                         df.format(new Date(t.startTimeMs)), df.format(new Date(t.endTimeMs)),
                         t.distanceKm, formatDuration(t.durationSec), t.avgSpeedKmh));
+            }
+
+            List<MaintenanceItem> maints = loadMaintenanceItems();
+            if (!maints.isEmpty()) {
+                SimpleDateFormat dOnly = new SimpleDateFormat("dd/MM/yyyy", br);
+                txt.append("\n--- MANUTENCOES PREVENTIVAS ---\n");
+                for (MaintenanceItem m : maints) {
+                    int st = computeMaintenanceStatus(m, v.currentOdometerKm);
+                    String stTxt = st == MaintenanceItem.STATUS_OVERDUE ? "VENCIDA"
+                            : (st == MaintenanceItem.STATUS_DUE_SOON ? "PROXIMA" : "EM DIA");
+                    String dueKm = m.nextDueKm > 0 ? String.format(br, "%.0f km", m.nextDueKm) : "-";
+                    String dueDt = m.nextDueDateMs > 0 ? dOnly.format(new Date(m.nextDueDateMs)) : "-";
+                    txt.append(String.format(br, "[%s] %s | Prox. km: %s | Prox. data: %s | Ult. valor: R$ %.2f\n",
+                            stTxt, m.title, dueKm, dueDt, m.lastCost));
+                }
             }
             File reportFile = new File(getStorageDir(), "relatorio_regiscar.txt");
             writeText(reportFile, txt.toString());
