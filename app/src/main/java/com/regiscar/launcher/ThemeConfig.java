@@ -11,6 +11,11 @@ public class ThemeConfig {
     public static final String DAY_NIGHT_DAY = "day";
     public static final String DAY_NIGHT_NIGHT = "night";
 
+    public static final String LAYOUT_3_CARDS = "3_cards";
+    public static final String LAYOUT_2_CARDS = "2_cards";
+    public static final String DUAL_TAB_AUDIO = "audio";
+    public static final String DUAL_TAB_VIDEO = "video";
+
     public static class ThemePalette {
         public final String id;
         public final String name;
@@ -120,7 +125,25 @@ public class ThemeConfig {
 
     public String getEffectiveStateKey() {
         return getCurrent().id + "|" + getDayNightMode() + "|" + (isCurrentlyDayMode() ? "D" : "N")
-                + "|" + getSpeedoStyle() + "|" + getWallpaperPreset();
+                + "|" + getSpeedoStyle() + "|" + getWallpaperPreset() + "|" + getHomeLayout();
+    }
+
+    public String getHomeLayout() {
+        return prefs.getString("home_layout", LAYOUT_3_CARDS);
+    }
+
+    public void setHomeLayout(String layout) {
+        String val = LAYOUT_2_CARDS.equals(layout) ? LAYOUT_2_CARDS : LAYOUT_3_CARDS;
+        prefs.edit().putString("home_layout", val).apply();
+    }
+
+    public String getDualRightTab() {
+        return prefs.getString("dual_right_tab", DUAL_TAB_AUDIO);
+    }
+
+    public void setDualRightTab(String tab) {
+        String val = DUAL_TAB_VIDEO.equals(tab) ? DUAL_TAB_VIDEO : DUAL_TAB_AUDIO;
+        prefs.edit().putString("dual_right_tab", val).apply();
     }
 
     public ThemePalette cycleNext() {

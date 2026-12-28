@@ -187,6 +187,8 @@ public class MainActivity extends Activity {
     private LinearLayout videoActionBar;
     private TextView tvVolumeLabel;
     private Button btnMuteCtrl;
+    private LinearLayout dualCenterCardRef, dualRightCardRef;
+    private Button btnDualAudioTab, btnDualVideoTab;
     private int nwdCurVolume = -1;
     private boolean nwdIsMuted = false;
     private LinearLayout dockRow;
@@ -1233,9 +1235,15 @@ public class MainActivity extends Activity {
         crLp.bottomMargin = dp(12);
         cardsRow.setLayoutParams(crLp);
 
+        final boolean isTwoCol = ThemeConfig.LAYOUT_2_CARDS.equals(themeConfig.getHomeLayout());
+        dualCenterCardRef = null;
+        dualRightCardRef = null;
+        btnDualAudioTab = null;
+        btnDualVideoTab = null;
+
         // --- CARD 1: SWITCHABLE CAR / WAZE / GOOGLE MAPS + SPEEDOMETER ---
         LinearLayout leftCard = makeDashCard();
-        leftCard.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        leftCard.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, isTwoCol ? 0.88f : 1f));
         leftCard.setGravity(Gravity.CENTER_HORIZONTAL);
 
         // Card 1 top header row
@@ -1384,7 +1392,8 @@ public class MainActivity extends Activity {
         nowPlayingRow.setBackground(makeRounded(palette.bg, palette.cardStroke, 14, 1));
 
         FrameLayout logoFrame = new FrameLayout(this);
-        LinearLayout.LayoutParams lfLp = new LinearLayout.LayoutParams(dp(104), dp(104));
+        int logoBoxDp = isTwoCol ? dp(82) : dp(104);
+        LinearLayout.LayoutParams lfLp = new LinearLayout.LayoutParams(logoBoxDp, logoBoxDp);
         logoFrame.setLayoutParams(lfLp);
         logoFrame.setBackground(makeRounded(palette.cardBg, palette.accent, 16, 2));
         logoFrame.setPadding(dp(6), dp(6), dp(6), dp(6));
@@ -1568,7 +1577,9 @@ public class MainActivity extends Activity {
         volRow.addView(bVolUp);
         centerCard.addView(volRow);
 
-        cardsRow.addView(centerCard);
+        if (!isTwoCol) {
+            cardsRow.addView(centerCard);
+        }
 
         // --- CARD 3: LARGE DEDICATED MINI-VIDEO WINDOW ---
         LinearLayout rightCard = makeDashCard();
@@ -1622,7 +1633,91 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
         rightCard.addView(videoActionBar);
 
-        cardsRow.addView(rightCard);
+        if (!isTwoCol) {
+            cardsRow.addView(rightCard);
+        } else {
+            // 2-DIVISION WIDE LAYOUT: Right half combines Audio & Video with a crisp 1-tap top switcher!
+            LinearLayout vidVolRow = new LinearLayout(this);
+            vidVolRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams vvrLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+            vvrLp.topMargin = dp(6);
+            vidVolRow.setLayoutParams(vvrLp);
+
+            Button bvDn = makeCompactBtn("Vol -", palette.btnBg, palette.textPrimary);
+            bvDn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            bvDn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { adjustVolume(AudioManager.ADJUST_LOWER); } });
+
+            Button bvMu = makeCompactBtn("Mudo", palette.btnBg, palette.accent2);
+            LinearLayout.LayoutParams bvmLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            bvmLp.leftMargin = dp(6); bvmLp.rightMargin = dp(6);
+            bvMu.setLayoutParams(bvmLp);
+            bvMu.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleMute(); } });
+
+            Button bvUp = makeCompactBtn("Vol +", palette.btnBg, palette.accent);
+            bvUp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            bvUp.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { adjustVolume(AudioManager.ADJUST_RAISE); } });
+
+            vidVolRow.addView(bvDn);
+            vidVolRow.addView(bvMu);
+            vidVolRow.addView(bvUp);
+            rightCard.addView(vidVolRow);
+
+            LinearLayout dualRightCard = makeDashCard();
+            LinearLayout.LayoutParams drcLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.12f);
+            drcLp.leftMargin = dp(12);
+            dualRightCard.setLayoutParams(drcLp);
+
+            // Top Segmented Switcher: Áudio & Controles | Vídeos & TV
+            LinearLayout switcher = new LinearLayout(this);
+            switcher.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            swLp.bottomMargin = dp(10);
+            switcher.setLayoutParams(swLp);
+
+            btnDualAudioTab = makeTileBtn("♪ Áudio & Controles", palette.accent, palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14"));
+            btnDualAudioTab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            btnDualAudioTab.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            btnDualAudioTab.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchDualRightTab(ThemeConfig.DUAL_TAB_AUDIO); }
+            });
+
+            btnDualVideoTab = makeTileBtn("▶ Vídeos & TV", palette.btnBg, palette.textPrimary);
+            btnDualVideoTab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            LinearLayout.LayoutParams dvtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            dvtLp.leftMargin = dp(8);
+            btnDualVideoTab.setLayoutParams(dvtLp);
+            btnDualVideoTab.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchDualRightTab(ThemeConfig.DUAL_TAB_VIDEO); }
+            });
+
+            switcher.addView(btnDualAudioTab);
+            switcher.addView(btnDualVideoTab);
+            dualRightCard.addView(switcher);
+
+            // Strip inner card chrome so both fit flush inside the unified right card
+            centerCard.setBackground(null);
+            centerCard.setPadding(0, 0, 0, 0);
+            centerCard.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            rightCard.setBackground(null);
+            rightCard.setPadding(0, 0, 0, 0);
+            rightCard.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            FrameLayout dualBody = new FrameLayout(this);
+            dualBody.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            dualBody.addView(centerCard);
+            dualBody.addView(rightCard);
+            dualRightCard.addView(dualBody);
+
+            dualCenterCardRef = centerCard;
+            dualRightCardRef = rightCard;
+            cardsRow.addView(dualRightCard);
+            switchDualRightTab(themeConfig.getDualRightTab());
+        }
 
         renderMiniVideoSlot();
 
@@ -3723,6 +3818,7 @@ public class MainActivity extends Activity {
             String url = "https://m.youtube.com/results?search_query=" + Uri.encode(q);
             mediaSlots.setWebVideo(MediaSlotConfig.VIDEO_YOUTUBE_MINI, "YouTube", url);
             miniWebActive = true;
+            if (dualRightCardRef != null) switchDualRightTab(ThemeConfig.DUAL_TAB_VIDEO);
             renderMiniVideoSlot();
             Toast.makeText(this, "Remoto: buscando '" + q + "' no YouTube", Toast.LENGTH_SHORT).show();
         } else if ("launch".equals(cmd) && !TextUtils.isEmpty(arg)) {
@@ -3968,6 +4064,22 @@ public class MainActivity extends Activity {
             dlg.getWindow().setLayout(
                     (int) (getResources().getDisplayMetrics().widthPixels * 0.78f),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void switchDualRightTab(String tab) {
+        if (themeConfig != null) themeConfig.setDualRightTab(tab);
+        boolean isVid = ThemeConfig.DUAL_TAB_VIDEO.equals(tab);
+        if (dualCenterCardRef != null) dualCenterCardRef.setVisibility(isVid ? View.GONE : View.VISIBLE);
+        if (dualRightCardRef != null) dualRightCardRef.setVisibility(isVid ? View.VISIBLE : View.GONE);
+        int onAcc = palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14");
+        if (btnDualAudioTab != null) {
+            btnDualAudioTab.setBackground(makeRounded(!isVid ? palette.accent : palette.btnBg, !isVid ? palette.accent : palette.cardStroke, 12, 1));
+            btnDualAudioTab.setTextColor(!isVid ? onAcc : palette.textPrimary);
+        }
+        if (btnDualVideoTab != null) {
+            btnDualVideoTab.setBackground(makeRounded(isVid ? palette.accent : palette.btnBg, isVid ? palette.accent : palette.cardStroke, 12, 1));
+            btnDualVideoTab.setTextColor(isVid ? onAcc : palette.textPrimary);
         }
     }
 

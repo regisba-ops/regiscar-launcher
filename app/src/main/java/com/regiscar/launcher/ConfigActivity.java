@@ -1786,6 +1786,49 @@ public class ConfigActivity extends Activity {
 
         final int onAccentText = palette.isLight ? Color.WHITE : (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14"));
 
+        // HOME LAYOUT SELECTOR (3 DIVISIONS vs 2 WIDE DIVISIONS)
+        TextView tLay = new TextView(this);
+        tLay.setText("DIVISÃO DA TELA PRINCIPAL (PERSONALIZAÇÃO DO USUÁRIO)");
+        tLay.setTextColor(palette.accent);
+        tLay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tLay.setTypeface(null, Typeface.BOLD);
+        tLay.setPadding(0, dp(12), 0, dp(8));
+        body.addView(tLay);
+
+        LinearLayout layRow = new LinearLayout(this);
+        layRow.setOrientation(LinearLayout.HORIZONTAL);
+        layRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+        boolean isTwoCol = ThemeConfig.LAYOUT_2_CARDS.equals(themeConfig.getHomeLayout());
+
+        Button bLay3 = makeBtn("3 Divisões (Clássico)\nCarro/GPS + Áudio + Vídeo",
+                !isTwoCol ? palette.accent : palette.btnBg, !isTwoCol ? onAccentText : palette.textPrimary);
+        bLay3.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        bLay3.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bLay3.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                themeConfig.setHomeLayout(ThemeConfig.LAYOUT_3_CARDS);
+                Toast.makeText(ConfigActivity.this, "Layout salvo: 3 Divisões na Tela Principal!", Toast.LENGTH_SHORT).show();
+                selectTab(TAB_SYSTEM);
+            }
+        });
+
+        Button bLay2 = makeBtn("2 Divisões (Amplo)\nCarro/GPS + Alternar Áudio / Vídeo",
+                isTwoCol ? palette.accent : palette.btnBg, isTwoCol ? onAccentText : palette.textPrimary);
+        bLay2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams l2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        l2Lp.leftMargin = dp(10);
+        bLay2.setLayoutParams(l2Lp);
+        bLay2.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                themeConfig.setHomeLayout(ThemeConfig.LAYOUT_2_CARDS);
+                Toast.makeText(ConfigActivity.this, "Layout salvo: 2 Divisões Amplas na Tela Principal!", Toast.LENGTH_SHORT).show();
+                selectTab(TAB_SYSTEM);
+            }
+        });
+        layRow.addView(bLay3);
+        layRow.addView(bLay2);
+        body.addView(layRow);
+
         // DAY / NIGHT MODE SELECTOR
         TextView tDn = new TextView(this);
         tDn.setText("MODO DIA / NOITE (SOL FORTE / NOTURNO)");
