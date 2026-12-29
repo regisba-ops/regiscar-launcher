@@ -2886,8 +2886,8 @@ public class ConfigActivity extends Activity {
         final boolean isPort = ScreenOrientationHelper.isPortrait(this);
         final RegisCarCloudManager.CloudAccount acc = cloudManager.getAccount();
 
-        body.addView(makePageHeader("Conta Google & Portal Web (REGISCAR Cloud 4.0)",
-                "Cadastro 100% gratuito: vincule sua Conta Google para ver carro/motoristas no site, rastrear ao vivo, enviar arquivos e solicitar fotos/vídeos das câmeras!"));
+        body.addView(makePageHeader("Conta Google & Rastreamento Online",
+                "100% automático e gratuito: aponte o celular para o QR Code abaixo e entre com sua Conta Google para rastrear seu carro, ver câmeras e enviar arquivos!"));
 
         // 1. ACCOUNT STATUS CARD
         LinearLayout statusCard = new LinearLayout(this);
@@ -2901,19 +2901,19 @@ public class ConfigActivity extends Activity {
 
         TextView tvSt = new TextView(this);
         tvSt.setText(acc.isRegistered()
-                ? ("● CONTA REGISTRADA: " + acc.userName + " (" + acc.userEmail + ")")
-                : "○ CENTRAL AINDA NÃO VINCULADA A UMA CONTA GOOGLE");
+                ? ("● CONECTADO: " + acc.userName + " (" + acc.userEmail + ")")
+                : "○ ESCANEIE O QR CODE ABAIXO PARA CONECTAR SEU CARRO");
         tvSt.setTextColor(acc.isRegistered() ? green : cyan);
-        tvSt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvSt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         tvSt.setTypeface(null, Typeface.BOLD);
         statusCard.addView(tvSt);
 
         TextView tvMeta = new TextView(this);
-        tvMeta.setText("ID desta Central: " + acc.deviceId
-                + "  •  Backend: " + (acc.hasCloudBackend() ? "Firebase Spark Conectado" : "Local (configure Firebase p/ nuvem)")
-                + (TextUtils.isEmpty(acc.lastSyncMsg) ? "" : ("\nÚltimo status: " + acc.lastSyncMsg)));
+        tvMeta.setText("Central: " + acc.deviceId
+                + "  •  Nuvem REGISCAR: Ativa (Automática)"
+                + (TextUtils.isEmpty(acc.lastSyncMsg) ? "" : ("\n" + acc.lastSyncMsg)));
         tvMeta.setTextColor(palette.textSecondary);
-        tvMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tvMeta.setPadding(0, dp(4), 0, dp(10));
         statusCard.addView(tvMeta);
 
@@ -3003,26 +3003,25 @@ public class ConfigActivity extends Activity {
                 : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView tQrH = new TextView(this);
-        tQrH.setText("PAREAR COM CONTA GOOGLE PELO CELULAR (SEM SENHA NA CENTRAL)");
+        tQrH.setText("CONEXÃO AUTOMÁTICA PELO CELULAR (2 PASSOS)");
         tQrH.setTextColor(cyan);
-        tQrH.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tQrH.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tQrH.setTypeface(null, Typeface.BOLD);
         qrInfo.addView(tQrH);
 
         TextView tCode = new TextView(this);
         tCode.setText("Código: " + activeCloudPairCode);
         tCode.setTextColor(Color.WHITE);
-        tCode.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        tCode.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         tCode.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tCode.setPadding(0, dp(4), 0, dp(4));
+        tCode.setPadding(0, dp(4), 0, dp(6));
         qrInfo.addView(tCode);
 
         TextView tSteps = new TextView(this);
-        tSteps.setText("1. Aponte a câmera do celular para o QR Code acima.\n"
-                + "2. No Portal REGISCAR, toque em 'Entrar com Google'.\n"
-                + "3. Confirme 'Vincular esta Central' — pronto! Seu carro, motorista, rastreamento e câmeras ficam disponíveis no site.");
+        tSteps.setText("1. Aponte a câmera do celular para o QR Code ao lado.\n"
+                + "2. Toque em 'Entrar com Google' — pronto! Seu carro conecta sozinho e o mapa ao vivo já abre no celular.");
         tSteps.setTextColor(palette.textSecondary);
-        tSteps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tSteps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         qrInfo.addView(tSteps);
 
         Button bNewQr = makeBtn("🔄 Gerar Novo Código QR", palette.btnBg, palette.textPrimary);
@@ -3086,60 +3085,6 @@ public class ConfigActivity extends Activity {
             permRow.addView(bp);
         }
         body.addView(permRow);
-
-        // 4. DIRECT REGISTRATION & FREE FIREBASE SPARK RTDB URL CONFIG
-        TextView tCfg = new TextView(this);
-        tCfg.setText("CADASTRO DIRETO & SERVIDOR GRATUITO FIREBASE SPARK (R$ 0)");
-        tCfg.setTextColor(palette.accent);
-        tCfg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tCfg.setTypeface(null, Typeface.BOLD);
-        tCfg.setPadding(0, dp(14), 0, dp(6));
-        body.addView(tCfg);
-
-        LinearLayout formCard = new LinearLayout(this);
-        formCard.setOrientation(LinearLayout.VERTICAL);
-        formCard.setPadding(dp(12), dp(10), dp(12), dp(12));
-        formCard.setBackground(makeRounded(palette.bg, palette.cardStroke, 12, 1));
-
-        final EditText etName = makeInput("Seu Nome (ex: Ricardo Régis)");
-        etName.setText(acc.userName);
-        formCard.addView(makeLabeledField("Nome do Usuário", etName));
-
-        final EditText etEmail = makeInput("Seu E-mail Google (ex: nome@gmail.com)");
-        etEmail.setText(acc.userEmail);
-        formCard.addView(makeLabeledField("E-mail da Conta Google", etEmail));
-
-        final EditText etDb = makeInput("https://seu-projeto-default-rtdb.firebaseio.com");
-        etDb.setText(acc.firebaseDbUrl);
-        formCard.addView(makeLabeledField("URL Firebase Realtime Database (Plano Spark Gratuito — opcional)", etDb));
-
-        Button bSaveCloud = makeBtn("💾 Salvar Cadastro & Conectar", palette.accent, onAcc);
-        bSaveCloud.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        slp.topMargin = dp(10);
-        bSaveCloud.setLayoutParams(slp);
-        bSaveCloud.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                String nm = etName.getText().toString().trim();
-                String em = etEmail.getText().toString().trim();
-                String db = etDb.getText().toString().trim();
-                if (!db.isEmpty()) cloudManager.setFirebaseDbUrl(db);
-                if (!em.isEmpty()) {
-                    cloudManager.saveLocalAccountRegistration(nm.isEmpty() ? em : nm, em, acc.uid, acc.idToken, acc.driveToken, db);
-                }
-                Toast.makeText(ConfigActivity.this, "Configuração REGISCAR Cloud salva!", Toast.LENGTH_SHORT).show();
-                bg.execute(new Runnable() {
-                    @Override public void run() {
-                        cloudManager.syncFullStateSync(0.0, 0.0, 0);
-                        uiHandler.post(new Runnable() {
-                            @Override public void run() { if (activeTab == TAB_CLOUD) selectTab(TAB_CLOUD); }
-                        });
-                    }
-                });
-            }
-        });
-        formCard.addView(bSaveCloud);
-        body.addView(formCard);
     }
 
     private void buildDriveSafeCard(LinearLayout body) {

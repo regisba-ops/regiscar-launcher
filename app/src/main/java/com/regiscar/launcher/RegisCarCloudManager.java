@@ -48,6 +48,8 @@ import java.util.UUID;
 public class RegisCarCloudManager {
 
     public static final String PORTAL_BASE_URL = "https://regisba-ops.github.io/regiscar-launcher/portal.html";
+    public static final String DEFAULT_FIREBASE_DB_URL = "https://regiscar-e09c4-default-rtdb.firebaseio.com";
+    private static final String DEFAULT_FIREBASE_API_KEY = "AIzaSyBm60WkrwLgSZmlC0e5JpqO9TOY2QNx6gg";
 
     private static final String PREFS = "regiscar_cloud_v4_prefs";
     private static final String KEY_DEVICE_ID = "device_id";
@@ -56,6 +58,8 @@ public class RegisCarCloudManager {
     private static final String KEY_USER_NAME = "account_name";
     private static final String KEY_USER_EMAIL = "account_email";
     private static final String KEY_ID_TOKEN = "firebase_id_token";
+    private static final String KEY_REFRESH_TOKEN = "firebase_refresh_token";
+    private static final String KEY_TOKEN_OBTAINED_MS = "firebase_token_ms";
     private static final String KEY_DRIVE_TOKEN = "google_drive_token";
     private static final String KEY_PAIRED_AT = "paired_at_ms";
     private static final String KEY_PAIR_CODE = "active_pair_code";
@@ -72,6 +76,7 @@ public class RegisCarCloudManager {
         public String userName = "";
         public String userEmail = "";
         public String idToken = "";
+        public String refreshToken = "";
         public String driveToken = "";
         public long pairedAtMs = 0L;
         public String activePairCode = "";
@@ -132,19 +137,14 @@ public class RegisCarCloudManager {
         CloudAccount a = new CloudAccount();
         a.deviceId = ensureDeviceId();
         a.firebaseDbUrl = sanitizeDbUrl(prefs.getString(KEY_FIREBASE_DB_URL, ""));
-        // Also reuse Firebase URL from VehicleProfile if user already configured it in Tracking!
         if (TextUtils.isEmpty(a.firebaseDbUrl)) {
-            try {
-                TripComputerStore.VehicleProfile vp = new TripComputerStore(ctx).loadVehicle();
-                if (vp != null && !TextUtils.isEmpty(vp.trackerFirebaseUrl)) {
-                    a.firebaseDbUrl = sanitizeDbUrl(vp.trackerFirebaseUrl);
-                }
-            } catch (Throwable ignored) {}
+            a.firebaseDbUrl = DEFAULT_FIREBASE_DB_URL;
         }
         a.uid = prefs.getString(KEY_UID, "");
         a.userName = prefs.getString(KEY_USER_NAME, "");
         a.userEmail = prefs.getString(KEY_USER_EMAIL, "");
         a.idToken = prefs.getString(KEY_ID_TOKEN, "");
+        a.refreshToken = prefs.getString(KEY_REFRESH_TOKEN, "");
         a.driveToken = prefs.getString(KEY_DRIVE_TOKEN, "");
         a.pairedAtMs = prefs.getLong(KEY_PAIRED_AT, 0L);
         a.activePairCode = prefs.getString(KEY_PAIR_CODE, "");
@@ -179,6 +179,10 @@ public class RegisCarCloudManager {
     }
 
     public void saveLocalAccountRegistration(String name, String email, String uid, String idToken, String driveToken, String dbUrl) {
+        saveLocalAccountRegistration(name, email, uid, idToken, "", driveToken, dbUrl);
+    }
+
+    public void saveLocalAccountRegistration(String name, String email, String uid, String idToken, String refreshToken, String driveToken, String dbUrl) {
         String cleanUid = !TextUtils.isEmpty(uid) ? uid.trim()
                 : ("local_" + Integer.toHexString((email != null ? email.trim().toLowerCase(Locale.US) : "user").hashCode()));
         SharedPreferences.Editor ed = prefs.edit()
@@ -186,7 +190,11 @@ public class RegisCarCloudManager {
                 .putString(KEY_USER_NAME, name != null ? name.trim() : "")
                 .putString(KEY_USER_EMAIL, email != null ? email.trim().toLowerCase(Locale.US) : "")
                 .putLong(KEY_PAIRED_AT, System.currentTimeMillis());
-        if (!TextUtils.isEmpty(idToken)) ed.putString(KEY_ID_TOKEN, idToken.trim());
+        if (!TextUtils.isEmpty(idToken)) {
+            ed.putString(KEY_ID_TOKEN, idToken.trim());
+            ed.putLong(KEY_TOKEN_OBTAINED_MS, System.currentTimeMillis());
+        }
+        if (!TextUtils.isEmpty(refreshToken)) ed.putString(KEY_REFRESH_TOKEN, refreshToken.trim());
         if (!TextUtils.isEmpty(driveToken)) ed.putString(KEY_DRIVE_TOKEN, driveToken.trim());
         if (!TextUtils.isEmpty(dbUrl)) ed.putString(KEY_FIREBASE_DB_URL, sanitizeDbUrl(dbUrl));
         ed.apply();
@@ -199,12 +207,55 @@ public class RegisCarCloudManager {
                 .remove(KEY_USER_NAME)
                 .remove(KEY_USER_EMAIL)
                 .remove(KEY_ID_TOKEN)
+                .remove(KEY_REFRESH_TOKEN)
+                .remove(KEY_TOKEN_OBTAINED_MS)
                 .remove(KEY_DRIVE_TOKEN)
                 .remove(KEY_PAIRED_AT)
                 .remove(KEY_LAST_SYNC_MS)
                 .putString(KEY_LAST_SYNC_MSG, "Conta desconectada")
                 .apply();
         exportAccountSnapshotToDisk();
+    }
+
+    /**
+     * Automatically refreshes the Firebase ID token every 45 minutes using the saved refreshToken
+     * so the car stays connected permanently without ever asking the driver to log in again!
+     */
+    private void ensureFreshIdTokenSync() {
+        String rt = prefs.getString(KEY_REFRESH_TOKEN, "");
+        if (TextUtils.isEmpty(rt)) return;
+        long ageMs = System.currentTimeMillis() - prefs.getLong(KEY_TOKEN_OBTAINED_MS, 0L);
+        if (ageMs < 45L * 60L * 1000L && !TextUtils.isEmpty(prefs.getString(KEY_ID_TOKEN, ""))) return;
+        HttpURLConnection c = null;
+        try {
+            URL u = new URL("https://securetoken.googleapis.com/v1/token?key=" + DEFAULT_FIREBASE_API_KEY);
+            c = (HttpURLConnection) u.openConnection();
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            String body = "grant_type=refresh_token&refresh_token=" + urlEnc(rt);
+            OutputStream os = c.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.flush();
+            os.close();
+            if (c.getResponseCode() >= 200 && c.getResponseCode() < 300) {
+                JSONObject o = new JSONObject(readStream(c.getInputStream()));
+                String newToken = o.optString("id_token", "");
+                String newRefresh = o.optString("refresh_token", "");
+                if (!TextUtils.isEmpty(newToken)) {
+                    SharedPreferences.Editor ed = prefs.edit()
+                            .putString(KEY_ID_TOKEN, newToken)
+                            .putLong(KEY_TOKEN_OBTAINED_MS, System.currentTimeMillis());
+                    if (!TextUtils.isEmpty(newRefresh)) ed.putString(KEY_REFRESH_TOKEN, newRefresh);
+                    ed.apply();
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     public String generateNewPairingCode() {
@@ -286,11 +337,12 @@ public class RegisCarCloudManager {
             String name = o.optString("name", "");
             String email = o.optString("email", "");
             String idToken = o.optString("idToken", "");
+            String refreshToken = o.optString("refreshToken", "");
             String driveToken = o.optString("driveToken", "");
             String dbUrl = o.optString("firebaseDbUrl", acc.firebaseDbUrl);
             if (TextUtils.isEmpty(uid) || TextUtils.isEmpty(email)) return false;
 
-            saveLocalAccountRegistration(name, email, uid, idToken, driveToken, dbUrl);
+            saveLocalAccountRegistration(name, email, uid, idToken, refreshToken, driveToken, dbUrl);
             // Delete ephemeral pairing ticket immediately after claiming!
             try { httpDelete(endpoint); } catch (Throwable ignored) {}
             // Immediately push full vehicle + driver + profiles + telemetry snapshot!
@@ -305,6 +357,7 @@ public class RegisCarCloudManager {
      * Pushes full Vehicle, Active Driver, All Driver Profiles, Live Telemetry (RAM/CPU/Temp) and optional GPS to Firebase RTDB.
      */
     public String syncFullStateSync(double lat, double lon, int speedKmh) {
+        ensureFreshIdTokenSync();
         CloudAccount acc = getAccount();
         exportAccountSnapshotToDisk();
         if (!acc.isRegistered()) {
@@ -337,7 +390,7 @@ public class RegisCarCloudManager {
             JSONObject dev = new JSONObject();
             dev.put("deviceId", acc.deviceId);
             dev.put("deviceModel", Build.MANUFACTURER + " " + Build.MODEL);
-            dev.put("appVersion", "4.0.0");
+            dev.put("appVersion", "4.1.0");
             dev.put("online", true);
             dev.put("lastSeen", System.currentTimeMillis());
             dev.put("lastSeenIso", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(new Date()));
@@ -419,6 +472,7 @@ public class RegisCarCloudManager {
      * Checks Firebase RTDB for pending remote commands sent from the Web Portal (SEND_FILE, LIST_DVR, CAPTURE_PHOTO, FETCH_DVR_FILE, PING).
      */
     public void pollAndExecuteRemoteCommandsSync(double curLat, double curLon, int curSpeedKmh) {
+        ensureFreshIdTokenSync();
         CloudAccount acc = getAccount();
         if (!acc.isRegistered() || !acc.hasCloudBackend()) return;
         try {

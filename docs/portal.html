@@ -2,846 +2,785 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Minha Garagem REGISCAR — Portal Cloud 4.0</title>
-  <meta name="description" content="Acesse sua Conta Google REGISCAR 4.0: dados do carro e motoristas, rastreamento GPS ao vivo, envio de arquivos e fotos/vídeos das câmeras da central." />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Meu Carro REGISCAR — Rastreamento &amp; Câmeras</title>
+  <meta name="description" content="Acompanhe seu carro ao vivo no mapa, veja fotos das câmeras e envie arquivos direto para a central REGISCAR." />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     :root {
-      --bg: #060a10;
-      --bg2: #0b111b;
-      --card: #101824;
-      --card-hi: #162233;
-      --stroke: #223249;
+      --bg: #070b12;
+      --bg2: #0d1420;
+      --card: #121c2b;
+      --card-hi: #18263b;
+      --stroke: #243650;
       --accent: #00d4ff;
       --green: #2ee59d;
       --amber: #ffb74d;
       --red: #ff5c6c;
-      --txt: #eef4fc;
-      --txt2: #93a6be;
-      --radius: 16px;
+      --txt: #f0f6fc;
+      --txt2: #93a7c0;
+      --radius: 18px;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: radial-gradient(900px 460px at 80% -10%, rgba(0,212,255,.14), transparent 60%),
-                  radial-gradient(700px 420px at 10% 10%, rgba(46,229,157,.10), transparent 55%),
+      background: radial-gradient(800px 420px at 85% -10%, rgba(0,212,255,.15), transparent 60%),
+                  radial-gradient(650px 380px at 10% 10%, rgba(46,229,157,.11), transparent 55%),
                   var(--bg);
       color: var(--txt);
       min-height: 100vh;
     }
     header {
-      position: sticky; top: 0; z-index: 40;
-      background: rgba(6,10,16,.88); backdrop-filter: blur(12px);
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(7,11,18,.92); backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--stroke);
     }
     .nav {
-      max-width: 1160px; margin: 0 auto; padding: 14px 18px;
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      max-width: 980px; margin: 0 auto; padding: 12px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; letter-spacing: .4px; text-decoration: none; color: var(--txt); }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 17px; color: var(--txt); text-decoration: none; }
     .brand span { color: var(--accent); }
-    .pill {
-      display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
-      border-radius: 999px; font-size: 12px; font-weight: 700;
-      background: rgba(0,212,255,.12); color: var(--accent); border: 1px solid rgba(0,212,255,.35);
+    .user-chip {
+      display: none; align-items: center; gap: 8px;
+      background: var(--card); border: 1px solid var(--stroke);
+      padding: 5px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
     }
-    .pill.green { background: rgba(46,229,157,.12); color: var(--green); border-color: rgba(46,229,157,.38); }
-    .pill.amber { background: rgba(255,183,77,.12); color: var(--amber); border-color: rgba(255,183,77,.38); }
-    .container { max-width: 1160px; margin: 0 auto; padding: 22px 18px 60px; }
+    .user-chip img { width: 26px; height: 26px; border-radius: 50%; }
+    .container { max-width: 980px; margin: 0 auto; padding: 18px 14px 70px; }
+
+    /* Buttons */
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      padding: 12px 18px; border-radius: 12px; border: 1px solid var(--stroke);
-      background: var(--card-hi); color: var(--txt); font-weight: 700; font-size: 14px;
-      cursor: pointer; text-decoration: none; transition: .15s;
+      padding: 14px 18px; border-radius: 14px; border: 1px solid var(--stroke);
+      background: var(--card-hi); color: var(--txt); font-weight: 700; font-size: 15px;
+      cursor: pointer; text-decoration: none; transition: .15s; width: 100%;
     }
-    .btn:hover { transform: translateY(-1px); border-color: var(--accent); }
+    .btn:active { transform: scale(.98); }
+    .btn.google {
+      background: #ffffff; color: #111827; border: none; font-size: 16px;
+      padding: 16px 22px; box-shadow: 0 8px 24px rgba(0,212,255,.22);
+    }
     .btn.primary { background: linear-gradient(135deg, #00d4ff, #2ee59d); color: #050a10; border: none; }
     .btn.green { background: var(--green); color: #050a10; border: none; }
-    .btn.danger { background: rgba(255,92,108,.15); color: var(--red); border-color: rgba(255,92,108,.4); }
-    .btn.sm { padding: 8px 13px; font-size: 12px; border-radius: 10px; }
+    .btn.sm { padding: 9px 14px; font-size: 13px; border-radius: 10px; width: auto; }
+    .btn.danger { background: rgba(255,92,108,.14); color: var(--red); border-color: rgba(255,92,108,.4); }
+
+    /* Cards & Layout */
     .card {
       background: var(--card); border: 1px solid var(--stroke);
-      border-radius: var(--radius); padding: 18px; margin-bottom: 16px;
+      border-radius: var(--radius); padding: 18px; margin-bottom: 14px;
     }
-    .card h2 { font-size: 17px; margin-bottom: 8px; color: var(--accent); }
-    .card h3 { font-size: 15px; margin-bottom: 6px; }
-    .muted { color: var(--txt2); font-size: 13px; line-height: 1.5; }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-    .stat-box {
-      background: var(--bg2); border: 1px solid var(--stroke); border-radius: 12px; padding: 14px;
+    .login-box { max-width: 440px; margin: 36px auto; text-align: center; padding: 28px 22px; }
+    .login-icon { font-size: 52px; margin-bottom: 12px; }
+    .login-box h1 { font-size: 24px; margin-bottom: 8px; }
+    .muted { color: var(--txt2); font-size: 14px; line-height: 1.5; }
+    .pair-detect {
+      display: none; margin: 16px 0; padding: 14px; border-radius: 14px;
+      background: rgba(46,229,157,.12); border: 1px solid var(--green);
+      color: var(--green); font-size: 14px; font-weight: 700; text-align: left;
     }
-    .stat-label { font-size: 11px; color: var(--txt2); font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
-    .stat-val { font-size: 22px; font-weight: 800; margin-top: 4px; }
+    .features-mini {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 20px 0 22px;
+    }
+    .f-pill {
+      background: var(--bg2); border: 1px solid var(--stroke); border-radius: 12px;
+      padding: 10px 6px; font-size: 12px; color: var(--txt2); font-weight: 600;
+    }
+    .f-pill b { display: block; font-size: 20px; margin-bottom: 4px; color: var(--txt); }
+
+    /* Top Car Bar */
+    .car-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      background: var(--card); border: 1px solid var(--stroke); border-radius: var(--radius);
+      padding: 12px 14px; margin-bottom: 14px;
+    }
+    .car-select-wrap { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 200px; }
+    .status-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--txt2); flex-shrink: 0; }
+    .status-dot.on { background: var(--green); box-shadow: 0 0 10px var(--green); }
+    select, input {
+      width: 100%; padding: 12px 13px; border-radius: 12px;
+      border: 1px solid var(--stroke); background: var(--bg2); color: var(--txt);
+      font-size: 15px; font-weight: 600;
+    }
+
+    /* 3 Big Navigation Tabs */
     .tabs {
-      display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px;
     }
     .tab-btn {
-      padding: 11px 16px; border-radius: 12px; border: 1px solid var(--stroke);
-      background: var(--card); color: var(--txt2); font-weight: 700; font-size: 13px; cursor: pointer;
+      padding: 13px 8px; border-radius: 14px; border: 1px solid var(--stroke);
+      background: var(--card); color: var(--txt2); font-weight: 700; font-size: 14px;
+      cursor: pointer; text-align: center;
     }
     .tab-btn.active {
-      background: var(--accent); color: #050a10; border-color: var(--accent);
+      background: linear-gradient(135deg, #00d4ff, #2ee59d);
+      color: #050a10; border-color: transparent;
     }
     .panel { display: none; }
     .panel.active { display: block; }
-    input, select, textarea {
-      width: 100%; padding: 11px 13px; border-radius: 10px;
-      border: 1px solid var(--stroke); background: var(--bg2); color: var(--txt);
-      font-size: 14px; margin-top: 6px; margin-bottom: 12px;
+
+    /* Map & Telemetry */
+    #map { width: 100%; height: 390px; border-radius: 14px; border: 1px solid var(--stroke); background: #0a1220; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+    .stat {
+      background: var(--bg2); border: 1px solid var(--stroke); border-radius: 12px; padding: 12px; text-align: center;
     }
-    label { font-size: 12px; font-weight: 700; color: var(--txt2); display: block; }
-    #map { width: 100%; height: 390px; border-radius: 14px; border: 1px solid var(--stroke); }
-    .pair-banner {
-      background: linear-gradient(135deg, rgba(0,212,255,.18), rgba(46,229,157,.16));
-      border: 1px solid var(--green); border-radius: var(--radius); padding: 16px; margin-bottom: 18px;
-      display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-    }
-    .user-chip {
-      display: flex; align-items: center; gap: 10px; background: var(--card);
-      border: 1px solid var(--stroke); padding: 6px 12px; border-radius: 999px; font-size: 13px;
-    }
-    .user-chip img { width: 28px; height: 28px; border-radius: 50%; }
-    .media-item {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      background: var(--bg2); border: 1px solid var(--stroke); border-radius: 12px; padding: 12px; margin-bottom: 8px;
-    }
+    .stat-k { font-size: 11px; color: var(--txt2); font-weight: 700; text-transform: uppercase; }
+    .stat-v { font-size: 19px; font-weight: 800; margin-top: 4px; color: var(--txt); }
+
     .photo-preview {
       width: 100%; max-height: 360px; object-fit: contain; border-radius: 12px;
-      border: 1px solid var(--stroke); background: #000; margin-top: 10px;
+      border: 1px solid var(--stroke); background: #000; margin-top: 12px;
     }
-    pre {
-      background: #04070c; border: 1px solid var(--stroke); border-radius: 10px;
-      padding: 12px; overflow-x: auto; font-size: 12px; color: #b8d3f2; margin: 10px 0;
+    .media-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: var(--bg2); border: 1px solid var(--stroke); border-radius: 12px;
+      padding: 12px; margin-bottom: 8px;
+    }
+    .empty-box {
+      text-align: center; padding: 26px 16px; border: 1px dashed var(--stroke); border-radius: 16px;
+    }
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; z-index: 80;
+      background: rgba(0,0,0,.75); backdrop-filter: blur(4px);
+      align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      background: var(--card); border: 1px solid var(--accent); border-radius: 18px;
+      padding: 20px; width: 100%; max-width: 400px;
     }
     .toast {
-      position: fixed; bottom: 22px; right: 22px; z-index: 90;
-      background: #102436; border: 1px solid var(--accent); color: var(--txt);
-      padding: 12px 18px; border-radius: 12px; font-weight: 700; font-size: 13px;
-      box-shadow: 0 10px 30px rgba(0,0,0,.5); display: none;
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      z-index: 100; background: #0f2438; border: 1px solid var(--accent); color: var(--txt);
+      padding: 12px 18px; border-radius: 14px; font-size: 14px; font-weight: 700;
+      box-shadow: 0 10px 30px rgba(0,0,0,.55); display: none; max-width: 92vw; text-align: center;
     }
+    label { display: block; font-size: 12px; font-weight: 700; color: var(--txt2); margin: 10px 0 5px; }
   </style>
 </head>
 <body>
-<header>
-  <div class="nav">
-    <a class="brand" href="index.html">🚘 REGISCAR <span>Portal 4.0</span></a>
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-      <span id="modePill" class="pill">☁ Cloud Gratuito (Firebase + Drive)</span>
-      <div id="userChip" class="user-chip" style="display:none;">
+  <header>
+    <div class="nav">
+      <a class="brand" href="index.html">🚗 REGISCAR <span>Meu Carro</span></a>
+      <div id="userChip" class="user-chip">
         <img id="userPhoto" src="" alt="" style="display:none;" />
-        <span id="userName">Usuário</span>
-        <button class="btn sm danger" onclick="logoutPortal()">Sair</button>
-      </div>
-      <a class="btn sm" href="index.html">← Voltar ao Site</a>
-    </div>
-  </div>
-</header>
-
-<div class="container">
-
-  <!-- PAIRING BANNER (shown automatically when opened from head-unit QR Code!) -->
-  <div id="pairBanner" class="pair-banner">
-    <div>
-      <strong style="color:var(--green);font-size:15px;">📱 Pareamento de Central Detectado!</strong>
-      <div id="pairBannerText" class="muted" style="color:var(--txt);margin-top:4px;"></div>
-    </div>
-    <button id="btnConfirmPair" class="btn green" onclick="confirmPairFromBanner()">✓ Autorizar & Vincular esta Central</button>
-  </div>
-
-  <!-- AUTH / WELCOME GATE -->
-  <div id="authGate" class="card" style="text-align:center;padding:34px 22px;">
-    <span class="pill green" style="margin-bottom:14px;">100% Gratuito • Privado por Conta Google</span>
-    <h1 style="font-size:28px;margin-bottom:10px;">Minha Garagem REGISCAR</h1>
-    <p class="muted" style="max-width:660px;margin:0 auto 22px;">
-      Entre com sua <strong>Conta Google</strong> para gerenciar seu carro, motoristas e perfis cadastrados na central multimídia,
-      acompanhar o <strong>rastreamento GPS ao vivo</strong>, <strong>enviar arquivos</strong> para a central e solicitar
-      <strong>fotos e vídeos das câmeras</strong> com armazenamento gratuito no seu próprio Google Drive (15 GB).
-    </p>
-    <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;">
-      <button class="btn primary" onclick="signInWithGoogle()">🔐 Entrar com Conta Google</button>
-      <button class="btn" onclick="enterDemoMode()">🎮 Abrir Modo Demonstração Interativo</button>
-      <button class="btn" onclick="openSetupDirectly()">⚙ Configurar Firebase Spark (R$ 0)</button>
-    </div>
-    <p id="authHint" class="muted" style="margin-top:16px;"></p>
-  </div>
-
-  <!-- MAIN PORTAL APP -->
-  <div id="portalApp" style="display:none;">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-      <div>
-        <label for="vehicleSelect" style="margin-bottom:4px;">CENTRAL / VEÍCULO SELECIONADO</label>
-        <select id="vehicleSelect" style="width:auto;min-width:280px;margin:0;" onchange="onVehicleChanged()"></select>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn sm primary" onclick="sendRemoteCommand('PING_TELEMETRY', {})">🔄 Atualizar Central Agora</button>
-        <button class="btn sm" onclick="switchTab('tabSetup')">⚙ Firebase (R$ 0)</button>
+        <span id="userName">Motorista</span>
+        <button class="btn sm danger" style="padding:5px 10px;" onclick="signOutGoogle()">Sair</button>
       </div>
     </div>
+  </header>
 
-    <div class="tabs">
-      <button class="tab-btn active" data-tab="tabGarage" onclick="switchTab('tabGarage')">🚘 Meu Carro & Perfis</button>
-      <button class="tab-btn" data-tab="tabTracker" onclick="switchTab('tabTracker')">📍 Rastreamento Online</button>
-      <button class="tab-btn" data-tab="tabFiles" onclick="switchTab('tabFiles')">📤 Enviar Arquivos p/ Central</button>
-      <button class="tab-btn" data-tab="tabCameras" onclick="switchTab('tabCameras')">📷 Câmeras & Vídeos DVR</button>
-      <button class="tab-btn" data-tab="tabSetup" onclick="switchTab('tabSetup')">⚙ Configurar Firebase Spark</button>
-    </div>
+  <main class="container">
+    <!-- ================================================================ -->
+    <!-- TELA 1: ENTRAR COM GOOGLE (1 CLIQUE — ZERO CONFIGURAÇÃO!)        -->
+    <!-- ================================================================ -->
+    <section id="loginScreen" class="card login-box">
+      <div class="login-icon">🚗📍</div>
+      <h1>Meu Carro REGISCAR</h1>
+      <p class="muted">Acompanhe a localização do seu carro em tempo real, veja as câmeras da central e envie arquivos direto pelo celular.</p>
 
-    <!-- TAB 1: GARAGE, DRIVER & TELEMETRY -->
-    <section id="tabGarage" class="panel active">
-      <div class="grid-2">
-        <div class="card">
-          <h2>🚘 Veículo Registrado</h2>
-          <div id="vehDetails" class="grid-2" style="gap:10px;margin-top:10px;"></div>
-        </div>
-        <div class="card">
-          <h2>📊 Telemetria Ao Vivo da Central</h2>
-          <div id="telDetails" class="grid-2" style="gap:10px;margin-top:10px;"></div>
-        </div>
+      <div id="pairDetectBox" class="pair-detect"></div>
+
+      <div class="features-mini">
+        <div class="f-pill"><b>📍</b>Mapa ao vivo</div>
+        <div class="f-pill"><b>📷</b>Foto das câmeras</div>
+        <div class="f-pill"><b>📤</b>Enviar arquivos</div>
       </div>
 
-      <div class="card">
-        <h2>👤 Motorista Ativo & Perfis Sincronizados</h2>
-        <div id="profilesGrid" class="grid-3" style="margin-top:10px;"></div>
-      </div>
+      <button id="btnGoogleLogin" class="btn google" onclick="signInWithGoogle()">
+        <svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+        Entrar com Google
+      </button>
 
-      <div class="card">
-        <h2>📱 Vincular Nova Central Multimídia (Código de 6 Dígitos)</h2>
-        <p class="muted">Na central, abra <strong>Config. → ☁ Conta & Portal Web</strong> e digite abaixo o código exibido ao lado do QR Code:</p>
-        <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">
-          <input id="manualPairCode" placeholder="Ex: RC-74K9B2" style="max-width:260px;margin:0;text-transform:uppercase;font-weight:800;letter-spacing:1.5px;" />
-          <button class="btn green" onclick="pairByManualCode()">✓ Vincular Central à Minha Conta</button>
-        </div>
-      </div>
+      <p id="loginHint" class="muted" style="font-size:12px; margin-top:14px;">
+        100% gratuito • Só você vê o seu carro.
+      </p>
     </section>
 
-    <!-- TAB 2: LIVE TRACKING -->
-    <section id="tabTracker" class="panel">
-      <div class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
-          <div>
-            <h2 style="margin:0;">📍 Rastreamento GPS Online</h2>
-            <div id="gpsMeta" class="muted">Aguardando última coordenada sincronizada...</div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <a id="btnOpenGmaps" class="btn sm primary" href="#" target="_blank" rel="noopener">🗺 Abrir no Google Maps</a>
-            <button class="btn sm" onclick="exportPortalGpx()">⬇ Exportar Rota (.GPX)</button>
-          </div>
+    <!-- ================================================================ -->
+    <!-- TELA 2: PAINEL SIMPLES DO MOTORISTA                              -->
+    <!-- ================================================================ -->
+    <section id="appScreen" style="display:none;">
+      <!-- Seletor de Carro + Conectar Novo -->
+      <div class="car-bar">
+        <div class="car-select-wrap">
+          <span id="onlineDot" class="status-dot"></span>
+          <select id="vehicleSelect" onchange="onVehicleChanged()"></select>
         </div>
-        <div id="map"></div>
+        <button class="btn sm primary" onclick="openPairModal()">+ Conectar Carro</button>
       </div>
-    </section>
 
-    <!-- TAB 3: SEND FILES TO HEAD UNIT -->
-    <section id="tabFiles" class="panel">
-      <div class="card">
-        <h2>📤 Enviar Arquivo do Celular/PC para a Central Multimídia</h2>
-        <p class="muted">O arquivo é enviado com segurança e baixado automaticamente pela REGISCAR Launcher na pasta correta da central (`/sdcard/RegisCar/...`).</p>
-        <div class="grid-2" style="margin-top:12px;">
-          <div>
-            <label for="fileTargetFolder">DESTINO NA CENTRAL</label>
-            <select id="fileTargetFolder">
-              <option value="wallpaper">🖼️ Papel de Parede da Tela Principal (/RegisCar/wallpaper.jpg)</option>
-              <option value="driver_photo">👤 Foto do Motorista (/RegisCar/drivers/)</option>
-              <option value="radio_logo">📻 Logomarca de Rádio (/K4811/radio/)</option>
-              <option value="music">🎵 Música MP3 (/Music/RegisCar/)</option>
-              <option value="360_car">📷 Pack Carro 360° (/RegisCar/360_cars/)</option>
-              <option value="backup">💾 Backup REGISCAR (.zip)</option>
-              <option value="downloads">📁 Pasta Inbox (/RegisCar/inbox/)</option>
-            </select>
-            <label for="fileInput">ESCOLHER ARQUIVO LOCAL (OU LINK DIRETO ABAIXO)</label>
-            <input id="fileInput" type="file" />
-            <label for="fileDirectUrl">OU COLAR URL DIRETA DE DOWNLOAD (OPCIONAL)</label>
-            <input id="fileDirectUrl" placeholder="https://..." />
-            <button class="btn primary" onclick="sendFileToHeadUnit()">🚀 Enviar para a Central Agora</button>
-          </div>
-          <div>
-            <h3>Histórico de Envios & Comandos</h3>
-            <div id="cmdHistoryList" style="margin-top:10px;"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 4: REMOTE CAMERAS & DVR PHOTOS/VIDEOS -->
-    <section id="tabCameras" class="panel">
-      <div class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
-          <div>
-            <h2 style="margin:0;">📷 Câmeras & Arquivos DVR da Central</h2>
-            <p class="muted">Solicite uma foto ao vivo ou liste fotos e vídeos gravados na central. O link seguro aparece aqui mesmo no site (armazenado no seu próprio Google Drive).</p>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn green" onclick="sendRemoteCommand('CAPTURE_PHOTO', {})">📸 Tirar Foto Agora</button>
-            <button class="btn primary" onclick="sendRemoteCommand('LIST_DVR', {})">🔄 Listar Fotos & Vídeos da Central</button>
-          </div>
-        </div>
-
-        <div id="latestCameraResult" style="margin-top:14px;"></div>
-        <h3 style="margin-top:18px;margin-bottom:8px;">Arquivos encontrados na Central (DVR / 360° / Câmeras)</h3>
-        <div id="dvrMediaList"></div>
-      </div>
-    </section>
-
-    <!-- TAB 5: FREE FIREBASE SPARK SETUP -->
-    <section id="tabSetup" class="panel">
-      <div class="card">
-        <h2>⚙ Conectar seu Projeto Firebase Spark (100% Gratuito — R$ 0)</h2>
-        <p class="muted">
-          O Firebase Spark (Google) não pede cartão de crédito e oferece <strong>50.000 logins Google/mês + 1 GB de banco em tempo real grátis</strong>.
-          As fotos e vídeos grandes vão direto para o <strong>Google Drive do próprio usuário (15 GB grátis)</strong>.
+      <!-- Caixa quando ainda não há carro conectado -->
+      <div id="noVehicleBox" class="card empty-box" style="display:none;">
+        <div style="font-size:44px; margin-bottom:8px;">📱➡️🚗</div>
+        <h2 style="font-size:19px; margin-bottom:8px;">Conecte a central do seu carro</h2>
+        <p class="muted" style="max-width:420px; margin:0 auto 16px;">
+          Na tela da central do carro, toque em <b>☁ Conta Google</b> e aponte a câmera do celular para o <b>QR Code</b> — ou digite o código abaixo:
         </p>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 14px;">
-          <a class="btn sm primary" href="https://console.firebase.google.com" target="_blank" rel="noopener">🚀 1. Abrir Firebase Console</a>
-          <a class="btn sm" href="https://github.com/regisba-ops/regiscar-launcher/blob/main/docs/FIREBASE_SETUP.md" target="_blank" rel="noopener">📖 Ver Guia Completo (3 min)</a>
+        <div style="max-width:300px; margin:0 auto; display:flex; gap:8px;">
+          <input id="inlinePairCode" placeholder="Ex: RC-74K9B2" style="text-transform:uppercase; text-align:center; letter-spacing:1.5px;" />
+          <button class="btn sm green" onclick="pairCodeFromInput('inlinePairCode')">Conectar</button>
         </div>
-        <div class="grid-2" style="margin-top:8px;">
-          <div>
-            <label>📋 COLAR BLOCO firebaseConfig INTEIRO (PREENCHE TUDO AUTOMATICAMENTE!)</label>
-            <textarea id="cfgPasteRaw" rows="4" placeholder='Cole aqui o bloco const firebaseConfig = { apiKey: "...", ... }; do Firebase Console' oninput="parseRawFirebaseSnippet()"></textarea>
-            <label>apiKey</label><input id="cfgApiKey" placeholder="AIzaSy..." />
-            <label>authDomain</label><input id="cfgAuthDomain" placeholder="seu-projeto.firebaseapp.com" />
-            <label>databaseURL (Realtime Database)</label><input id="cfgDbUrl" placeholder="https://seu-projeto-default-rtdb.firebaseio.com" />
-            <label>projectId</label><input id="cfgProjectId" placeholder="seu-projeto" />
-            <label>appId</label><input id="cfgAppId" placeholder="1:123456:web:abcdef" />
-            <div style="display:flex;gap:10px;flex-wrap:wrap;">
-              <button class="btn primary" onclick="saveLocalFirebaseConfig()">💾 Salvar & Ativar Firebase Agora</button>
-              <button class="btn" onclick="copyConfigJsSnippet()">📋 Copiar p/ regiscar-cloud-config.js</button>
+      </div>
+
+      <!-- Conteúdo quando há carro conectado -->
+      <div id="vehicleContent">
+        <div class="tabs">
+          <button class="tab-btn active" onclick="openTab('track', this)">📍 Rastrear</button>
+          <button class="tab-btn" onclick="openTab('cameras', this)">📷 Câmeras &amp; Arquivos</button>
+          <button class="tab-btn" onclick="openTab('car', this)">🚗 Meu Carro</button>
+        </div>
+
+        <!-- ABA 1: RASTREAR CARRO AO VIVO -->
+        <div id="tab-track" class="panel active">
+          <div class="card">
+            <div class="grid-3">
+              <div class="stat">
+                <div class="stat-k">Status</div>
+                <div id="stOnline" class="stat-v" style="font-size:16px;">—</div>
+              </div>
+              <div class="stat">
+                <div class="stat-k">Velocidade</div>
+                <div id="stSpeed" class="stat-v" style="color:var(--accent);">0 km/h</div>
+              </div>
+              <div class="stat">
+                <div class="stat-k">Atualizado</div>
+                <div id="stUpdated" class="stat-v" style="font-size:15px;">—</div>
+              </div>
+            </div>
+
+            <div id="map"></div>
+
+            <div id="gpsEmptyHint" class="muted" style="margin-top:10px; text-align:center; display:none;">
+              Aguardando o primeiro sinal GPS da central do carro (ligue o carro em local aberto com internet).
+            </div>
+
+            <div class="grid-2" style="margin-top:12px;">
+              <a id="btnGoogleMaps" class="btn primary" href="#" target="_blank" rel="noopener">
+                🗺 Traçar Rota até o Carro
+              </a>
+              <button class="btn" onclick="sendRemoteCommand('PING_TELEMETRY', {})">
+                🔄 Atualizar Posição Agora
+              </button>
             </div>
           </div>
-          <div>
-            <h3>Regras de Privacidade (cole no Firebase RTDB → Rules)</h3>
-            <pre>{
-  "rules": {
-    "users": {
-      "$uid": {
-        ".read": "auth != null &amp;&amp; auth.uid == $uid",
-        ".write": "auth != null &amp;&amp; auth.uid == $uid"
-      }
-    },
-    "pairing": {
-      "$code": {
-        ".read": true,
-        ".write": true
-      }
-    }
-  }
-}</pre>
-            <p class="muted">Com estas regras, cada conta Google acessa exclusivamente seus próprios carros, perfis, GPS e câmeras.</p>
+        </div>
+
+        <!-- ABA 2: CÂMERAS & ENVIAR ARQUIVOS -->
+        <div id="tab-cameras" class="panel">
+          <div class="card">
+            <h2 style="font-size:17px; color:var(--accent); margin-bottom:10px;">📷 Câmeras da Central</h2>
+            <div class="grid-2">
+              <button class="btn primary" onclick="sendRemoteCommand('CAPTURE_PHOTO', {})">
+                📸 Tirar Foto Agora
+              </button>
+              <button class="btn" onclick="sendRemoteCommand('LIST_DVR', {})">
+                🎬 Ver Fotos e Vídeos Salvos
+              </button>
+            </div>
+            <div id="camResultBox" style="margin-top:12px;"></div>
+            <div id="dvrListBox" style="margin-top:12px;"></div>
+          </div>
+
+          <div class="card">
+            <h2 style="font-size:17px; color:var(--green); margin-bottom:8px;">📤 Enviar Arquivo para a Central</h2>
+            <p class="muted" style="margin-bottom:8px;">Envie papel de parede, foto do motorista, logo de rádio ou música direto do celular para o carro.</p>
+
+            <label>Onde salvar na central:</label>
+            <select id="sendFolder">
+              <option value="downloads">📥 Pasta Downloads / Recebidos</option>
+              <option value="wallpaper">🖼 Papel de Parede da Tela Inicial</option>
+              <option value="music">🎵 Pasta de Músicas (MP3)</option>
+              <option value="radio_logo">📻 Logomarca de Rádio</option>
+              <option value="driver_photo">👤 Foto do Motorista</option>
+            </select>
+
+            <label>Escolha uma foto ou arquivo do celular (até 800 KB):</label>
+            <input id="sendFileInput" type="file" />
+
+            <label>Ou cole o link direto de um arquivo maior (MP3, APK, ZIP):</label>
+            <input id="sendFileUrl" placeholder="https://..." />
+
+            <button class="btn green" style="margin-top:12px;" onclick="sendFileToCar()">
+              🚀 Enviar para o Carro Agora
+            </button>
+          </div>
+        </div>
+
+        <!-- ABA 3: DADOS DO CARRO & MOTORISTA -->
+        <div id="tab-car" class="panel">
+          <div class="card">
+            <h2 style="font-size:17px; color:var(--accent); margin-bottom:10px;">🚗 Veículo &amp; Motorista</h2>
+            <div class="grid-2">
+              <div class="stat" style="text-align:left;">
+                <div class="stat-k">Modelo</div>
+                <div id="carModel" class="stat-v" style="font-size:17px;">—</div>
+              </div>
+              <div class="stat" style="text-align:left;">
+                <div class="stat-k">Placa</div>
+                <div id="carPlate" class="stat-v" style="font-size:17px; color:var(--accent);">—</div>
+              </div>
+              <div class="stat" style="text-align:left;">
+                <div class="stat-k">Motorista Ativo</div>
+                <div id="carDriver" class="stat-v" style="font-size:17px;">—</div>
+              </div>
+              <div class="stat" style="text-align:left;">
+                <div class="stat-k">Odômetro</div>
+                <div id="carOdo" class="stat-v" style="font-size:17px;">—</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 style="font-size:17px; color:var(--green); margin-bottom:10px;">📊 Saúde da Central Multimídia</h2>
+            <div class="grid-3">
+              <div class="stat">
+                <div class="stat-k">RAM</div>
+                <div id="telRam" class="stat-v">—</div>
+              </div>
+              <div class="stat">
+                <div class="stat-k">CPU</div>
+                <div id="telCpu" class="stat-v">—</div>
+              </div>
+              <div class="stat">
+                <div class="stat-k">Temp.</div>
+                <div id="telTemp" class="stat-v">—</div>
+              </div>
+            </div>
+            <p id="carDeviceMeta" class="muted" style="font-size:12px; text-align:center;"></p>
           </div>
         </div>
       </div>
     </section>
+  </main>
+
+  <!-- Modal simples para conectar outro carro por código -->
+  <div id="pairModal" class="modal-backdrop" onclick="if(event.target===this) closePairModal()">
+    <div class="modal-card">
+      <h2 style="font-size:18px; color:var(--accent); margin-bottom:8px;">Conectar Nova Central</h2>
+      <p class="muted" style="margin-bottom:12px;">Digite o código que aparece em <b>Config. → ☁ Conta Google</b> na central do carro:</p>
+      <input id="modalPairCode" placeholder="Ex: RC-74K9B2" style="text-transform:uppercase; text-align:center; letter-spacing:2px; font-size:18px;" />
+      <div class="grid-2" style="margin-top:12px;">
+        <button class="btn green" onclick="pairCodeFromInput('modalPairCode')">✓ Conectar</button>
+        <button class="btn" onclick="closePairModal()">Cancelar</button>
+      </div>
+    </div>
   </div>
-</div>
 
-<div id="toast" class="toast"></div>
+  <div id="toast" class="toast"></div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-<script src="regiscar-cloud-config.js"></script>
-<script>
-  const qs = new URLSearchParams(location.search);
-  const urlPairCode = (qs.get('pair') || '').trim().toUpperCase();
-  const urlDevId = (qs.get('dev') || '').trim();
-  const urlCarName = (qs.get('car') || '').trim();
-  const urlPlate = (qs.get('plate') || '').trim();
-  const urlDbHint = (qs.get('db') || '').trim();
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="regiscar-cloud-config.js"></script>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const urlPairCode = (params.get('pair') || '').trim().toUpperCase();
+    const urlCarName = (params.get('car') || '').trim();
+    const urlPlate = (params.get('plate') || '').trim();
 
-  let fbApp = null, fbAuth = null, fbDb = null;
-  let currentUser = null, googleDriveToken = "";
-  let demoMode = false;
-  let vehiclesMap = {};
-  let selectedDeviceId = "";
-  let leafletMap = null, leafletMarker = null;
-
-  function showToast(msg) {
-    const t = document.getElementById('toast');
-    t.textContent = msg;
-    t.style.display = 'block';
-    clearTimeout(window._tt);
-    window._tt = setTimeout(() => { t.style.display = 'none'; }, 3800);
-  }
-
-  function loadEffectiveConfig() {
-    let saved = {};
-    try { saved = JSON.parse(localStorage.getItem('regiscar_fb_cfg') || '{}'); } catch (e) {}
-    const fileCfg = window.REGISCAR_FIREBASE_CONFIG || {};
-    const merged = {
-      apiKey: saved.apiKey || fileCfg.apiKey || '',
-      authDomain: saved.authDomain || fileCfg.authDomain || '',
-      databaseURL: saved.databaseURL || fileCfg.databaseURL || urlDbHint || '',
-      projectId: saved.projectId || fileCfg.projectId || '',
-      appId: saved.appId || fileCfg.appId || ''
-    };
-    document.getElementById('cfgApiKey').value = merged.apiKey;
-    document.getElementById('cfgAuthDomain').value = merged.authDomain;
-    document.getElementById('cfgDbUrl').value = merged.databaseURL;
-    document.getElementById('cfgProjectId').value = merged.projectId;
-    document.getElementById('cfgAppId').value = merged.appId;
-    return merged;
-  }
-
-  function hasValidFirebaseConfig(c) {
-    return !!(c && c.apiKey && c.databaseURL && c.projectId);
-  }
-
-  function initFirebaseIfReady() {
-    const cfg = loadEffectiveConfig();
-    if (!hasValidFirebaseConfig(cfg)) {
-      document.getElementById('authHint').innerHTML =
-        '💡 Nenhum projeto Firebase conectado ainda — clique em <strong>Modo Demonstração Interativo</strong> para testar tudo agora, ou em <strong>Configurar Firebase Spark (R$ 0)</strong> para conectar sua conta Google real!';
-      return false;
+    // Persist pending QR pair code across mobile OAuth redirect!
+    if (urlPairCode) {
+      try { sessionStorage.setItem('rc_pending_pair', urlPairCode); } catch (e) {}
     }
-    try {
-      fbApp = firebase.apps.length ? firebase.app() : firebase.initializeApp(cfg);
+
+    let fbAuth = null;
+    let fbDb = null;
+    let currentUser = null;
+    let googleDriveToken = '';
+    let vehiclesMap = {};
+    let selectedDeviceId = '';
+    let map = null;
+    let carMarker = null;
+    let autoPairedThisSession = false;
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { t.style.display = 'none'; }, 4200);
+    }
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    function formatAgo(ts) {
+      if (!ts) return '—';
+      const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (sec < 15) return 'agora';
+      if (sec < 60) return 'há ' + sec + 's';
+      const min = Math.floor(sec / 60);
+      if (min < 60) return 'há ' + min + ' min';
+      const hrs = Math.floor(min / 60);
+      if (hrs < 24) return 'há ' + hrs + 'h';
+      return new Date(ts).toLocaleDateString('pt-BR');
+    }
+
+    function initApp() {
+      // Show friendly QR detection banner on login screen if user scanned car QR
+      const pending = getPendingPairCode();
+      if (pending) {
+        const box = document.getElementById('pairDetectBox');
+        box.style.display = 'block';
+        const info = [urlCarName, urlPlate].filter(Boolean).join(' • ');
+        box.innerHTML = '📱 Central detectada (' + esc(info || pending) + ')!<br/>Toque em <b>Entrar com Google</b> abaixo para conectar automaticamente.';
+      }
+
+      const cfg = window.REGISCAR_FIREBASE_CONFIG;
+      if (!cfg || !cfg.apiKey || !cfg.databaseURL) {
+        document.getElementById('loginHint').textContent = 'Serviço temporariamente indisponível.';
+        return;
+      }
+
+      if (!firebase.apps.length) {
+        firebase.initializeApp(cfg);
+      }
       fbAuth = firebase.auth();
       fbDb = firebase.database();
-      fbAuth.onAuthStateChanged(user => {
+
+      // Catch mobile redirect login result seamlessly
+      fbAuth.getRedirectResult().then(res => {
+        if (res && res.credential && res.credential.accessToken) {
+          googleDriveToken = res.credential.accessToken;
+        }
+      }).catch(e => {
+        if (e && e.message) showToast('Erro no login: ' + e.message);
+      });
+
+      fbAuth.onAuthStateChanged(async user => {
         if (user) {
-          demoMode = false;
           currentUser = user;
-          enterAuthenticatedPortal();
+          showLoggedInUI();
+          const code = getPendingPairCode();
+          if (code && !autoPairedThisSession) {
+            autoPairedThisSession = true;
+            await completePairingCode(code);
+            clearPendingPairCode();
+          }
+          subscribeVehicles();
+        } else {
+          currentUser = null;
+          document.getElementById('loginScreen').style.display = 'block';
+          document.getElementById('appScreen').style.display = 'none';
+          document.getElementById('userChip').style.display = 'none';
         }
       });
-      document.getElementById('authHint').textContent = '✓ Firebase Spark pronto! Clique em "Entrar com Conta Google".';
-      return true;
-    } catch (e) {
-      document.getElementById('authHint').textContent = 'Erro ao inicializar Firebase: ' + e.message;
-      return false;
     }
-  }
 
-  async function signInWithGoogle() {
-    if (!fbAuth && !initFirebaseIfReady()) {
-      openSetupDirectly();
-      showToast('Cole primeiro as chaves gratuitas do seu Firebase Spark!');
-      return;
+    function getPendingPairCode() {
+      try { return (urlPairCode || sessionStorage.getItem('rc_pending_pair') || '').trim().toUpperCase(); }
+      catch (e) { return urlPairCode; }
     }
-    try {
+
+    function clearPendingPairCode() {
+      try { sessionStorage.removeItem('rc_pending_pair'); } catch (e) {}
+      if (window.history && window.history.replaceState && urlPairCode) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+    }
+
+    async function signInWithGoogle() {
+      if (!fbAuth) return;
+      const btn = document.getElementById('btnGoogleLogin');
+      btn.disabled = true;
+      btn.textContent = 'Conectando com Google...';
       const provider = new firebase.auth.GoogleAuthProvider();
-      provider.addScope('email');
-      provider.addScope('profile');
       provider.addScope('https://www.googleapis.com/auth/drive.file');
-      const res = await fbAuth.signInWithPopup(provider);
-      if (res.credential && res.credential.accessToken) {
-        googleDriveToken = res.credential.accessToken;
+      try {
+        const res = await fbAuth.signInWithPopup(provider);
+        if (res && res.credential && res.credential.accessToken) {
+          googleDriveToken = res.credential.accessToken;
+        }
+      } catch (e) {
+        // On mobile browsers where popup is blocked, automatically fall back to clean redirect!
+        if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) {
+          fbAuth.signInWithRedirect(provider);
+          return;
+        }
+        btn.disabled = false;
+        btn.textContent = 'Entrar com Google';
+        if (e && e.code !== 'auth/popup-closed-by-user') {
+          showToast('Não foi possível entrar: ' + (e.message || e.code));
+        }
       }
-      currentUser = res.user;
-      enterAuthenticatedPortal();
-      showToast('Bem-vindo, ' + (currentUser.displayName || currentUser.email) + '!');
-    } catch (e) {
-      showToast('Falha no login Google: ' + e.message);
     }
-  }
 
-  function enterDemoMode() {
-    demoMode = true;
-    currentUser = {
-      uid: 'demo_user',
-      displayName: 'Motorista Demo (REGISCAR 4.0)',
-      email: 'motorista.demo@gmail.com',
-      photoURL: ''
-    };
-    vehiclesMap = {
-      'RC-DEMO4811': {
-        deviceId: 'RC-DEMO4811',
-        deviceModel: 'Central Android 10 K4811 (Lelong)',
-        appVersion: '4.0.0',
-        online: true,
-        lastSeen: Date.now(),
-        vehicle: {
-          model: urlCarName || 'Honda Fit 2007 Grafite',
-          plate: urlPlate || 'FIT2G07',
-          year: '2007',
-          odometerKm: 142850,
-          garageCarName: 'Honda Fit 2007 Grafite',
-          garageCarColor: 'grafite'
-        },
-        driver: {
-          activeName: 'Ricardo Régis',
-          driveSafe4: true,
-          profiles: [
-            { id: 'p1', name: 'Ricardo Régis', themeId: 'cyan_dark', fontScalePct: 115, dockSlotCount: 6, layoutMode: '3_cards' },
-            { id: 'p2', name: 'Esposa / Viagem', themeId: 'day_high', fontScalePct: 125, dockSlotCount: 6, layoutMode: '2_cards' }
-          ]
-        },
-        telemetry: {
-          sysRamUsedPct: 55, sysRamFreeMb: 903, sysRamTotalMb: 1992,
-          launcherRamMb: 74.2, launcherRamPct: 3.7,
-          sysCpuPct: 14, launcherCpuPct: 0.4, cpuTempC: 44.5, tempStatus: 'Normal', uptimeSec: 3420
-        },
-        gps_live: { lat: -16.6869, lon: -49.2648, speedKmh: 48, updatedAt: Date.now() },
-        dvr_index: [
-          { name: '360_frente_20261229_1540.jpg', path: '/sdcard/RegisCar/360_captures/360_frente.jpg', type: 'photo', sizeKb: 420, date: '29/12/2026 15:40' },
-          { name: 'DVR_4CAM_20261229_1530.mp4', path: '/sdcard/DVR/DVR_4CAM_1530.mp4', type: 'video', sizeKb: 18400, date: '29/12/2026 15:30' }
-        ],
-        commands: {}
+    function signOutGoogle() {
+      if (fbAuth) fbAuth.signOut();
+    }
+
+    function showLoggedInUI() {
+      document.getElementById('loginScreen').style.display = 'none';
+      document.getElementById('appScreen').style.display = 'block';
+      document.getElementById('userChip').style.display = 'flex';
+      document.getElementById('userName').textContent = (currentUser.displayName || currentUser.email || 'Motorista').split(' ')[0];
+      if (currentUser.photoURL) {
+        const img = document.getElementById('userPhoto');
+        img.src = currentUser.photoURL;
+        img.style.display = 'block';
       }
-    };
-    enterAuthenticatedPortal();
-    document.getElementById('modePill').textContent = '🎮 Modo Demonstração Interativo';
-    document.getElementById('modePill').className = 'pill amber';
-  }
-
-  function enterAuthenticatedPortal() {
-    document.getElementById('authGate').style.display = 'none';
-    document.getElementById('portalApp').style.display = 'block';
-    document.getElementById('userChip').style.display = 'flex';
-    document.getElementById('userName').textContent = currentUser.displayName || currentUser.email;
-    if (currentUser.photoURL) {
-      const img = document.getElementById('userPhoto');
-      img.src = currentUser.photoURL; img.style.display = 'block';
-    }
-    if (!demoMode) {
-      document.getElementById('modePill').textContent = '● Google Conectado (Firebase Spark)';
-      document.getElementById('modePill').className = 'pill green';
-      subscribeRealtimeVehicles();
-    } else {
-      refreshVehicleSelect();
-    }
-    checkUrlPairingBanner();
-  }
-
-  function checkUrlPairingBanner() {
-    if (!urlPairCode) return;
-    const b = document.getElementById('pairBanner');
-    b.style.display = 'flex';
-    document.getElementById('pairBannerText').textContent =
-      `Código ${urlPairCode}` + (urlDevId ? ` • Central ${urlDevId}` : '')
-      + (urlCarName ? ` • ${urlCarName}` : '') + (urlPlate ? ` (${urlPlate})` : '');
-  }
-
-  async function confirmPairFromBanner() {
-    if (!currentUser) {
-      showToast('Faça login com Google primeiro para vincular a central!');
-      return;
-    }
-    await completePairingCode(urlPairCode);
-    document.getElementById('pairBanner').style.display = 'none';
-  }
-
-  async function pairByManualCode() {
-    const code = (document.getElementById('manualPairCode').value || '').trim().toUpperCase();
-    if (!code || code.length < 5) { showToast('Digite o código exibido na central (ex: RC-74K9B2).'); return; }
-    await completePairingCode(code);
-  }
-
-  async function completePairingCode(code) {
-    if (demoMode) {
-      showToast('✓ [Demo] Central pareada com código ' + code + '!');
-      return;
-    }
-    try {
-      const idToken = await currentUser.getIdToken();
-      const cfg = loadEffectiveConfig();
-      await fbDb.ref('pairing/' + code).update({
-        status: 'paired',
-        uid: currentUser.uid,
-        name: currentUser.displayName || currentUser.email,
-        email: currentUser.email,
-        idToken: idToken,
-        driveToken: googleDriveToken || '',
-        firebaseDbUrl: cfg.databaseURL,
-        pairedAt: Date.now()
-      });
-      showToast('✓ Central autorizada! Ela vai sincronizar automaticamente em até 5 segundos.');
-    } catch (e) {
-      showToast('Erro ao parear: ' + e.message);
-    }
-  }
-
-  function subscribeRealtimeVehicles() {
-    fbDb.ref('users/' + currentUser.uid + '/vehicles').on('value', snap => {
-      vehiclesMap = snap.val() || {};
-      refreshVehicleSelect();
-    });
-  }
-
-  function refreshVehicleSelect() {
-    const sel = document.getElementById('vehicleSelect');
-    const keys = Object.keys(vehiclesMap);
-    sel.innerHTML = '';
-    if (!keys.length) {
-      const opt = document.createElement('option');
-      opt.value = ''; opt.textContent = 'Nenhuma central vinculada ainda — escaneie o QR na central!';
-      sel.appendChild(opt);
-      selectedDeviceId = '';
-      renderSelectedVehicle();
-      return;
-    }
-    if (!selectedDeviceId || !vehiclesMap[selectedDeviceId]) selectedDeviceId = keys[0];
-    keys.forEach(k => {
-      const v = vehiclesMap[k];
-      const opt = document.createElement('option');
-      opt.value = k;
-      const car = (v.vehicle && (v.vehicle.garageCarName || v.vehicle.model)) || k;
-      const pl = (v.vehicle && v.vehicle.plate) ? (' • ' + v.vehicle.plate) : '';
-      opt.textContent = car + pl + ' [' + k + ']';
-      if (k === selectedDeviceId) opt.selected = true;
-      sel.appendChild(opt);
-    });
-    renderSelectedVehicle();
-  }
-
-  function onVehicleChanged() {
-    selectedDeviceId = document.getElementById('vehicleSelect').value;
-    renderSelectedVehicle();
-  }
-
-  function renderSelectedVehicle() {
-    const v = vehiclesMap[selectedDeviceId];
-    const vd = document.getElementById('vehDetails');
-    const td = document.getElementById('telDetails');
-    const pg = document.getElementById('profilesGrid');
-    if (!v) {
-      vd.innerHTML = '<div class="muted">Escaneie o QR Code em <strong>Config. → ☁ Conta & Portal Web</strong> na central multimídia.</div>';
-      td.innerHTML = ''; pg.innerHTML = '';
-      return;
-    }
-    const veh = v.vehicle || {};
-    const tel = v.telemetry || {};
-    const drv = v.driver || {};
-
-    vd.innerHTML = `
-      <div class="stat-box"><div class="stat-label">Modelo / Garagem</div><div class="stat-val" style="font-size:16px;">${esc(veh.garageCarName || veh.model || '—')}</div></div>
-      <div class="stat-box"><div class="stat-label">Placa</div><div class="stat-val" style="color:var(--accent);">${esc(veh.plate || '—')}</div></div>
-      <div class="stat-box"><div class="stat-label">Hodômetro</div><div class="stat-val" style="font-size:18px;">${veh.odometerKm ? Number(veh.odometerKm).toLocaleString('pt-BR') + ' km' : '—'}</div></div>
-      <div class="stat-box"><div class="stat-label">Central / Versão</div><div class="stat-val" style="font-size:14px;">${esc(v.deviceModel || v.deviceId)} • v${esc(v.appVersion || '4.0')}</div></div>
-    `;
-    td.innerHTML = `
-      <div class="stat-box"><div class="stat-label">RAM do Sistema</div><div class="stat-val" style="color:var(--green);">${tel.sysRamUsedPct ?? '—'}%</div><div class="muted">Livre: ${tel.sysRamFreeMb ?? '—'} / ${tel.sysRamTotalMb ?? '—'} MB</div></div>
-      <div class="stat-box"><div class="stat-label">RAM da Launcher</div><div class="stat-val" style="color:var(--accent);">${tel.launcherRamMb ?? '—'} MB</div><div class="muted">${tel.launcherRamPct ?? '—'}% da RAM total</div></div>
-      <div class="stat-box"><div class="stat-label">CPU (Sistema / Launcher)</div><div class="stat-val" style="font-size:18px;">${tel.sysCpuPct ?? '—'}% / ${tel.launcherCpuPct ?? '—'}%</div></div>
-      <div class="stat-box"><div class="stat-label">Temperatura CPU/Placa</div><div class="stat-val" style="color:var(--green);">${tel.cpuTempC ?? '—'} °C</div><div class="muted">${esc(tel.tempStatus || '')}</div></div>
-    `;
-
-    const profs = Array.isArray(drv.profiles) ? drv.profiles : [];
-    pg.innerHTML = profs.length ? profs.map(p => `
-      <div class="stat-box">
-        <div class="stat-label">${p.name === drv.activeName ? '● MOTORISTA ATIVO' : 'PERFIL SALVO'}</div>
-        <div class="stat-val" style="font-size:17px;color:${p.name === drv.activeName ? 'var(--green)' : 'var(--txt)'};">${esc(p.name)}</div>
-        <div class="muted">Tema: ${esc(p.themeId || 'padrão')} • Fonte: ${p.fontScalePct || 100}% • Dock: ${p.dockSlotCount || 6}</div>
-      </div>
-    `).join('') : '<div class="muted">Motorista ativo: ' + esc(drv.activeName || 'Motorista') + '</div>';
-
-    renderMapForVehicle(v);
-    renderCommandsAndMedia(v);
-  }
-
-  function renderMapForVehicle(v) {
-    const gps = v.gps_live;
-    if (!gps || (!gps.lat && !gps.lon)) {
-      document.getElementById('gpsMeta').textContent = 'Sem sinal GPS enviado ainda por esta central.';
-      return;
-    }
-    const when = gps.updatedAt ? new Date(gps.updatedAt).toLocaleString('pt-BR') : 'agora';
-    document.getElementById('gpsMeta').textContent =
-      `Lat ${gps.lat.toFixed(5)}, Lon ${gps.lon.toFixed(5)} • ${gps.speedKmh || 0} km/h • Atualizado em ${when}`;
-    document.getElementById('btnOpenGmaps').href = `https://maps.google.com/?q=${gps.lat},${gps.lon}`;
-    if (!leafletMap) {
-      leafletMap = L.map('map').setView([gps.lat, gps.lon], 15);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(leafletMap);
-      leafletMarker = L.marker([gps.lat, gps.lon]).addTo(leafletMap);
-    } else {
-      leafletMap.setView([gps.lat, gps.lon], leafletMap.getZoom());
-      leafletMarker.setLatLng([gps.lat, gps.lon]);
-    }
-    leafletMarker.bindPopup(`<strong>${esc((v.vehicle && v.vehicle.garageCarName) || v.deviceId)}</strong><br>${gps.speedKmh || 0} km/h`).openPopup();
-  }
-
-  function renderCommandsAndMedia(v) {
-    const cmds = v.commands || {};
-    const cmdArr = Object.keys(cmds).map(id => ({ id, ...cmds[id] })).sort((a,b) => (b.createdAt||0) - (a.createdAt||0));
-    document.getElementById('cmdHistoryList').innerHTML = cmdArr.length ? cmdArr.slice(0, 8).map(c => `
-      <div class="media-item">
-        <div>
-          <strong>${esc(c.type)}</strong> ${c.fileName ? ('• ' + esc(c.fileName)) : ''}
-          <div class="muted">${esc(c.message || (c.status === 'pending' ? 'Aguardando central executar...' : c.status))}</div>
-        </div>
-        <span class="pill ${c.status === 'done' ? 'green' : (c.status === 'pending' ? 'amber' : '')}">${esc(c.status)}</span>
-      </div>
-    `).join('') : '<div class="muted">Nenhum comando enviado ainda.</div>';
-
-    // Latest camera result
-    const camCmd = cmdArr.find(c => (c.type === 'CAPTURE_PHOTO' || c.type === 'FETCH_DVR_FILE') && (c.previewDataUri || c.resultUrl));
-    const camBox = document.getElementById('latestCameraResult');
-    if (camCmd) {
-      camBox.innerHTML = `
-        <div class="stat-box">
-          <div class="stat-label">Última Captura / Arquivo Recebido da Central</div>
-          <div style="margin-top:6px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-            <strong>${esc(camCmd.fileName || 'Captura da Câmera')}</strong>
-            ${camCmd.resultUrl ? `<a class="btn sm green" href="${esc(camCmd.resultUrl)}" target="_blank" rel="noopener">☁ Abrir / Baixar no Google Drive</a>` : ''}
-          </div>
-          ${camCmd.previewDataUri ? `<img class="photo-preview" src="${camCmd.previewDataUri}" alt="Foto da central" />` : ''}
-        </div>`;
-    } else {
-      camBox.innerHTML = '';
     }
 
-    const media = Array.isArray(v.dvr_index) ? v.dvr_index : [];
-    document.getElementById('dvrMediaList').innerHTML = media.length ? media.map(m => `
-      <div class="media-item">
-        <div>
-          <strong>${m.type === 'video' ? '🎬' : '📷'} ${esc(m.name)}</strong>
-          <div class="muted">${esc(m.date || '')} • ${m.sizeKb >= 1024 ? (m.sizeKb/1024).toFixed(1) + ' MB' : m.sizeKb + ' KB'}</div>
-        </div>
-        <button class="btn sm primary" onclick='sendRemoteCommand("FETCH_DVR_FILE", ${JSON.stringify({ path: m.path, fileName: m.name })})'>⬇ Solicitar Link</button>
-      </div>
-    `).join('') : '<div class="muted">Clique em <strong>Listar Fotos & Vídeos da Central</strong> para buscar o índice de mídia gravada.</div>';
-  }
-
-  async function sendRemoteCommand(type, payload) {
-    if (!selectedDeviceId) { showToast('Vincule uma central primeiro!'); return; }
-    const cmdId = 'cmd_' + Date.now();
-    const cmd = { type, status: 'pending', createdAt: Date.now(), ...payload };
-    if (demoMode) {
-      vehiclesMap[selectedDeviceId].commands[cmdId] = {
-        ...cmd,
-        status: 'done',
-        message: type === 'CAPTURE_PHOTO' ? '[Demo] Foto simulada recebida da central!' : '[Demo] Comando ' + type + ' concluído na central!'
-      };
-      renderSelectedVehicle();
-      showToast('✓ [Demo] Comando ' + type + ' executado!');
-      return;
-    }
-    try {
-      await fbDb.ref(`users/${currentUser.uid}/vehicles/${selectedDeviceId}/commands/${cmdId}`).set(cmd);
-      showToast('Comando ' + type + ' enviado para a central!');
-    } catch (e) {
-      showToast('Erro ao enviar comando: ' + e.message);
-    }
-  }
-
-  async function sendFileToHeadUnit() {
-    const folder = document.getElementById('fileTargetFolder').value;
-    const directUrl = (document.getElementById('fileDirectUrl').value || '').trim();
-    const fileInput = document.getElementById('fileInput');
-    if (directUrl) {
-      const name = directUrl.split('/').pop().split('?')[0] || 'arquivo_portal.bin';
-      await sendRemoteCommand('SEND_FILE', { url: directUrl, fileName: name, targetFolder: folder });
-      return;
-    }
-    if (!fileInput.files || !fileInput.files.length) {
-      showToast('Escolha um arquivo ou informe uma URL direta!');
-      return;
-    }
-    const f = fileInput.files[0];
-    if (f.size <= 1500 * 1024) {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        await sendRemoteCommand('SEND_FILE', { base64: reader.result, fileName: f.name, targetFolder: folder });
-      };
-      reader.readAsDataURL(f);
-    } else if (googleDriveToken) {
-      showToast('Enviando arquivo grande p/ seu Google Drive...');
-      // Upload to user's own Drive then share download URL with head unit
-      const meta = new Blob([JSON.stringify({ name: 'REGISCAR_INBOX_' + f.name })], { type: 'application/json' });
-      const form = new FormData();
-      form.append('metadata', meta);
-      form.append('file', f);
-      const up = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
-        method: 'POST', headers: { Authorization: 'Bearer ' + googleDriveToken }, body: form
-      });
-      const j = await up.json();
-      if (j.id) {
-        await sendRemoteCommand('SEND_FILE', {
-          url: `https://www.googleapis.com/drive/v3/files/${j.id}?alt=media`,
-          fileName: f.name, targetFolder: folder
+    async function completePairingCode(code) {
+      if (!currentUser || !fbDb || !code) return;
+      try {
+        showToast('Conectando à central ' + code + '...');
+        const idToken = await currentUser.getIdToken(true);
+        const cfg = window.REGISCAR_FIREBASE_CONFIG;
+        await fbDb.ref('pairing/' + code).update({
+          status: 'paired',
+          uid: currentUser.uid,
+          name: currentUser.displayName || currentUser.email,
+          email: currentUser.email,
+          idToken: idToken,
+          refreshToken: currentUser.refreshToken || '',
+          driveToken: googleDriveToken || '',
+          firebaseDbUrl: cfg.databaseURL,
+          pairedAt: Date.now()
         });
-      } else {
-        showToast('Erro no upload ao Google Drive.');
+        showToast('✓ Carro conectado! Aguardando dados da central (até 5s)...');
+      } catch (e) {
+        showToast('Erro ao conectar carro: ' + (e.message || e));
       }
-    } else {
-      showToast('Arquivos > 1,5 MB exigem login com Google Drive ou URL direta.');
     }
-  }
 
-  function exportPortalGpx() {
-    const v = vehiclesMap[selectedDeviceId];
-    const g = v && v.gps_live;
-    if (!g) { showToast('Sem coordenadas GPS para exportar.'); return; }
-    const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="REGISCAR Portal 4.0"><trk><name>${esc((v.vehicle && v.vehicle.model) || 'REGISCAR')}</name><trkseg><trkpt lat="${g.lat}" lon="${g.lon}"><time>${new Date(g.updatedAt || Date.now()).toISOString()}</time></trkpt></trkseg></trk></gpx>`;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([gpx], { type: 'application/gpx+xml' }));
-    a.download = 'regiscar_rota.gpx';
-    a.click();
-  }
-
-  function switchTab(id) {
-    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
-    document.getElementById(id).classList.add('active');
-    if (id === 'tabTracker' && leafletMap) setTimeout(() => leafletMap.invalidateSize(), 150);
-  }
-
-  function openSetupDirectly() {
-    document.getElementById('authGate').style.display = 'none';
-    document.getElementById('portalApp').style.display = 'block';
-    switchTab('tabSetup');
-  }
-
-  function parseRawFirebaseSnippet() {
-    const raw = document.getElementById('cfgPasteRaw').value || '';
-    const grab = (k) => {
-      const m = raw.match(new RegExp(k + '\\s*[:=]\\s*["\']([^"\']+)["\']'));
-      return m ? m[1].trim() : '';
-    };
-    const ak = grab('apiKey'), ad = grab('authDomain'), db = grab('databaseURL'), pid = grab('projectId'), aid = grab('appId');
-    if (ak) document.getElementById('cfgApiKey').value = ak;
-    if (ad) document.getElementById('cfgAuthDomain').value = ad;
-    if (db) document.getElementById('cfgDbUrl').value = db;
-    if (pid) document.getElementById('cfgProjectId').value = pid;
-    if (aid) document.getElementById('cfgAppId').value = aid;
-    if (ak && pid) showToast('✓ Bloco firebaseConfig reconhecido! Agora clique em Salvar.');
-  }
-
-  function saveLocalFirebaseConfig() {
-    const cfg = {
-      apiKey: document.getElementById('cfgApiKey').value.trim(),
-      authDomain: document.getElementById('cfgAuthDomain').value.trim(),
-      databaseURL: document.getElementById('cfgDbUrl').value.trim(),
-      projectId: document.getElementById('cfgProjectId').value.trim(),
-      appId: document.getElementById('cfgAppId').value.trim()
-    };
-    if (!cfg.apiKey || !cfg.projectId || !cfg.databaseURL) {
-      showToast('⚠ Preencha apiKey, projectId e databaseURL do seu projeto Firebase Spark primeiro!');
-      return;
+    function openPairModal() {
+      document.getElementById('modalPairCode').value = '';
+      document.getElementById('pairModal').classList.add('open');
     }
-    if (!cfg.authDomain) cfg.authDomain = cfg.projectId + '.firebaseapp.com';
-    localStorage.setItem('regiscar_fb_cfg', JSON.stringify(cfg));
-    showToast('✓ Firebase configurado! Recarregando Portal para liberar o login Google...');
-    setTimeout(() => location.reload(), 900);
-  }
 
-  function copyConfigJsSnippet() {
-    const cfg = {
-      apiKey: document.getElementById('cfgApiKey').value.trim(),
-      authDomain: document.getElementById('cfgAuthDomain').value.trim(),
-      databaseURL: document.getElementById('cfgDbUrl').value.trim(),
-      projectId: document.getElementById('cfgProjectId').value.trim(),
-      appId: document.getElementById('cfgAppId').value.trim()
-    };
-    navigator.clipboard.writeText('window.REGISCAR_FIREBASE_CONFIG = ' + JSON.stringify(cfg, null, 2) + ';');
-    showToast('Código copiado! Cole em docs/regiscar-cloud-config.js');
-  }
+    function closePairModal() {
+      document.getElementById('pairModal').classList.remove('open');
+    }
 
-  function logoutPortal() {
-    if (fbAuth && !demoMode) fbAuth.signOut();
-    currentUser = null; demoMode = false;
-    document.getElementById('portalApp').style.display = 'none';
-    document.getElementById('userChip').style.display = 'none';
-    document.getElementById('authGate').style.display = 'block';
-  }
+    async function pairCodeFromInput(inputId) {
+      const val = (document.getElementById(inputId).value || '').trim().toUpperCase();
+      if (val.length < 5) {
+        showToast('Digite o código completo (ex: RC-74K9B2).');
+        return;
+      }
+      closePairModal();
+      await completePairingCode(val);
+    }
 
-  function esc(s) { return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+    function subscribeVehicles() {
+      fbDb.ref('users/' + currentUser.uid + '/vehicles').on('value', snap => {
+        vehiclesMap = snap.val() || {};
+        renderVehicleList();
+      });
+    }
 
-  initFirebaseIfReady();
-  checkUrlPairingBanner();
-</script>
+    function renderVehicleList() {
+      const ids = Object.keys(vehiclesMap);
+      const sel = document.getElementById('vehicleSelect');
+      sel.innerHTML = '';
+
+      if (!ids.length) {
+        document.getElementById('noVehicleBox').style.display = 'block';
+        document.getElementById('vehicleContent').style.display = 'none';
+        document.getElementById('onlineDot').className = 'status-dot';
+        const opt = document.createElement('option');
+        opt.textContent = 'Nenhum carro conectado ainda';
+        sel.appendChild(opt);
+        return;
+      }
+
+      document.getElementById('noVehicleBox').style.display = 'none';
+      document.getElementById('vehicleContent').style.display = 'block';
+
+      if (!selectedDeviceId || !vehiclesMap[selectedDeviceId]) {
+        selectedDeviceId = ids[0];
+      }
+      ids.forEach(id => {
+        const v = vehiclesMap[id] || {};
+        const veh = v.vehicle || {};
+        const label = (veh.model || veh.garageCarName || 'Meu Carro')
+          + (veh.plate ? ' (' + veh.plate + ')' : '');
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = label;
+        if (id === selectedDeviceId) opt.selected = true;
+        sel.appendChild(opt);
+      });
+      renderActiveVehicle();
+    }
+
+    function onVehicleChanged() {
+      selectedDeviceId = document.getElementById('vehicleSelect').value;
+      renderActiveVehicle();
+    }
+
+    function renderActiveVehicle() {
+      const v = vehiclesMap[selectedDeviceId];
+      if (!v) return;
+      const veh = v.vehicle || {};
+      const drv = v.driver || {};
+      const tel = v.telemetry || {};
+      const gps = v.gps_live || {};
+
+      const isRecent = v.lastSeen && (Date.now() - v.lastSeen) < 120000;
+      document.getElementById('onlineDot').className = isRecent ? 'status-dot on' : 'status-dot';
+      document.getElementById('stOnline').textContent = isRecent ? '● Online' : '○ Offline';
+      document.getElementById('stOnline').style.color = isRecent ? 'var(--green)' : 'var(--txt2)';
+      document.getElementById('stUpdated').textContent = formatAgo(gps.updatedAt || v.lastSeen);
+      document.getElementById('stSpeed').textContent = (gps.speedKmh || 0) + ' km/h';
+
+      // Map
+      initMapIfNeeded();
+      if (gps.lat && gps.lon && (Math.abs(gps.lat) > 0.0001 || Math.abs(gps.lon) > 0.0001)) {
+        document.getElementById('gpsEmptyHint').style.display = 'none';
+        const pos = [gps.lat, gps.lon];
+        if (!carMarker) {
+          carMarker = L.marker(pos).addTo(map);
+        } else {
+          carMarker.setLatLng(pos);
+        }
+        carMarker.bindPopup('<b>' + esc(veh.model || 'Meu Carro') + '</b><br/>' + (gps.speedKmh || 0) + ' km/h • ' + formatAgo(gps.updatedAt));
+        map.setView(pos, Math.max(map.getZoom(), 16));
+        const gBtn = document.getElementById('btnGoogleMaps');
+        gBtn.href = 'https://www.google.com/maps/dir/?api=1&destination=' + gps.lat + ',' + gps.lon;
+        gBtn.style.opacity = '1';
+      } else {
+        document.getElementById('gpsEmptyHint').style.display = 'block';
+        const gBtn = document.getElementById('btnGoogleMaps');
+        gBtn.href = '#';
+        gBtn.style.opacity = '0.5';
+      }
+
+      // Car info tab
+      document.getElementById('carModel').textContent = veh.model || veh.garageCarName || 'Não informado';
+      document.getElementById('carPlate').textContent = veh.plate || '—';
+      document.getElementById('carDriver').textContent = drv.activeName || 'Motorista';
+      document.getElementById('carOdo').textContent = veh.odometerKm ? Math.round(veh.odometerKm) + ' km' : '—';
+      document.getElementById('telRam').textContent = tel.sysRamUsedPct != null ? tel.sysRamUsedPct + '%' : '—';
+      document.getElementById('telCpu').textContent = tel.sysCpuPct != null ? tel.sysCpuPct + '%' : '—';
+      document.getElementById('telTemp').textContent = tel.cpuTempC != null ? tel.cpuTempC + '°C' : '—';
+      document.getElementById('carDeviceMeta').textContent =
+        (v.deviceModel || 'Central REGISCAR') + ' • Versão ' + (v.appVersion || '4.1') + ' • ID ' + selectedDeviceId;
+
+      // Latest camera photo / command response
+      renderLatestCameraOutput(v.commands || {});
+      renderDvrList(v.dvr_index || []);
+    }
+
+    function initMapIfNeeded() {
+      if (map) return;
+      map = L.map('map').setView([-15.79, -47.88], 4);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap'
+      }).addTo(map);
+    }
+
+    function renderLatestCameraOutput(cmds) {
+      const box = document.getElementById('camResultBox');
+      const list = Object.keys(cmds).map(k => cmds[k]).filter(Boolean);
+      list.sort((a, b) => (b.executedAt || b.createdAt || 0) - (a.executedAt || a.createdAt || 0));
+      const latest = list.find(c => c.type === 'CAPTURE_PHOTO' || c.type === 'FETCH_DVR_FILE');
+      if (!latest) { box.innerHTML = ''; return; }
+      if (latest.status === 'pending') {
+        box.innerHTML = '<div class="muted" style="color:var(--amber); font-weight:700;">⏳ Solicitando imagem à central do carro...</div>';
+        return;
+      }
+      let html = '<div class="muted" style="color:var(--green); font-weight:700;">' + esc(latest.message || '') + '</div>';
+      if (latest.previewDataUri) {
+        html += '<img class="photo-preview" src="' + latest.previewDataUri + '" alt="Foto da central" />';
+      }
+      if (latest.resultUrl) {
+        html += '<a class="btn sm primary" style="margin-top:8px;" href="' + esc(latest.resultUrl) + '" target="_blank" rel="noopener">📂 Abrir no Google Drive</a>';
+      }
+      box.innerHTML = html;
+    }
+
+    function renderDvrList(items) {
+      const box = document.getElementById('dvrListBox');
+      if (!Array.isArray(items) || !items.length) {
+        box.innerHTML = '';
+        return;
+      }
+      box.innerHTML = items.slice(0, 15).map(it =>
+        '<div class="media-row">'
+        + '<div><b>' + (it.type === 'video' ? '🎬 ' : '🖼 ') + esc(it.name) + '</b><div class="muted" style="font-size:12px;">' + esc(it.date || '') + ' • ' + (it.sizeKb || 0) + ' KB</div></div>'
+        + '<button class="btn sm" onclick="fetchDvr(\'' + esc(it.path).replace(/'/g, "\\'") + '\')">Ver</button>'
+        + '</div>'
+      ).join('');
+    }
+
+    function fetchDvr(path) {
+      sendRemoteCommand('FETCH_DVR_FILE', { path: path });
+    }
+
+    async function sendRemoteCommand(type, payload) {
+      if (!currentUser || !fbDb || !selectedDeviceId) {
+        showToast('Conecte um carro primeiro.');
+        return;
+      }
+      try {
+        const id = 'cmd_' + Date.now();
+        await fbDb.ref('users/' + currentUser.uid + '/vehicles/' + selectedDeviceId + '/commands/' + id).set(Object.assign({
+          type: type,
+          status: 'pending',
+          createdAt: Date.now()
+        }, payload || {}));
+        showToast('✓ Comando enviado para o carro!');
+      } catch (e) {
+        showToast('Erro ao enviar comando: ' + (e.message || e));
+      }
+    }
+
+    function sendFileToCar() {
+      const folder = document.getElementById('sendFolder').value;
+      const urlVal = (document.getElementById('sendFileUrl').value || '').trim();
+      const fileInput = document.getElementById('sendFileInput');
+      const file = fileInput.files && fileInput.files[0];
+
+      if (file) {
+        if (file.size > 900 * 1024) {
+          showToast('Arquivo grande (>900 KB): use um link direto no campo abaixo.');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = function() {
+          sendRemoteCommand('SEND_FILE', {
+            fileName: file.name,
+            targetFolder: folder,
+            base64: reader.result
+          });
+          fileInput.value = '';
+        };
+        reader.readAsDataURL(file);
+        return;
+      }
+      if (urlVal) {
+        const name = urlVal.split('/').pop().split('?')[0] || 'arquivo_enviado.bin';
+        sendRemoteCommand('SEND_FILE', {
+          fileName: name,
+          targetFolder: folder,
+          url: urlVal
+        });
+        document.getElementById('sendFileUrl').value = '';
+        return;
+      }
+      showToast('Escolha um arquivo ou cole um link primeiro.');
+    }
+
+    function openTab(tabName, btn) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tab-' + tabName).classList.add('active');
+      if (tabName === 'track' && map) {
+        setTimeout(() => map.invalidateSize(), 120);
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
 </body>
 </html>
