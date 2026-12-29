@@ -347,6 +347,9 @@ public class ConfigActivity extends Activity {
         body.addView(makePageHeader("Garagem de Carros & Busca Online",
                 "Pesquise qualquer modelo na internet para baixar fotos da traseira e escolher na tela principal."));
 
+        // Quick Default Launcher / System Theme bar right at the start of Configurações!
+        buildDefaultLauncherCard(body, true);
+
         // Search bar
         LinearLayout searchRow = new LinearLayout(this);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2244,6 +2247,9 @@ public class ConfigActivity extends Activity {
                 "Configure o modo Dia/Noite automático, temas, velocímetro, papel de parede e backup completo (.zip)."));
 
         final int onAccentText = palette.isLight ? Color.WHITE : (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14"));
+
+        // DEFAULT LAUNCHER / SYSTEM THEME SELECTOR (RIGHT AT THE START OF SYSTEM SETTINGS!)
+        buildDefaultLauncherCard(body, false);
 
         // SCREEN ORIENTATION SELECTOR (AUTO / HORIZONTAL / VERTICAL TESLA — SYNCED TO ALL 5 APPS!)
         TextView tOri = new TextView(this);
@@ -5199,6 +5205,154 @@ public class ConfigActivity extends Activity {
                 })
                 .setNegativeButton("Cancelar", null)
                 .show();
+    }
+
+    private void buildDefaultLauncherCard(LinearLayout body, boolean compact) {
+        boolean isRegisDefault = isRegisCarDefaultLauncher();
+        String curDefLabel = getCurrentDefaultLauncherLabel();
+        int onAccentText = palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14");
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setBackground(makeRounded(palette.bg, isRegisDefault ? Color.parseColor("#2EE59D") : palette.accent, 12, 1));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(10);
+        if (compact) clp.bottomMargin = dp(4);
+        card.setLayoutParams(clp);
+
+        TextView hdr = new TextView(this);
+        hdr.setText("TEMA PADRÃO DA CENTRAL (REGISCAR LAUNCHER OU TEMA DO SISTEMA)");
+        hdr.setTextColor(isRegisDefault ? Color.parseColor("#2EE59D") : palette.accent);
+        hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        hdr.setTypeface(null, Typeface.BOLD);
+        card.addView(hdr);
+
+        TextView sub = new TextView(this);
+        sub.setText(isRegisDefault
+                ? "✓ REGISCAR Launcher está definida como Tema Padrão da central. Você pode voltar para o Tema do Sistema quando quiser."
+                : "○ Tema padrão atual da central: " + curDefLabel + ". Toque abaixo para definir a REGISCAR como padrão ou abrir as Configurações do Veículo.");
+        sub.setTextColor(palette.textSecondary);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sub.setPadding(0, dp(3), 0, dp(8));
+        card.addView(sub);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+
+        Button bSetRegis = makeBtn(
+                isRegisDefault ? "✓ REGISCAR Padrão" : "★ Definir REGISCAR Padrão",
+                isRegisDefault ? Color.parseColor("#0F2D24") : palette.accent,
+                isRegisDefault ? Color.parseColor("#2EE59D") : onAccentText);
+        bSetRegis.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bSetRegis.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.15f));
+        bSetRegis.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openDefaultLauncherSelector(true);
+            }
+        });
+
+        Button bSetSys = makeBtn("↩ Voltar Tema do Sistema", palette.btnBg, Color.parseColor("#FFB74D"));
+        bSetSys.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.1f);
+        slp.leftMargin = dp(6);
+        bSetSys.setLayoutParams(slp);
+        bSetSys.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openDefaultLauncherSelector(false);
+            }
+        });
+
+        Button bCarSet = makeBtn("⚙ Config. Veículo", palette.btnBg, palette.textPrimary);
+        bCarSet.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
+        vlp.leftMargin = dp(6);
+        bCarSet.setLayoutParams(vlp);
+        bCarSet.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openOriginalCarSettingsApp();
+            }
+        });
+
+        row.addView(bSetRegis);
+        row.addView(bSetSys);
+        row.addView(bCarSet);
+        card.addView(row);
+        body.addView(card);
+    }
+
+    private boolean isRegisCarDefaultLauncher() {
+        try {
+            Intent i = new Intent(Intent.ACTION_MAIN);
+            i.addCategory(Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo ri = getPackageManager().resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            return ri != null && ri.activityInfo != null && getPackageName().equals(ri.activityInfo.packageName);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String getCurrentDefaultLauncherLabel() {
+        try {
+            Intent i = new Intent(Intent.ACTION_MAIN);
+            i.addCategory(Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo ri = getPackageManager().resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            if (ri != null && ri.activityInfo != null) {
+                if ("android".equals(ri.activityInfo.packageName)) return "Nenhum definido (perguntar sempre)";
+                CharSequence lbl = ri.loadLabel(getPackageManager());
+                return lbl != null ? lbl.toString() : ri.activityInfo.packageName;
+            }
+        } catch (Exception ignored) {}
+        return "Tema do Sistema";
+    }
+
+    private void openDefaultLauncherSelector(final boolean wantRegisCar) {
+        String msg = wantRegisCar
+                ? "Na tela que vai abrir, escolha 'RegisCar Launcher' como App de Início / Tema Padrão (ou selecione em Configurações do Veículo → Tema da Central)."
+                : "Na tela que vai abrir, selecione o Launcher / Tema Original da central para voltar ao tema do sistema (ou altere em Configurações do Veículo).";
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+        // 1. Try Android native Home / Default Launcher settings first
+        try {
+            Intent homeSet = new Intent(Settings.ACTION_HOME_SETTINGS);
+            homeSet.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(homeSet);
+            return;
+        } catch (Exception ignored) {}
+        // 2. Fallback: Manage Default Apps settings
+        try {
+            if (Build.VERSION.SDK_INT >= 24) {
+                Intent defApps = new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS);
+                defApps.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(defApps);
+                return;
+            }
+        } catch (Exception ignored) {}
+        // 3. Fallback: Open head-unit original Car Settings app
+        openOriginalCarSettingsApp();
+    }
+
+    private void openOriginalCarSettingsApp() {
+        String[] carSettingPkgs = new String[]{
+                "com.android.car.setting",
+                "com.nwd.carsetting",
+                "com.nwd.settings",
+                "com.tw.carsetting",
+                "com.syu.settings",
+                "com.ts.MainUI"
+        };
+        if (appRegistry != null && appRegistry.launchPackage(carSettingPkgs)) {
+            Toast.makeText(this, "Abrindo Configurações do Veículo da central...", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Intent i = new Intent(Settings.ACTION_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "Não foi possível abrir as Configurações do Sistema.", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void buildDriverProfilesSection(LinearLayout body, final int onAccentText) {

@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>REGISCAR Launcher — Painel Inteligente Open Source para Centrais Multimídia Android</title>
-  <meta name="description" content="Transforme sua central multimídia Android em um cockpit inteligente: 2 ou 3 divisões, Garagem com 40+ carros e 13 cores automotivas, placa real no carro, 6 rádios favoritas, RegisCar 360 realista, OBD2, Volante SWC, Controle QR Code e Atualizações OTA." />
+  <meta name="description" content="Transforme sua central multimídia Android (Horizontal ou Vertical estilo Tesla) em um cockpit inteligente: Equalizador LED arco-íris, Perfis de Motorista com foto, Fontes e Estilos personalizáveis, Garagem 57+ carros, Modo Manobrista, Radares, OBD2, 5 Apps integrados e OTA." />
 
   <!-- Open Graph / WhatsApp / Telegram Preview -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://regisba-ops.github.io/regiscar-launcher/" />
-  <meta property="og:title" content="REGISCAR Launcher — Launcher Automotivo Gratuito & Open Source" />
-  <meta property="og:description" content="Layout 2 ou 3 divisões, Garagem 40+ carros com 13 cores e placa real, 6 rádios favoritas, RegisCar 360 realista, OBD2, Volante SWC e Controle Remoto QR Code." />
+  <meta property="og:title" content="REGISCAR Launcher — Suíte Automotiva Gratuita & Open Source (Horizontal & Vertical Tesla)" />
+  <meta property="og:description" content="Horizontal e Vertical Tesla, Equalizador LED arco-íris, Perfis de Motorista, Fontes/Cores personalizáveis, Garagem 57+ carros, Modo Manobrista, Radares, RegisCar 360, Rádio, Player MP3 e Fone Bluetooth." />
   <meta property="og:image" content="https://regisba-ops.github.io/regiscar-launcher/images/home_3div.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="theme-color" content="#070B11" />
@@ -514,6 +514,95 @@
     .form-status.ok { color: var(--green); }
     .form-status.err { color: #FF6B6B; }
 
+    /* QUEUE LISTS (SUGGESTIONS, CAR REQUESTS & INSTALLATIONS) */
+    .queue-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 22px;
+      margin-top: 26px;
+    }
+    .queue-card {
+      background: var(--card);
+      border: 1px solid var(--stroke);
+      border-radius: var(--radius);
+      padding: 22px;
+    }
+    .queue-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--stroke);
+    }
+    .queue-head h3 { font-size: 1.05rem; }
+    .queue-list {
+      list-style: none;
+      display: grid;
+      gap: 10px;
+      max-height: 380px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .queue-item {
+      background: #0B121D;
+      border: 1px solid var(--stroke);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .queue-order {
+      min-width: 34px;
+      height: 28px;
+      border-radius: 8px;
+      background: rgba(0, 212, 255, 0.14);
+      color: var(--accent);
+      font-weight: 800;
+      font-size: 0.82rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .queue-order.car {
+      background: rgba(46, 229, 157, 0.15);
+      color: var(--green);
+    }
+    .queue-body { flex: 1; min-width: 0; }
+    .queue-title { font-size: 0.94rem; font-weight: 700; color: var(--text); margin-bottom: 3px; word-break: break-word; }
+    .queue-meta { font-size: 0.8rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .status-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      background: rgba(255, 159, 28, 0.16);
+      color: var(--amber);
+      border: 1px solid rgba(255, 159, 28, 0.35);
+    }
+    .status-badge.done {
+      background: rgba(46, 229, 157, 0.16);
+      color: var(--green);
+      border-color: rgba(46, 229, 157, 0.35);
+    }
+    .queue-empty {
+      color: var(--muted);
+      font-size: 0.89rem;
+      padding: 14px;
+      text-align: center;
+      background: #0B121D;
+      border: 1px dashed var(--stroke);
+      border-radius: 12px;
+    }
+    @media (max-width: 920px) {
+      .queue-grid { grid-template-columns: 1fr; }
+    }
+
     /* INSTALL STEPS */
     .steps-grid {
       display: grid;
@@ -619,7 +708,7 @@
         <a href="#sugestoes">Sugestões</a>
         <a href="#instalar">Instalar</a>
       </nav>
-      <a id="navDownloadBtn" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-launcher/releases/download/v3.14.0/RegisCar-Launcher-v3.14.0.apk">
+      <a id="navDownloadBtn" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-launcher/releases/download/v3.24.0/RegisCar-Launcher-v3.24.0.apk">
         ⬇ Baixar APK
       </a>
     </div>
@@ -631,24 +720,24 @@
       <div class="container">
         <div class="badge">
           <span class="live-dot"></span>
-          <span id="heroVersionBadge">Versão v3.14.0 • 100% Gratuito &amp; Código Aberto (MIT)</span>
+          <span id="heroVersionBadge">Versão v3.24.0 • 100% Gratuito &amp; Código Aberto (MIT)</span>
         </div>
         <h1>
           Transforme sua Central Multimídia em um
           <span class="grad">Cockpit Inteligente</span>
         </h1>
         <p>
-          O <strong>REGISCAR Launcher</strong> foi criado para centrais multimídia Android (K4811, NWD, Lelong e universais 1280×720).
-          Escolha entre <strong>2 ou 3 divisões</strong>, personalize o seu carro com <strong>13 cores automotivas e placa real</strong>,
-          tenha <strong>6 rádios favoritas na Home</strong>, <strong>RegisCar 360 realista</strong>, <strong>OBD2, comandos de volante (SWC)</strong> e controle pelo celular via <strong>QR Code</strong>.
+          O <strong>REGISCAR Launcher</strong> foi criado para centrais multimídia Android (K4811, NWD, Lelong e universais — <strong>Horizontal 1280×720 e Vertical estilo Tesla</strong>).
+          Conte com <strong>Equalizador LED arco-íris</strong>, <strong>Perfis de Motorista com nome e foto</strong>, <strong>Fontes/Cores/Estilos personalizáveis</strong>,
+          <strong>Dock configurável (3/6/9/12 atalhos)</strong>, <strong>Modo Manobrista</strong>, <strong>Alertas de Radares</strong>, <strong>Garagem 57+ carros</strong> e uma suíte completa de <strong>5 aplicativos integrados</strong>.
         </p>
 
         <div class="hero-actions">
-          <a id="heroDownloadBtn" class="btn btn-primary" href="https://github.com/regisba-ops/regiscar-launcher/releases/download/v3.14.0/RegisCar-Launcher-v3.14.0.apk">
-            ⬇ Baixar REGISCAR Launcher (v3.14.0)
+          <a id="heroDownloadBtn" class="btn btn-primary" href="https://github.com/regisba-ops/regiscar-launcher/releases/download/v3.24.0/RegisCar-Launcher-v3.24.0.apk">
+            ⬇ Baixar REGISCAR Launcher (v3.24.0)
           </a>
           <a class="btn btn-secondary" href="#downloads">
-            📦 Baixar Suíte Completa (4 Apps)
+            📦 Baixar Suíte Completa (5 Apps)
           </a>
           <a class="btn btn-secondary" href="#apoiadores">
             ❤ Apoiar o Projeto (PIX)
@@ -656,29 +745,29 @@
         </div>
 
         <div class="hero-meta">
-          Compatível com <strong>Android 10+ (1280×720 paisagem)</strong> • Atualizações OTA integradas • Sem anúncios
+          Compatível com <strong>Android 10+ (Horizontal &amp; Vertical estilo Tesla)</strong> • Atualizações OTA integradas • Sem anúncios
         </div>
 
         <div class="hero-frame">
-          <img src="images/home_3div.png" alt="REGISCAR Launcher — Tela Principal com Honda Fit 2007 Grafite, Placa Mercosul e 6 Rádios Favoritas" onclick="openLightbox(this.src, 'Tela Principal (v3.14.0): Honda Fit 2007 Grafite com placa real na traseira, 6 rádios favoritas em acesso rápido e janela YouTube integrada')" />
+          <img src="images/equalizer_horiz.png" alt="REGISCAR Launcher v3.24.0 — Tela Principal com Equalizador LED Arco-Íris, Perfil de Motorista e Dock Uniforme" onclick="openLightbox(this.src, 'REGISCAR Launcher v3.24.0: Equalizador LED arco-íris ao vivo no painel de áudio, Perfis de Motorista, Dock configurável (3/6/9/12) e placa real no carro')" />
         </div>
 
         <div class="stats">
           <div class="stat">
-            <strong>40+ Carros</strong>
-            <span>Garagem + 13 Cores &amp; Placa Real</span>
+            <strong>57+ Carros</strong>
+            <span>Garagem &amp; 360° + 13 Cores</span>
           </div>
           <div class="stat">
-            <strong>6 Favoritas</strong>
-            <span>Atalho de Rádios na Home + SWC</span>
+            <strong>Horiz. &amp; Tesla</strong>
+            <span>Detecção Automática de Tela</span>
           </div>
           <div class="stat">
-            <strong>360° Realista</strong>
-            <span>Cor &amp; Placa Sincronizadas + Stitch</span>
+            <strong>Equalizador LED</strong>
+            <span>FFT Real + Rádio / Spotify / MP3</span>
           </div>
           <div class="stat">
-            <strong>4 Apps</strong>
-            <span>Launcher, Rádio, Player MP3 &amp; 360°</span>
+            <strong>5 Apps</strong>
+            <span>Launcher, Rádio, Player, 360° &amp; Fone</span>
           </div>
         </div>
       </div>
@@ -694,6 +783,42 @@
         </div>
 
         <div class="gallery-grid">
+          <article class="shot-card" onclick="openLightbox('images/equalizer_horiz.png', 'Equalizador de Espectro LED Arco-Íris (v3.24): reage ao ritmo do Rádio, Spotify, YT Music e MP3 com alternância em 1 toque entre Equalizador e Ícones/Capa')">
+            <img src="images/equalizer_horiz.png" alt="Equalizador LED Arco-Íris Horizontal" loading="lazy" />
+            <div class="shot-info">
+              <span class="shot-pill new">Novo na v3.24</span>
+              <h3>Equalizador LED Arco-Íris &amp; Nome da Música</h3>
+              <p>Gráfico de espectro segmentado com captura FFT real + ritmo para rádio FM, mostrando título/artista e botão rápido entre Bluetooth e CarPlay para voltar às capas/ícones.</p>
+            </div>
+          </article>
+
+          <article class="shot-card" onclick="openLightbox('images/equalizer_vert.png', 'Tela Vertical estilo Tesla (v3.24): 2 divisões exclusivas (Carro/GPS em cima, Áudio/Vídeo embaixo), Equalizador LED, Barra Superior completa e Dock uniforme')">
+            <img src="images/equalizer_vert.png" alt="Tela Vertical Tesla com Equalizador LED" loading="lazy" style="object-fit: contain; background: #070B11;" />
+            <div class="shot-info">
+              <span class="shot-pill new">Tela Vertical Tesla</span>
+              <h3>Modo Vertical (Estilo Tesla) — 2 Divisões &amp; Barra Completa</h3>
+              <p>Detecção automática de orientação nos 5 apps: na vertical usa sempre 2 divisões amplas, barra superior completa e dock uniforme (3, 6, 9 ou 12 atalhos).</p>
+            </div>
+          </article>
+
+          <article class="shot-card" onclick="openLightbox('images/config_fontes.png', 'Estilos e Fontes Personalizáveis (v3.23): tamanho percentual separado para Informações e Ícones (80% a 150%), 6 tipos de fonte, 7 cores e estilos próprios')">
+            <img src="images/config_fontes.png" alt="Configuração de Fontes, Tamanhos e Estilos" loading="lazy" style="object-fit: contain; background: #070B11;" />
+            <div class="shot-info">
+              <span class="shot-pill new">Novo na v3.23</span>
+              <h3>Fontes, Tamanhos (%), Cores &amp; Estilos Próprios</h3>
+              <p>Ajuste separadamente o tamanho das fontes das informações e dos ícones, troque tipo e cor da fonte com prévia ao vivo e salve seus próprios estilos.</p>
+            </div>
+          </article>
+
+          <article class="shot-card" onclick="openLightbox('images/radio_seletor_logos.png', 'RegisCar Rádio v1.9.0: Seletor completo de logomarcas (Grade, Filtro por Nome, Modo 1 a 1 e Navegador de Imagens da Central / Cartão SD / USB) + botão Apagar Rádios')">
+            <img src="images/radio_seletor_logos.png" alt="RegisCar Rádio v1.9.0 Seletor de Logos" loading="lazy" />
+            <div class="shot-info">
+              <span class="shot-pill new">Rádio v1.9</span>
+              <h3>RegisCar Rádio — Seletor de Logos &amp; Navegador SD/USB</h3>
+              <p>Apague todas as rádios para escanear do zero, toque em qualquer rádio sem logo para filtrar logos online, passar 1 a 1 ou escolher uma imagem da central/SD/USB.</p>
+            </div>
+          </article>
+
           <article class="shot-card" onclick="openLightbox('images/home_3div.png', 'Tela Principal 3 Divisões: Honda Fit 2007 Grafite com placa Mercosul real na traseira, 6 miniaturas de rádios favoritas e YouTube')">
             <img src="images/home_3div.png" alt="Tela Principal com Fit Grafite e 6 Favoritas" loading="lazy" />
             <div class="shot-info">
@@ -807,27 +932,57 @@
 
         <div class="feat-grid">
           <div class="feat">
-            <div class="feat-icon">🎨</div>
-            <h3>Garagem 40+ Carros, 13 Cores &amp; Placa Real</h3>
-            <p>Escolha seu carro visto pela traseira, troque a cor da pintura em 1 toque (inclusive sincronizado no RegisCar 360) e exiba sua placa Mercosul ou Cinza real.</p>
+            <div class="feat-icon">📊</div>
+            <h3>Equalizador LED Arco-Íris Ao Vivo</h3>
+            <p>Espectro segmentado em cores neon com captura FFT real (Spotify, YT Music, MP3) e motor rítmico para Rádio FM, alternando em 1 toque para as capas ou 6 favoritas.</p>
           </div>
 
           <div class="feat">
-            <div class="feat-icon">🧩</div>
-            <h3>2 ou 3 Divisões Personalizáveis</h3>
-            <p>Cada usuário escolhe nas Configurações entre o layout clássico de 3 colunas ou o layout amplo de 2 divisões com alternância rápida Áudio/Vídeo.</p>
+            <div class="feat-icon">📐</div>
+            <h3>Horizontal &amp; Vertical (Estilo Tesla)</h3>
+            <p>Detecção automática de tela sincronizada em todos os 5 apps. Na vertical usa 2 divisões amplas, barra superior completa e opção de escolher 3, 6, 9 ou 12 atalhos no Dock.</p>
+          </div>
+
+          <div class="feat">
+            <div class="feat-icon">🔤</div>
+            <h3>Fontes, Cores, Percentual (%) &amp; Estilos</h3>
+            <p>Aumente separadamente o tamanho das fontes das informações e dos ícones (80% a 150%), troque o tipo de fonte, a cor do texto e crie seus estilos personalizados.</p>
+          </div>
+
+          <div class="feat">
+            <div class="feat-icon">👤</div>
+            <h3>Perfis de Motorista (Nome, Foto &amp; 1 Toque)</h3>
+            <p>Cadastre cada motorista com nome e foto circular. Em 1 toque alterna carro, tema, fontes, atalhos do dock, rádios favoritas e alertas de velocidade.</p>
+          </div>
+
+          <div class="feat">
+            <div class="feat-icon">🔒</div>
+            <h3>Modo Manobrista (PIN) &amp; Anti-Rádio Original</h3>
+            <p>Bloqueie a central por senha PIN liberando apenas a câmera de ré/360 (com relatório de velocidade máxima) e impeça o rádio original de abrir ao ligar o carro.</p>
+          </div>
+
+          <div class="feat">
+            <div class="feat-icon">🚨</div>
+            <h3>Alertas de Radares &amp; Rastreamento</h3>
+            <p>Placa de radar R-19 sobreposta no topo com alerta progressivo sonoro e TTS acima do limite da via + envio de coordenadas/foto e acompanhamento via navegador.</p>
+          </div>
+
+          <div class="feat">
+            <div class="feat-icon">🎨</div>
+            <h3>Garagem 57+ Carros, 13 Cores &amp; Placa Real</h3>
+            <p>Escolha seu carro visto pela traseira (também sincronizado no RegisCar 360), mude a pintura em 1 toque e exiba sua placa Mercosul ou Cinza real.</p>
           </div>
 
           <div class="feat">
             <div class="feat-icon">📻</div>
-            <h3>6 Rádios Favoritas na Home + Busca de Logos</h3>
-            <p>Deixe suas 6 estações favoritas com logomarca em acesso rápido na tela inicial, cadastre rádios manualmente e ouça Web Rádios do Brasil.</p>
+            <h3>Rádio FM/Web + Seletor de Logos &amp; SD/USB</h3>
+            <p>6 favoritas na Home, opção de apagar rádios para novo scan, busca online de logomarcas (grade, filtro ou 1 a 1) e navegador de imagens da central/cartão SD/USB.</p>
           </div>
 
           <div class="feat">
-            <div class="feat-icon">🎛️</div>
-            <h3>Comandos de Volante (SWC) Integrados</h3>
-            <p>Troque estações cadastradas, faixas MP3/Spotify, ative Mudo ou alterne fontes usando os botões físicos do volante na Home, Cockpit, Rádio e Player.</p>
+            <div class="feat-icon">📞</div>
+            <h3>RegisCar Fone Bluetooth + Volante SWC</h3>
+            <p>App automotivo de ligações Bluetooth com discador, contatos, favoritos e histórico + comandos físicos do volante integrados em toda a suíte.</p>
           </div>
 
           <div class="feat">
@@ -843,21 +998,9 @@
           </div>
 
           <div class="feat">
-            <div class="feat-icon">⛽</div>
-            <h3>Computador de Bordo &amp; Revisões</h3>
-            <p>Cadastre veículo, abastecimentos (gasolina, etanol, diesel), preço/litro, média de km/L, histórico automático de trajetos por GPS e alertas de manutenção.</p>
-          </div>
-
-          <div class="feat">
             <div class="feat-icon">⚡</div>
-            <h3>Telemetria OBD2 Bluetooth (ELM327)</h3>
-            <p>Conecte seu adaptador ELM327 para monitorar RPM em tempo real, temperatura do motor, voltagem da bateria, carga do motor e leitura de códigos de erro.</p>
-          </div>
-
-          <div class="feat">
-            <div class="feat-icon">🗣️</div>
-            <h3>Voz TTS, Dia/Noite &amp; Backup (.zip)</h3>
-            <p>Avisos falados em português, tema diurno para sol forte com troca automática por horário, backup 1 toque (.zip) e atualizações OTA direto do GitHub.</p>
+            <h3>OBD2, Computador de Bordo, Voz TTS &amp; Backup</h3>
+            <p>Telemetria ELM327, abastecimentos, revisões, avisos falados em português, Tema Padrão/Sistema em 1 clique, backup (.zip) e atualizações OTA direto do GitHub.</p>
           </div>
         </div>
       </div>
@@ -877,14 +1020,14 @@
             <div>
               <div class="app-top">
                 <h3 class="app-title">🚘 REGISCAR Launcher</h3>
-                <span id="cardLauncherVer" class="ver-tag">v3.14.0</span>
+                <span id="cardLauncherVer" class="ver-tag">v3.24.0</span>
               </div>
               <p class="app-desc" style="margin-top: 10px;">
-                Launcher automotivo principal: layout 2 ou 3 divisões, Garagem 40+ carros com 13 cores e placa real, 6 rádios favoritas na Home, Modo Cockpit OBD2, Computador de Bordo, Controle QR Code, Volante SWC, Sugestões &amp; OTA.
+                Launcher automotivo principal: Horizontal e Vertical (Tesla), Equalizador LED arco-íris, Perfis de Motorista (nome e foto), Fontes/Cores/Estilos personalizáveis, Dock 3/6/9/12, Modo Manobrista, Radares, Rastreamento, Garagem 57+ carros, OBD2, Instalador automático da suíte &amp; OTA.
               </p>
             </div>
             <div class="app-btns">
-              <a id="cardLauncherApk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-launcher/releases/download/v3.14.0/RegisCar-Launcher-v3.14.0.apk">
+              <a id="cardLauncherApk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-launcher/releases/download/v3.24.0/RegisCar-Launcher-v3.24.0.apk">
                 ⬇ Baixar APK Direto
               </a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/regisba-ops/regiscar-launcher/releases/latest" target="_blank" rel="noopener">
@@ -900,14 +1043,14 @@
             <div>
               <div class="app-top">
                 <h3 class="app-title">📷 RegisCar 360°</h3>
-                <span id="card360Ver" class="ver-tag">v1.7.0</span>
+                <span id="card360Ver" class="ver-tag">v1.10.0</span>
               </div>
               <p class="app-desc" style="margin-top: 10px;">
-                Visão 360° 3D e <strong>Foto Realista</strong> sincronizada com a <strong>cor da Garagem e placa Mercosul</strong>, calibração de Image Stitching (4 cantos), ativação na marcha ré, Player DVR 4 câmeras e download via QR Code.
+                Visão 360° 3D e <strong>Foto Realista</strong> (Horizontal e Vertical estilo Tesla), <strong>Garagem 360° com 57+ modelos sincronizados</strong>, cor da Garagem e placa Mercosul, calibração de Image Stitching (4 cantos), ativação na marcha ré e Player DVR.
               </p>
             </div>
             <div class="app-btns">
-              <a id="card360Apk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-360/releases/download/v1.7.0/RegisCar-360-v1.7.0.apk">
+              <a id="card360Apk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-360/releases/download/v1.10.0/RegisCar-360-v1.10.0.apk">
                 ⬇ Baixar APK Direto
               </a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/regisba-ops/regiscar-360/releases/latest" target="_blank" rel="noopener">
@@ -920,14 +1063,14 @@
             <div>
               <div class="app-top">
                 <h3 class="app-title">📻 RegisCar Rádio</h3>
-                <span id="cardRadioVer" class="ver-tag">v1.6.0</span>
+                <span id="cardRadioVer" class="ver-tag">v1.9.0</span>
               </div>
               <p class="app-desc" style="margin-top: 10px;">
-                Rádio FM/AM nativo para centrais K4811 com busca regional precisa por GPS, cadastro manual + busca de logomarcas, 6 favoritas para a Home, <strong>Rádio Online Brasil</strong> e comandos de volante (SWC).
+                Rádio FM/AM nativo (Horizontal e Vertical Tesla) com <strong>opção de apagar todas as rádios p/ novo scan</strong>, <strong>seletor de logos (Grade, Filtro, 1 a 1 e Navegador Central/SD/USB)</strong>, busca regional GPS, 6 favoritas da Home, Rádio Online Brasil e SWC.
               </p>
             </div>
             <div class="app-btns">
-              <a id="cardRadioApk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/k4811-radio/releases/download/v1.6.0/RegisCar-Radio-v1.6.0.apk">
+              <a id="cardRadioApk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/k4811-radio/releases/download/v1.9.0/RegisCar-Radio-v1.9.0.apk">
                 ⬇ Baixar APK Direto
               </a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/regisba-ops/k4811-radio/releases/latest" target="_blank" rel="noopener">
@@ -940,17 +1083,37 @@
             <div>
               <div class="app-top">
                 <h3 class="app-title">🎧 RegisCar Player</h3>
-                <span id="cardPlayerVer" class="ver-tag">v1.3.0</span>
+                <span id="cardPlayerVer" class="ver-tag">v1.4.0</span>
               </div>
               <p class="app-desc" style="margin-top: 10px;">
-                Player automotivo de músicas locais/pendrive USB com busca automática de capas e artistas na internet, integração com a Home e comandos de volante (SWC) em tela cheia ou segundo plano.
+                Player automotivo de músicas locais/pendrive USB (Horizontal e Vertical Tesla) com busca automática de capas e artistas na internet, integração com a Home e comandos de volante (SWC) em tela cheia ou segundo plano.
               </p>
             </div>
             <div class="app-btns">
-              <a id="cardPlayerApk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-player/releases/download/v1.3.0/RegisCar-Player-v1.3.0.apk">
+              <a id="cardPlayerApk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-player/releases/download/v1.4.0/RegisCar-Player-v1.4.0.apk">
                 ⬇ Baixar APK Direto
               </a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/regisba-ops/regiscar-player/releases/latest" target="_blank" rel="noopener">
+                Releases &amp; Código
+              </a>
+            </div>
+          </div>
+
+          <div class="app-card" style="grid-column: 1 / -1;">
+            <div>
+              <div class="app-top">
+                <h3 class="app-title">📞 RegisCar Fone (Bluetooth)</h3>
+                <span id="cardFoneVer" class="ver-tag">v1.1.0</span>
+              </div>
+              <p class="app-desc" style="margin-top: 10px;">
+                Telefone Bluetooth automotivo para centrais multimídia (Horizontal e Vertical Tesla): discador grande, agenda de contatos sincronizada, favoritos em 1 toque, histórico de chamadas (recebidas, realizadas e perdidas), teclado DTMF e discagem de emergência.
+              </p>
+            </div>
+            <div class="app-btns">
+              <a id="cardFoneApk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-fone/releases/download/v1.1.0/RegisCar-Fone-v1.1.0.apk">
+                ⬇ Baixar APK Direto
+              </a>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/regisba-ops/regiscar-fone/releases/latest" target="_blank" rel="noopener">
                 Releases &amp; Código
               </a>
             </div>
@@ -1103,6 +1266,39 @@
               <div id="carStatus" class="form-status"></div>
             </form>
           </div>
+        </div>
+
+        <!-- LIVE QUEUE LISTS IN ORDER OF REQUEST (SUGGESTIONS + CAR INCLUSIONS + INSTALLATIONS) -->
+        <div class="queue-grid">
+          <div class="queue-card">
+            <div class="queue-head">
+              <h3 style="color: var(--accent);">📋 Sugestões de Melhoria (Ordem de Solicitação)</h3>
+              <a href="https://github.com/regisba-ops/regiscar-launcher/blob/main/community/sugestoes.json" target="_blank" rel="noopener" style="font-size: 0.78rem; color: var(--muted);">GitHub JSON ↗</a>
+            </div>
+            <ul id="suggestionsQueueList" class="queue-list">
+              <li class="queue-empty">Carregando lista de sugestões do repositório...</li>
+            </ul>
+          </div>
+
+          <div class="queue-card">
+            <div class="queue-head">
+              <h3 style="color: var(--green);">🚗 Pedidos de Inclusão de Carros (Ordem de Solicitação)</h3>
+              <a href="https://github.com/regisba-ops/regiscar-launcher/blob/main/community/pedidos_carros.json" target="_blank" rel="noopener" style="font-size: 0.78rem; color: var(--muted);">GitHub JSON ↗</a>
+            </div>
+            <ul id="carRequestsQueueList" class="queue-list">
+              <li class="queue-empty">Carregando lista de pedidos de carros do repositório...</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="queue-card" style="margin-top: 22px;">
+          <div class="queue-head">
+            <h3 style="color: var(--amber);">🚘 Instalações Registradas pela Comunidade (Motorista &amp; Veículo)</h3>
+            <a href="https://github.com/regisba-ops/regiscar-launcher/blob/main/community/instalacoes.json" target="_blank" rel="noopener" style="font-size: 0.78rem; color: var(--muted);">GitHub JSON ↗</a>
+          </div>
+          <ul id="installationsQueueList" class="queue-list" style="max-height: 260px;">
+            <li class="queue-empty">Carregando instalações registradas...</li>
+          </ul>
         </div>
       </div>
     </section>
@@ -1337,7 +1533,8 @@
     }
 
     // Load live Supporters Wall from community/apoiadores.json (names only!)
-    fetch('https://raw.githubusercontent.com/regisba-ops/regiscar-launcher/main/community/apoiadores.json?t=' + Math.floor(Date.now() / 60000))
+    var cacheBust = Math.floor(Date.now() / 60000);
+    fetch('https://raw.githubusercontent.com/regisba-ops/regiscar-launcher/main/community/apoiadores.json?t=' + cacheBust)
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         if (!data || !Array.isArray(data.apoiadores) || !data.apoiadores.length) return;
@@ -1353,7 +1550,114 @@
       })
       .catch(function () {});
 
-    // Auto-sync latest GitHub Releases across all 4 apps dynamically
+    // Load live Suggestions Queue in chronological order (#1, #2, #3...)
+    function renderSuggestionsQueue(items) {
+      var ul = document.getElementById('suggestionsQueueList');
+      if (!ul) return;
+      if (!items || !items.length) {
+        ul.innerHTML = '<li class="queue-empty">Nenhuma sugestão pendente registrada ainda no GitHub. Seja o primeiro a enviar acima e clique em "Gravar no GitHub"!</li>';
+        return;
+      }
+      ul.innerHTML = '';
+      items.forEach(function (s, idx) {
+        var li = document.createElement('li');
+        li.className = 'queue-item';
+        var st = (s.status || 'recebida').toLowerCase();
+        var doneCls = (st.indexOf('impl') >= 0 || st.indexOf('concl') >= 0 || st.indexOf('pront') >= 0) ? ' done' : '';
+        li.innerHTML =
+          '<span class="queue-order">#' + (idx + 1) + '</span>' +
+          '<div class="queue-body">' +
+            '<div class="queue-title">' + escapeHtml(s.descricao || s.titulo || 'Sugestão') + '</div>' +
+            '<div class="queue-meta">' +
+              '<span>👤 ' + escapeHtml(s.nome || 'Anônimo') + '</span>' +
+              (s.data ? '<span>📅 ' + escapeHtml(s.data) + '</span>' : '') +
+              '<span class="status-badge' + doneCls + '">' + escapeHtml(s.status || 'Recebida') + '</span>' +
+            '</div>' +
+          '</div>';
+        ul.appendChild(li);
+      });
+    }
+
+    // Load live Car Inclusion Requests Queue in chronological order (#1, #2, #3...)
+    function renderCarRequestsQueue(items) {
+      var ul = document.getElementById('carRequestsQueueList');
+      if (!ul) return;
+      if (!items || !items.length) {
+        ul.innerHTML = '<li class="queue-empty">Nenhum pedido de carro pendente no momento. Solicite o modelo do seu carro acima e clique em "Gravar no GitHub"!</li>';
+        return;
+      }
+      ul.innerHTML = '';
+      items.forEach(function (c, idx) {
+        var li = document.createElement('li');
+        li.className = 'queue-item';
+        var label = [c.marca, c.modelo, c.ano, c.cor].filter(Boolean).join(' • ') || c.titulo || 'Pedido de Carro';
+        var st = (c.status || 'pendente').toLowerCase();
+        var doneCls = (st.indexOf('adic') >= 0 || st.indexOf('concl') >= 0 || st.indexOf('pront') >= 0) ? ' done' : '';
+        li.innerHTML =
+          '<span class="queue-order car">#' + (idx + 1) + '</span>' +
+          '<div class="queue-body">' +
+            '<div class="queue-title">' + escapeHtml(label) + '</div>' +
+            '<div class="queue-meta">' +
+              '<span>👤 ' + escapeHtml(c.solicitante || 'Anônimo') + '</span>' +
+              (c.data ? '<span>📅 ' + escapeHtml(c.data) + '</span>' : '') +
+              '<span class="status-badge' + doneCls + '">' + escapeHtml(c.status || 'Pendente') + '</span>' +
+            '</div>' +
+          '</div>';
+        ul.appendChild(li);
+      });
+    }
+
+    // Load live Installations Registry
+    function renderInstallationsQueue(items) {
+      var ul = document.getElementById('installationsQueueList');
+      if (!ul) return;
+      if (!items || !items.length) {
+        ul.innerHTML = '<li class="queue-empty">Nenhuma instalação registrada ainda.</li>';
+        return;
+      }
+      ul.innerHTML = '';
+      items.forEach(function (it, idx) {
+        var li = document.createElement('li');
+        li.className = 'queue-item';
+        li.innerHTML =
+          '<span class="queue-order">#' + (idx + 1) + '</span>' +
+          '<div class="queue-body">' +
+            '<div class="queue-title">👤 ' + escapeHtml(it.motorista || 'Não informado') + ' — 🚗 ' + escapeHtml(it.veiculo || 'Não informado') + '</div>' +
+            '<div class="queue-meta">' +
+              (it.versao ? '<span>📦 ' + escapeHtml(it.versao) + '</span>' : '') +
+              (it.tela ? '<span>📐 ' + escapeHtml(it.tela) + '</span>' : '') +
+              (it.apps ? '<span>📱 ' + escapeHtml(it.apps) + '</span>' : '') +
+              (it.data ? '<span>📅 ' + escapeHtml(it.data) + '</span>' : '') +
+            '</div>' +
+          '</div>';
+        ul.appendChild(li);
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    fetch('https://raw.githubusercontent.com/regisba-ops/regiscar-launcher/main/community/sugestoes.json?t=' + cacheBust)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) { renderSuggestionsQueue(data && Array.isArray(data.sugestoes) ? data.sugestoes : []); })
+      .catch(function () { renderSuggestionsQueue([]); });
+
+    fetch('https://raw.githubusercontent.com/regisba-ops/regiscar-launcher/main/community/pedidos_carros.json?t=' + cacheBust)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) { renderCarRequestsQueue(data && Array.isArray(data.pedidos) ? data.pedidos : []); })
+      .catch(function () { renderCarRequestsQueue([]); });
+
+    fetch('https://raw.githubusercontent.com/regisba-ops/regiscar-launcher/main/community/instalacoes.json?t=' + cacheBust)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) { renderInstallationsQueue(data && Array.isArray(data.instalacoes) ? data.instalacoes : []); })
+      .catch(function () { renderInstallationsQueue([]); });
+
+    // Auto-sync latest GitHub Releases across all 5 apps dynamically
     function syncLatestApp(repo, verElId, apkElId, isHero) {
       fetch('https://api.github.com/repos/regisba-ops/' + repo + '/releases/latest')
         .then(function (r) { return r.ok ? r.json() : null; })
@@ -1380,6 +1684,7 @@
     syncLatestApp('regiscar-360', 'card360Ver', 'card360Apk', false);
     syncLatestApp('k4811-radio', 'cardRadioVer', 'cardRadioApk', false);
     syncLatestApp('regiscar-player', 'cardPlayerVer', 'cardPlayerApk', false);
+    syncLatestApp('regiscar-fone', 'cardFoneVer', 'cardFoneApk', false);
   </script>
 </body>
 </html>

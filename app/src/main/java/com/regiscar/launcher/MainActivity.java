@@ -214,7 +214,12 @@ public class MainActivity extends Activity {
         String key() { return (isAm ? "AM_" : "FM_") + freq; }
     }
     private TextView tvCenterClock, tvCenterDate, tvCenterWeatherMain, tvCenterWeatherSub;
-    private LinearLayout audioTabsRow, radioFavLeftCol, radioFavRightCol;
+    private LinearLayout audioTabsRow, radioFavLeftCol, radioFavRightCol, nowPlayingRow;
+    private FrameLayout audioEqOverlay;
+    private AudioEqualizerView audioEqualizerView;
+    private TextView tvEqTitle, tvEqArtist;
+    private Button btnEqToggle;
+    private boolean audioVisualizerMode = false;
     private ImageView ivRadioLogo;
     private TextView tvRadioPlaceholder, tvRadioFreq, tvRadioStation, tvAudioPermHint;
     private Button btnAudioPrev, btnAudioCenter, btnAudioPlayPause, btnAudioNext;
@@ -503,6 +508,8 @@ public class MainActivity extends Activity {
         driverProfileManager = new DriverProfileManager(this);
         communityManager = new CommunityManager(this);
         lastAppliedFontKey = fontStyleManager.getStateSignature();
+        audioVisualizerMode = getSharedPreferences("regis_launcher_prefs", MODE_PRIVATE)
+                .getBoolean("audio_visualizer_mode", false);
         if (automationManager.isBootKeepLauncherEnabled()) {
             startBootAccGuardWindow("LAUNCHER_START");
         }
@@ -650,6 +657,7 @@ public class MainActivity extends Activity {
         updateVideoAppMetaIfNeeded();
         updateVolumeLabel();
         rebuildDock();
+        syncAudioEqualizerVisibility();
         if (radarManager != null && radarOverlay != null) {
             RadarManager.AlertState demo = radarManager.getActiveDemoAlert();
             if (demo != null) {
@@ -670,6 +678,7 @@ public class MainActivity extends Activity {
         mainActivityInForeground = false;
         uiHandler.removeCallbacks(clockTicker);
         if (carRoadView != null) carRoadView.setAnimating(false);
+        if (audioEqualizerView != null) audioEqualizerView.stop();
         if (miniWebView != null) {
             try {
                 if (Build.VERSION.SDK_INT >= 21) CookieManager.getInstance().flush();
@@ -934,6 +943,10 @@ public class MainActivity extends Activity {
         }
         if (remoteServer != null) {
             remoteServer.stop();
+        }
+        if (audioEqualizerView != null) {
+            audioEqualizerView.stop();
+            audioEqualizerView = null;
         }
         releaseNavWebView();
         releaseMiniVideoViews();
@@ -1202,6 +1215,7 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
         }
         updateVolumeLabel();
+        updateAudioEqStateOnly();
     }
 
     private void toggleMute() {
@@ -1226,6 +1240,7 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
         }
         updateVolumeLabel();
+        updateAudioEqStateOnly();
     }
 
     private void updateRadioWidget() {
@@ -1266,11 +1281,13 @@ public class MainActivity extends Activity {
                 ivRadioLogo.setImageBitmap(bmp);
                 ivRadioLogo.setVisibility(View.VISIBLE);
                 tvRadioPlaceholder.setVisibility(View.GONE);
+                syncAudioEqualizerOverlayInfo(radioTitle, radioSub, true, true);
                 return;
             }
             ivRadioLogo.setVisibility(View.GONE);
             tvRadioPlaceholder.setText(freqDisp + "\n" + (am ? "AM" : "FM"));
             tvRadioPlaceholder.setVisibility(View.VISIBLE);
+            syncAudioEqualizerOverlayInfo(radioTitle, radioSub, true, true);
             return;
         }
 
@@ -1328,6 +1345,7 @@ public class MainActivity extends Activity {
                     tvRadioPlaceholder.setVisibility(View.VISIBLE);
                 }
             }
+            syncAudioEqualizerOverlayInfo(remoteAudioTitle, remoteAudioSub, rpPlaying, false);
             return;
         }
 
@@ -1385,6 +1403,7 @@ public class MainActivity extends Activity {
                 tvRadioPlaceholder.setVisibility(View.VISIBLE);
             }
         }
+        syncAudioEqualizerOverlayInfo(remoteAudioTitle, remoteAudioSub, np.isPlaying, false);
     }
 
     private String getAudioModeFriendlyName(String mode, String pkg) {
@@ -1885,15 +1904,19 @@ public class MainActivity extends Activity {
         centerCard.addView(audioTabsRow);
         rebuildAudioTabs();
 
-        // Spacious Radio / Album Art + Frequency/Title display + 6 Radio Favorite Thumbnails (3 Left + 3 Right)
-        LinearLayout nowPlayingRow = new LinearLayout(this);
-        nowPlayingRow.setOrientation(LinearLayout.HORIZONTAL);
-        nowPlayingRow.setGravity(Gravity.CENTER_VERTICAL);
+        // Spacious Radio / Album Art + Frequency/Title display + 6 Radio Favorite Thumbnails OR Rainbow LED Equalizer
+        FrameLayout nowPlayingFrame = new FrameLayout(this);
         LinearLayout.LayoutParams nprLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         nprLp.topMargin = dp(8);
         nprLp.bottomMargin = dp(8);
-        nowPlayingRow.setLayoutParams(nprLp);
+        nowPlayingFrame.setLayoutParams(nprLp);
+
+        nowPlayingRow = new LinearLayout(this);
+        nowPlayingRow.setOrientation(LinearLayout.HORIZONTAL);
+        nowPlayingRow.setGravity(Gravity.CENTER_VERTICAL);
+        nowPlayingRow.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         nowPlayingRow.setPadding(dp(6), dp(6), dp(6), dp(6));
         nowPlayingRow.setBackground(makeRounded(palette.bg, palette.cardStroke, 14, 1));
 
@@ -1990,7 +2013,58 @@ public class MainActivity extends Activity {
 
         homeRadioFavsLastMod = -2L;
         lastRadioFavHighlightKey = "";
-        centerCard.addView(nowPlayingRow);
+        nowPlayingFrame.addView(nowPlayingRow);
+
+        // Rainbow LED Spectrum Equalizer Overlay (toggled by button between Bluetooth & CarPlay)
+        audioEqOverlay = new FrameLayout(this);
+        audioEqOverlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        audioEqOverlay.setBackground(makeRounded(Color.parseColor("#04060A"), palette.cardStroke, 14, 1));
+        audioEqOverlay.setPadding(dp(2), dp(2), dp(2), dp(2));
+        audioEqOverlay.setVisibility(View.GONE);
+
+        audioEqualizerView = new AudioEqualizerView(this);
+        audioEqualizerView.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        audioEqOverlay.addView(audioEqualizerView);
+
+        // Translucent top info strip inside the Equalizer showing current Song / Artist / Station!
+        LinearLayout eqInfoStrip = new LinearLayout(this);
+        eqInfoStrip.setOrientation(LinearLayout.VERTICAL);
+        eqInfoStrip.setGravity(Gravity.CENTER_HORIZONTAL);
+        eqInfoStrip.setPadding(dp(10), dp(4), dp(10), dp(5));
+        GradientDrawable stripGrad = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#CC04060A"), Color.parseColor("#8804060A"), Color.TRANSPARENT});
+        stripGrad.setCornerRadii(new float[]{dp(12), dp(12), dp(12), dp(12), 0, 0, 0, 0});
+        eqInfoStrip.setBackground(stripGrad);
+        eqInfoStrip.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+
+        tvEqTitle = new TextView(this);
+        tvEqTitle.setTextColor(Color.WHITE);
+        tvEqTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 15 : 14);
+        tvEqTitle.setTypeface(null, Typeface.BOLD);
+        tvEqTitle.setGravity(Gravity.CENTER);
+        tvEqTitle.setSingleLine(true);
+        tvEqTitle.setEllipsize(TextUtils.TruncateAt.END);
+        eqInfoStrip.addView(tvEqTitle);
+
+        tvEqArtist = new TextView(this);
+        tvEqArtist.setTextColor(Color.parseColor("#67E8F9"));
+        tvEqArtist.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvEqArtist.setGravity(Gravity.CENTER);
+        tvEqArtist.setSingleLine(true);
+        tvEqArtist.setEllipsize(TextUtils.TruncateAt.END);
+        eqInfoStrip.addView(tvEqArtist);
+
+        audioEqOverlay.addView(eqInfoStrip);
+        audioEqOverlay.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openCurrentAudioApp(); }
+        });
+        nowPlayingFrame.addView(audioEqOverlay);
+
+        centerCard.addView(nowPlayingFrame);
 
         // Radio / Audio controls row (<< | Play/Pause | Abrir Rádio | >>)
         LinearLayout radioCtrls = new LinearLayout(this);
@@ -2035,7 +2109,7 @@ public class MainActivity extends Activity {
         radioCtrls.addView(btnAudioNext);
         centerCard.addView(radioCtrls);
 
-        // MOVED TO CENTER CARD: Bluetooth | CarPlay | DSP
+        // MOVED TO CENTER CARD: Bluetooth | Equaliz./Ícones | CarPlay | DSP
         LinearLayout carRow = new LinearLayout(this);
         carRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams carLp = new LinearLayout.LayoutParams(
@@ -2051,9 +2125,17 @@ public class MainActivity extends Activity {
             }
         });
 
+        btnEqToggle = makeCompactBtn("Equaliz.", palette.btnBg, Color.parseColor("#2EE59D"));
+        LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        eqLp.leftMargin = dp(5);
+        btnEqToggle.setLayoutParams(eqLp);
+        btnEqToggle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleAudioEqualizerMode(); }
+        });
+
         Button bZlink = makeCompactBtn("CarPlay", palette.btnBg, palette.textPrimary);
         LinearLayout.LayoutParams zlLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        zlLp.leftMargin = dp(6); zlLp.rightMargin = dp(6);
+        zlLp.leftMargin = dp(5); zlLp.rightMargin = dp(5);
         bZlink.setLayoutParams(zlLp);
         bZlink.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -2064,12 +2146,13 @@ public class MainActivity extends Activity {
         });
 
         Button bDsp = makeCompactBtn("DSP", palette.btnBg, palette.textPrimary);
-        bDsp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bDsp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.85f));
         bDsp.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { appRegistry.launchPackage("com.nwd.audioset"); }
         });
 
         carRow.addView(bBt);
+        carRow.addView(btnEqToggle);
         carRow.addView(bZlink);
         carRow.addView(bDsp);
         centerCard.addView(carRow);
@@ -2315,6 +2398,7 @@ public class MainActivity extends Activity {
         updateRadioWidget();
         updateVolumeLabel();
         rebuildDock();
+        syncAudioEqualizerVisibility();
         if (fontStyleManager != null) {
             fontStyleManager.applyToTree(rootLayout, palette != null && palette.isLight);
         }
@@ -5868,6 +5952,8 @@ public class MainActivity extends Activity {
                     if (dlgRef[0] != null) dlgRef[0].dismiss();
                     lastAppliedVisualKey = themeConfig.getEffectiveStateKey();
                     lastAppliedFontKey = fontStyleManager.getStateSignature();
+        audioVisualizerMode = getSharedPreferences("regis_launcher_prefs", MODE_PRIVATE)
+                .getBoolean("audio_visualizer_mode", false);
                     buildDashboard();
                     Toast.makeText(MainActivity.this, "Perfil ativado: " + activated.name, Toast.LENGTH_SHORT).show();
                     if (voiceAssistant != null && voiceAssistant.isEnabled()) {
@@ -6091,6 +6177,71 @@ public class MainActivity extends Activity {
                 communityManager.syncInstallationIfChanged(drv, veh, ver, scr, apps.toString(), false);
             }
         });
+    }
+
+    private void toggleAudioEqualizerMode() {
+        audioVisualizerMode = !audioVisualizerMode;
+        getSharedPreferences("regis_launcher_prefs", MODE_PRIVATE)
+                .edit().putBoolean("audio_visualizer_mode", audioVisualizerMode).apply();
+        if (audioVisualizerMode && Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            try {
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 205);
+            } catch (Exception ignored) {}
+        }
+        syncAudioEqualizerVisibility();
+    }
+
+    private void syncAudioEqualizerVisibility() {
+        if (nowPlayingRow == null || audioEqOverlay == null) return;
+        boolean isRadio = mediaSlots == null || MediaSlotConfig.AUDIO_RADIO.equals(mediaSlots.getAudioMode());
+        if (audioVisualizerMode) {
+            nowPlayingRow.setVisibility(View.GONE);
+            audioEqOverlay.setVisibility(View.VISIBLE);
+            if (audioEqualizerView != null) {
+                audioEqualizerView.start();
+            }
+            if (btnEqToggle != null) {
+                btnEqToggle.setText(isRadio ? "Ícones" : "Capa");
+                btnEqToggle.setTextColor(Color.parseColor("#0A0E14"));
+                btnEqToggle.setBackground(makeRounded(Color.parseColor("#2EE59D"), Color.parseColor("#2EE59D"), 10, 1));
+            }
+        } else {
+            audioEqOverlay.setVisibility(View.GONE);
+            nowPlayingRow.setVisibility(View.VISIBLE);
+            if (audioEqualizerView != null) {
+                audioEqualizerView.stop();
+            }
+            if (btnEqToggle != null) {
+                btnEqToggle.setText("Equaliz.");
+                btnEqToggle.setTextColor(Color.parseColor("#2EE59D"));
+                btnEqToggle.setBackground(makeRounded(palette.btnBg, palette.cardStroke, 10, 1));
+            }
+        }
+    }
+
+    private void syncAudioEqualizerOverlayInfo(String title, String artistOrSub, boolean isPlaying, boolean isHardwareRadio) {
+        if (tvEqTitle != null) {
+            tvEqTitle.setText(TextUtils.isEmpty(title) ? "Áudio REGISCAR" : title);
+        }
+        if (tvEqArtist != null) {
+            String baseSub = TextUtils.isEmpty(artistOrSub) ? "" : artistOrSub;
+            String badge = (audioEqualizerView != null && audioEqualizerView.isReceivingRealFft())
+                    ? "● FFT AO VIVO" : (nwdIsMuted ? "🔇 MUDO" : "♪ EQUALIZADOR");
+            tvEqArtist.setText(baseSub.isEmpty() ? badge : (baseSub + "  •  " + badge));
+        }
+        if (audioEqualizerView != null) {
+            audioEqualizerView.setAudioState(isPlaying, nwdIsMuted, isHardwareRadio);
+        }
+        if (btnEqToggle != null && audioVisualizerMode) {
+            btnEqToggle.setText(isHardwareRadio ? "Ícones" : "Capa");
+        }
+    }
+
+    private void updateAudioEqStateOnly() {
+        if (audioEqualizerView == null || mediaSlots == null) return;
+        boolean isRadio = MediaSlotConfig.AUDIO_RADIO.equals(mediaSlots.getAudioMode());
+        audioEqualizerView.setAudioState(isRadio || rpPlaying, nwdIsMuted, isRadio);
     }
 
     private int dp(int val) { return Math.round(val * getResources().getDisplayMetrics().density); }
