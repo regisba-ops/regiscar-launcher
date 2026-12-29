@@ -5980,9 +5980,9 @@ public class MainActivity extends Activity {
         dlgRef[0] = new AlertDialog.Builder(this)
                 .setTitle("👤 Perfis de Motorista (1 Toque)")
                 .setView(sv)
-                .setPositiveButton("Cadastrar / Editar Foto", new DialogInterface.OnClickListener() {
+                .setPositiveButton("Cadastrar / Editar Perfil", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
-                        openConfigScreen(ConfigActivity.TAB_SYSTEM);
+                        openConfigScreen(ConfigActivity.TAB_DRIVER_PROFILE);
                     }
                 })
                 .setNegativeButton("Fechar", null)
