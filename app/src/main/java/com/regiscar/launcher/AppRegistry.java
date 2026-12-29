@@ -22,6 +22,8 @@ public class AppRegistry {
 
     private static final String PREFS = "regiscar_dock_prefs";
     public static final int DOCK_SLOTS = 12;
+    public static final int[] DOCK_COUNT_OPTIONS = new int[]{3, 6, 9, 12};
+    private static final String KEY_DOCK_COUNT = "dock_slot_count";
     private static volatile long lastUserLaunchElapsedMs = 0L;
 
     public static void markUserLaunch() {
@@ -106,6 +108,17 @@ public class AppRegistry {
 
     public void setDockPackage(int slot, String pkg) {
         prefs.edit().putString("dock_" + slot, pkg != null ? pkg : "").apply();
+    }
+
+    public int getDockSlotCount() {
+        int v = prefs.getInt(KEY_DOCK_COUNT, DOCK_SLOTS);
+        if (v == 3 || v == 6 || v == 9 || v == 12) return v;
+        return DOCK_SLOTS;
+    }
+
+    public void setDockSlotCount(int count) {
+        int valid = (count == 3 || count == 6 || count == 9 || count == 12) ? count : DOCK_SLOTS;
+        prefs.edit().putInt(KEY_DOCK_COUNT, valid).apply();
     }
 
     public boolean isInstalled(String pkg) {

@@ -231,6 +231,7 @@ public class MainActivity extends Activity {
     private int nwdCurVolume = -1;
     private boolean nwdIsMuted = false;
     private LinearLayout dockRow;
+    private HorizontalScrollView dockScrollView;
     private int mediaTickCounter = 0;
 
     private final Runnable clockTicker = new Runnable() {
@@ -2218,21 +2219,23 @@ public class MainActivity extends Activity {
 
         rootLayout.addView(cardsRow);
 
-        // 3. BOTTOM CUSTOMIZABLE DOCK BAR (12 slots + Todos Apps — scrollable in Vertical/Tesla!)
+        // 3. BOTTOM CUSTOMIZABLE DOCK BAR (3, 6, 9 or 12 slots + Todos Apps — evenly distributed!)
         dockRow = new LinearLayout(this);
         dockRow.setOrientation(LinearLayout.HORIZONTAL);
         dockRow.setGravity(Gravity.CENTER_VERTICAL);
         dockRow.setPadding(dp(8), dp(6), dp(8), dp(6));
+        dockScrollView = null;
         if (isPort) {
-            HorizontalScrollView dockScroll = new HorizontalScrollView(this);
-            dockScroll.setHorizontalScrollBarEnabled(false);
-            dockScroll.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 18, 1));
-            dockScroll.setLayoutParams(new LinearLayout.LayoutParams(
+            dockScrollView = new HorizontalScrollView(this);
+            dockScrollView.setHorizontalScrollBarEnabled(false);
+            dockScrollView.setFillViewport(true);
+            dockScrollView.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 18, 1));
+            dockScrollView.setLayoutParams(new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(84)));
             dockRow.setLayoutParams(new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            dockScroll.addView(dockRow);
-            rootLayout.addView(dockScroll);
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            dockScrollView.addView(dockRow);
+            rootLayout.addView(dockScrollView);
         } else {
             dockRow.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 18, 1));
             dockRow.setLayoutParams(new LinearLayout.LayoutParams(
@@ -2278,8 +2281,21 @@ public class MainActivity extends Activity {
         if (dockRow == null) return;
         dockRow.removeAllViews();
         boolean isPort = ScreenOrientationHelper.isPortrait(this);
+        int slotCount = appRegistry != null ? appRegistry.getDockSlotCount() : AppRegistry.DOCK_SLOTS;
 
-        for (int i = 0; i < AppRegistry.DOCK_SLOTS; i++) {
+        // Even full-width distribution when all items fit comfortably; smooth horizontal scroll for 9/12 in Portrait
+        boolean useWeightedEvenLayout = !isPort || slotCount <= 6;
+        if (isPort && dockScrollView != null) {
+            dockRow.setLayoutParams(new FrameLayout.LayoutParams(
+                    useWeightedEvenLayout ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        int iconDp = (slotCount <= 3) ? 46 : ((slotCount <= 6) ? 44 : 40);
+        float labelSp = (slotCount <= 3) ? 11.5f : ((slotCount <= 6) ? 10.5f : 10f);
+        int scrollSlotWidthDp = (slotCount == 9) ? 84 : 76;
+
+        for (int i = 0; i < slotCount; i++) {
             final int slot = i;
             final String pkg = appRegistry.getDockPackage(slot);
             final boolean isEmpty = (pkg == null || pkg.isEmpty());
@@ -2289,32 +2305,32 @@ public class MainActivity extends Activity {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams lp = isPort
-                    ? new LinearLayout.LayoutParams(dp(74), ViewGroup.LayoutParams.MATCH_PARENT)
-                    : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            LinearLayout.LayoutParams lp = useWeightedEvenLayout
+                    ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                    : new LinearLayout.LayoutParams(dp(scrollSlotWidthDp), ViewGroup.LayoutParams.MATCH_PARENT);
             item.setLayoutParams(lp);
 
             if (icon != null) {
                 ImageView iv = new ImageView(this);
-                iv.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+                iv.setLayoutParams(new LinearLayout.LayoutParams(dp(iconDp), dp(iconDp)));
                 iv.setImageDrawable(icon);
                 item.addView(iv);
             } else {
                 TextView badge = new TextView(this);
-                badge.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+                badge.setLayoutParams(new LinearLayout.LayoutParams(dp(iconDp), dp(iconDp)));
                 badge.setGravity(Gravity.CENTER);
                 badge.setText(isEmpty ? "+" : (label.length() > 0 ? label.substring(0, 1).toUpperCase(Locale.US) : "+"));
                 badge.setTextColor(isEmpty ? palette.accent : palette.textSecondary);
                 badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, isEmpty ? 20 : 17);
                 badge.setTypeface(null, Typeface.BOLD);
-                badge.setBackground(makeRounded(palette.btnBg, isEmpty ? palette.cardStroke : palette.cardStroke, 12, 1));
+                badge.setBackground(makeRounded(palette.btnBg, palette.cardStroke, 12, 1));
                 item.addView(badge);
             }
 
             TextView tv = new TextView(this);
             tv.setText(label);
             tv.setTextColor(isEmpty ? palette.textSecondary : palette.textPrimary);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, labelSp);
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
             tv.setGravity(Gravity.CENTER);
@@ -2339,26 +2355,26 @@ public class MainActivity extends Activity {
             dockRow.addView(item);
         }
 
-        // Last slot: All Apps Drawer button with crisp 3x3 icon
+        // Last slot: All Apps Drawer button with crisp 3x3 icon, balanced with the shortcuts
         LinearLayout allBtn = new LinearLayout(this);
         allBtn.setOrientation(LinearLayout.VERTICAL);
         allBtn.setGravity(Gravity.CENTER);
         allBtn.setBackground(makeRounded(palette.btnBg, palette.accent, 14, 1));
-        LinearLayout.LayoutParams alp = isPort
-                ? new LinearLayout.LayoutParams(dp(82), ViewGroup.LayoutParams.MATCH_PARENT)
-                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.05f);
+        LinearLayout.LayoutParams alp = useWeightedEvenLayout
+                ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                : new LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.MATCH_PARENT);
         alp.leftMargin = dp(4);
         allBtn.setLayoutParams(alp);
 
         ImageView allIcon = new ImageView(this);
-        allIcon.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+        allIcon.setLayoutParams(new LinearLayout.LayoutParams(dp(iconDp), dp(iconDp)));
         allIcon.setImageDrawable(BrandIcons.createAllAppsDrawable(this, dp(56), palette.accent));
         allBtn.addView(allIcon);
 
         TextView gridSub = new TextView(this);
         gridSub.setText("Todos Apps");
         gridSub.setTextColor(palette.accent);
-        gridSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        gridSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, labelSp);
         gridSub.setTypeface(null, Typeface.BOLD);
         gridSub.setSingleLine(true);
         gridSub.setGravity(Gravity.CENTER);

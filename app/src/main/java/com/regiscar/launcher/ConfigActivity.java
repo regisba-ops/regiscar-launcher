@@ -2338,6 +2338,51 @@ public class ConfigActivity extends Activity {
             body.addView(layRow);
         }
 
+        // BOTTOM DOCK SHORTCUT COUNT SELECTOR (3, 6, 9 or 12 EVENLY DISTRIBUTED SHORTCUTS)
+        TextView tDock = new TextView(this);
+        tDock.setText("ATALHOS DE APLICATIVOS NA BARRA INFERIOR (DISTRIBUIÇÃO UNIFORME)");
+        tDock.setTextColor(palette.accent);
+        tDock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tDock.setTypeface(null, Typeface.BOLD);
+        tDock.setPadding(0, dp(14), 0, dp(6));
+        body.addView(tDock);
+
+        TextView tDockSub = new TextView(this);
+        tDockSub.setText("Defina quantos atalhos serão exibidos na barra inferior (além do botão Todos Apps). Os espaços são distribuídos de forma uniforme e equilibrada:");
+        tDockSub.setTextColor(palette.textSecondary);
+        tDockSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tDockSub.setPadding(0, 0, 0, dp(8));
+        body.addView(tDockSub);
+
+        LinearLayout dockCntRow = new LinearLayout(this);
+        dockCntRow.setOrientation(LinearLayout.HORIZONTAL);
+        dockCntRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        int curDockCount = appRegistry != null ? appRegistry.getDockSlotCount() : AppRegistry.DOCK_SLOTS;
+        for (int di = 0; di < AppRegistry.DOCK_COUNT_OPTIONS.length; di++) {
+            final int optCount = AppRegistry.DOCK_COUNT_OPTIONS[di];
+            boolean sel = (curDockCount == optCount);
+            Button bCnt = makeBtn(optCount + " Atalhos",
+                    sel ? palette.accent : palette.btnBg,
+                    sel ? onAccentText : palette.textPrimary);
+            bCnt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (di > 0) dlp.leftMargin = dp(8);
+            bCnt.setLayoutParams(dlp);
+            bCnt.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (appRegistry != null) {
+                        appRegistry.setDockSlotCount(optCount);
+                    }
+                    Toast.makeText(ConfigActivity.this,
+                            "Barra inferior configurada para " + optCount + " atalhos!",
+                            Toast.LENGTH_SHORT).show();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            dockCntRow.addView(bCnt);
+        }
+        body.addView(dockCntRow);
+
         // VALET MODE (MODO MANOBRISTA) SECTION
         TextView tVal = new TextView(this);
         tVal.setText("MODO MANOBRISTA (BLOQUEIO POR SENHA PIN)");
