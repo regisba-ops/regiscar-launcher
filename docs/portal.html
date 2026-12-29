@@ -291,10 +291,15 @@
         <p class="muted">
           O Firebase Spark (Google) não pede cartão de crédito e oferece <strong>50.000 logins Google/mês + 1 GB de banco em tempo real grátis</strong>.
           As fotos e vídeos grandes vão direto para o <strong>Google Drive do próprio usuário (15 GB grátis)</strong>.
-          <a href="FIREBASE_SETUP.md" target="_blank" style="color:var(--accent);font-weight:700;">Ver guia passo a passo completo (3 min) →</a>
         </p>
-        <div class="grid-2" style="margin-top:12px;">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 14px;">
+          <a class="btn sm primary" href="https://console.firebase.google.com" target="_blank" rel="noopener">🚀 1. Abrir Firebase Console</a>
+          <a class="btn sm" href="https://github.com/regisba-ops/regiscar-launcher/blob/main/docs/FIREBASE_SETUP.md" target="_blank" rel="noopener">📖 Ver Guia Completo (3 min)</a>
+        </div>
+        <div class="grid-2" style="margin-top:8px;">
           <div>
+            <label>📋 COLAR BLOCO firebaseConfig INTEIRO (PREENCHE TUDO AUTOMATICAMENTE!)</label>
+            <textarea id="cfgPasteRaw" rows="4" placeholder='Cole aqui o bloco const firebaseConfig = { apiKey: "...", ... }; do Firebase Console' oninput="parseRawFirebaseSnippet()"></textarea>
             <label>apiKey</label><input id="cfgApiKey" placeholder="AIzaSy..." />
             <label>authDomain</label><input id="cfgAuthDomain" placeholder="seu-projeto.firebaseapp.com" />
             <label>databaseURL (Realtime Database)</label><input id="cfgDbUrl" placeholder="https://seu-projeto-default-rtdb.firebaseio.com" />
@@ -780,6 +785,21 @@
     switchTab('tabSetup');
   }
 
+  function parseRawFirebaseSnippet() {
+    const raw = document.getElementById('cfgPasteRaw').value || '';
+    const grab = (k) => {
+      const m = raw.match(new RegExp(k + '\\s*[:=]\\s*["\']([^"\']+)["\']'));
+      return m ? m[1].trim() : '';
+    };
+    const ak = grab('apiKey'), ad = grab('authDomain'), db = grab('databaseURL'), pid = grab('projectId'), aid = grab('appId');
+    if (ak) document.getElementById('cfgApiKey').value = ak;
+    if (ad) document.getElementById('cfgAuthDomain').value = ad;
+    if (db) document.getElementById('cfgDbUrl').value = db;
+    if (pid) document.getElementById('cfgProjectId').value = pid;
+    if (aid) document.getElementById('cfgAppId').value = aid;
+    if (ak && pid) showToast('✓ Bloco firebaseConfig reconhecido! Agora clique em Salvar.');
+  }
+
   function saveLocalFirebaseConfig() {
     const cfg = {
       apiKey: document.getElementById('cfgApiKey').value.trim(),
@@ -788,8 +808,13 @@
       projectId: document.getElementById('cfgProjectId').value.trim(),
       appId: document.getElementById('cfgAppId').value.trim()
     };
+    if (!cfg.apiKey || !cfg.projectId || !cfg.databaseURL) {
+      showToast('⚠ Preencha apiKey, projectId e databaseURL do seu projeto Firebase Spark primeiro!');
+      return;
+    }
+    if (!cfg.authDomain) cfg.authDomain = cfg.projectId + '.firebaseapp.com';
     localStorage.setItem('regiscar_fb_cfg', JSON.stringify(cfg));
-    showToast('Configuração Firebase salva! Recarregando Portal...');
+    showToast('✓ Firebase configurado! Recarregando Portal para liberar o login Google...');
     setTimeout(() => location.reload(), 900);
   }
 
