@@ -363,11 +363,27 @@ public class DriverProfileManager {
         if (TextUtils.isEmpty(profileId) || uri == null) return false;
         InputStream is = null;
         try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
             is = ctx.getContentResolver().openInputStream(uri);
             if (is == null) return false;
-            Bitmap raw = BitmapFactory.decodeStream(is);
+            BitmapFactory.decodeStream(is, null, bounds);
+            try { is.close(); } catch (Exception ignored) {}
+            is = null;
+
+            int sample = 1;
+            while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) sample *= 2;
+            BitmapFactory.Options dec = new BitmapFactory.Options();
+            dec.inSampleSize = sample;
+            is = ctx.getContentResolver().openInputStream(uri);
+            if (is == null) return false;
+            Bitmap raw = BitmapFactory.decodeStream(is, null, dec);
             if (raw == null) return false;
-            return saveDriverPhotoBitmap(profileId, raw);
+            try {
+                return saveDriverPhotoBitmap(profileId, raw);
+            } finally {
+                if (!raw.isRecycled()) raw.recycle();
+            }
         } catch (Throwable ignored) {
             return false;
         } finally {
@@ -377,13 +393,15 @@ public class DriverProfileManager {
 
     public boolean saveDriverPhotoBitmap(String profileId, Bitmap raw) {
         if (TextUtils.isEmpty(profileId) || raw == null) return false;
+        Bitmap sq = null;
+        Bitmap scaled = null;
         try {
             // Center-crop square 256x256 avatar
             int minSide = Math.min(raw.getWidth(), raw.getHeight());
             int x = Math.max(0, (raw.getWidth() - minSide) / 2);
             int y = Math.max(0, (raw.getHeight() - minSide) / 2);
-            Bitmap sq = Bitmap.createBitmap(raw, x, y, minSide, minSide);
-            Bitmap scaled = Bitmap.createScaledBitmap(sq, 256, 256, true);
+            sq = Bitmap.createBitmap(raw, x, y, minSide, minSide);
+            scaled = Bitmap.createScaledBitmap(sq, 256, 256, true);
 
             File dir = new File(Environment.getExternalStorageDirectory(), "RegisCar/drivers");
             if (!dir.exists()) dir.mkdirs();
@@ -407,6 +425,9 @@ public class DriverProfileManager {
             return true;
         } catch (Throwable ignored) {
             return false;
+        } finally {
+            if (scaled != null && scaled != sq && scaled != raw && !scaled.isRecycled()) scaled.recycle();
+            if (sq != null && sq != raw && !sq.isRecycled()) sq.recycle();
         }
     }
 
@@ -441,12 +462,14 @@ public class DriverProfileManager {
         if (src == null) return null;
         int sz = Math.max(32, sizePx);
         Bitmap scaled = Bitmap.createScaledBitmap(src, sz, sz, true);
+        if (scaled != src && !src.isRecycled()) src.recycle();
         Bitmap out = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         c.drawCircle(sz / 2f, sz / 2f, sz / 2f, paint);
         paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
         c.drawBitmap(scaled, new Rect(0, 0, sz, sz), new Rect(0, 0, sz, sz), paint);
+        if (!scaled.isRecycled()) scaled.recycle();
         return out;
     }
 

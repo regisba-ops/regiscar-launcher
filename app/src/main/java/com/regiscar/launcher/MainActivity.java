@@ -474,6 +474,10 @@ public class MainActivity extends Activity {
                 updateRadioWidget();
                 return;
             }
+            if (SystemPerformanceMonitor.ACTION_FORCE_MEMORY_TRIM.equals(act)) {
+                trimLauncherMemoryCaches();
+                return;
+            }
             int freq = intent.getIntExtra("extra_radio_frequence", 0);
             if (freq > 0) {
                 curRadioFreqRaw = freq;
@@ -951,6 +955,31 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_MODERATE) {
+            trimLauncherMemoryCaches();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        trimLauncherMemoryCaches();
+    }
+
+    private void trimLauncherMemoryCaches() {
+        CarCatalog.clearMemoryCache();
+        radioLogoCache.clear();
+        try {
+            if (miniWebView != null) miniWebView.clearCache(true);
+        } catch (Throwable ignored) {}
+        try {
+            if (navWebView != null) navWebView.clearCache(true);
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
     protected void onDestroy() {
         uiHandler.removeCallbacks(clockTicker);
         if (tripTracker != null && tripTracker.isActive()) {
@@ -1046,6 +1075,7 @@ public class MainActivity extends Activity {
         f.addAction("com.android.action.ACTION_BACKCAR_STATE_CHANGE");
         f.addAction("com.percherry.roundadas.LOOK_AROUND_360_CAN");
         f.addAction("com.regiscar.radio.HOME_FAVS_CHANGED");
+        f.addAction(SystemPerformanceMonitor.ACTION_FORCE_MEMORY_TRIM);
         f.addAction(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_USER_PRESENT);
@@ -1503,9 +1533,11 @@ public class MainActivity extends Activity {
         if ("custom".equals(preset)) {
             File dir = new File(Environment.getExternalStorageDirectory(), "RegisCar");
             File[] files = new File[]{new File(dir, "wallpaper.jpg"), new File(dir, "wallpaper.png")};
+            int reqW = Math.min(1280, Math.max(720, getResources().getDisplayMetrics().widthPixels));
+            int reqH = Math.min(1280, Math.max(720, getResources().getDisplayMetrics().heightPixels));
             for (File f : files) {
                 if (f.exists() && f.length() > 1024) {
-                    Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath());
+                    Bitmap bmp = decodeSampledWallpaper(f.getAbsolutePath(), reqW, reqH);
                     if (bmp != null) {
                         rootLayout.setBackground(new BitmapDrawable(getResources(), bmp));
                         return;
@@ -1529,6 +1561,24 @@ public class MainActivity extends Activity {
             return;
         }
         rootLayout.setBackgroundColor(palette.bg);
+    }
+
+    private static Bitmap decodeSampledWallpaper(String path, int reqW, int reqH) {
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, o);
+            int sample = 1;
+            while ((o.outWidth / sample) > reqW * 2 || (o.outHeight / sample) > reqH * 2) {
+                sample *= 2;
+            }
+            o.inJustDecodeBounds = false;
+            o.inSampleSize = sample;
+            o.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeFile(path, o);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     // ---- BUILD DASHBOARD UI ----
@@ -3250,14 +3300,24 @@ public class MainActivity extends Activity {
         if (radioLogoCache.containsKey(key)) {
             return radioLogoCache.get(key);
         }
+        if (radioLogoCache.size() >= 16) {
+            radioLogoCache.clear();
+        }
         try {
             File logoFile = new File(Environment.getExternalStorageDirectory(), "K4811/radio/" + key + ".png");
             if (logoFile.exists() && logoFile.length() > 100) {
-                Bitmap bmp = BitmapFactory.decodeFile(logoFile.getAbsolutePath());
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(logoFile.getAbsolutePath(), o);
+                int sample = 1;
+                while (o.outWidth / sample > 240 || o.outHeight / sample > 240) sample *= 2;
+                o.inJustDecodeBounds = false;
+                o.inSampleSize = sample;
+                Bitmap bmp = BitmapFactory.decodeFile(logoFile.getAbsolutePath(), o);
                 radioLogoCache.put(key, bmp);
                 return bmp;
             }
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
         radioLogoCache.put(key, null);
         return null;
@@ -4201,7 +4261,9 @@ public class MainActivity extends Activity {
         if (carCatalog == null || carRoadView == null) return;
         CarCatalog.CarModel selected = carCatalog.getSelectedCar();
         Bitmap bmp = carCatalog.loadBitmap(selected, 560);
-        if (currentCarBitmap != null && !currentCarBitmap.isRecycled()) {
+        if (currentCarBitmap != null && currentCarBitmap != bmp
+                && !currentCarBitmap.isRecycled()
+                && !CarCatalog.isCachedBitmap(currentCarBitmap)) {
             currentCarBitmap.recycle();
         }
         currentCarBitmap = bmp;

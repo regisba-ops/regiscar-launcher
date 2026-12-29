@@ -85,6 +85,34 @@ public class ConfigActivity extends Activity {
     private FontStyleManager fontStyleManager;
     private DriverProfileManager driverProfileManager;
     private TopBarConfig topBarConfig;
+    private SystemPerformanceMonitor perfMonitor;
+    private boolean configActivityResumed = false;
+    private TextView tvPerfUptime, tvPerfSysRamPct, tvPerfSysRamDetail;
+    private TextView tvPerfAppRamVal, tvPerfAppRamDetail;
+    private TextView tvPerfCpuVal, tvPerfCpuDetail;
+    private TextView tvPerfTempVal, tvPerfTempBadge, tvPerfTempDetail, tvPerfOptStatus;
+    private View barPerfSysRam, barPerfAppRam, barPerfSysCpu, barPerfAppCpu;
+    private final Runnable perfTicker = new Runnable() {
+        @Override
+        public void run() {
+            if (!configActivityResumed || activeTab != TAB_SYSTEM || perfMonitor == null) return;
+            bg.execute(new Runnable() {
+                @Override
+                public void run() {
+                    final SystemPerformanceMonitor.Snapshot snap = perfMonitor.sample(ConfigActivity.this);
+                    uiHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (configActivityResumed && activeTab == TAB_SYSTEM) {
+                                updateLivePerformanceViews(snap);
+                            }
+                        }
+                    });
+                }
+            });
+            uiHandler.postDelayed(this, 1500);
+        }
+    };
     private String pendingDriverPhotoProfileId = "";
 
     private int activeTab = TAB_GARAGE;
@@ -146,6 +174,7 @@ public class ConfigActivity extends Activity {
         fontStyleManager = new FontStyleManager(this);
         driverProfileManager = new DriverProfileManager(this);
         topBarConfig = new TopBarConfig(this);
+        perfMonitor = new SystemPerformanceMonitor();
 
         if (getIntent() != null) {
             activeTab = getIntent().getIntExtra(EXTRA_INITIAL_TAB, TAB_GARAGE);
@@ -156,10 +185,53 @@ public class ConfigActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        configActivityResumed = true;
+        if (activeTab == TAB_SYSTEM) {
+            startPerfTicker();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        configActivityResumed = false;
+        stopPerfTicker();
+        super.onPause();
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_MODERATE) {
+            CarCatalog.clearMemoryCache();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        CarCatalog.clearMemoryCache();
+    }
+
+    @Override
     protected void onDestroy() {
+        configActivityResumed = false;
+        stopPerfTicker();
         if (obd2Manager != null) obd2Manager.removeListener(obdListener);
         bg.shutdownNow();
         super.onDestroy();
+    }
+
+    private void startPerfTicker() {
+        uiHandler.removeCallbacks(perfTicker);
+        if (perfMonitor != null) {
+            uiHandler.post(perfTicker);
+        }
+    }
+
+    private void stopPerfTicker() {
+        uiHandler.removeCallbacks(perfTicker);
     }
 
     @Override
@@ -327,6 +399,7 @@ public class ConfigActivity extends Activity {
     }
 
     private void selectTab(int tab) {
+        stopPerfTicker();
         activeTab = tab;
         rebuildSidebar();
         contentPane.removeAllViews();
@@ -2772,6 +2845,363 @@ public class ConfigActivity extends Activity {
     }
 
     // =========================================================================
+    // LIVE SYSTEM & LAUNCHER PERFORMANCE MONITOR (RAM, CPU, TEMP + OPTIMIZER)
+    // =========================================================================
+    private void buildLivePerformanceCard(LinearLayout body) {
+        final int onAccentText = palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14");
+        final int green = Color.parseColor("#2EE59D");
+        final int cyan = Color.parseColor("#00D4FF");
+        final boolean isPort = ScreenOrientationHelper.isPortrait(this);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.setBackground(makeRounded(palette.cardBg, cyan, 14, 1));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(10);
+        card.setLayoutParams(clp);
+
+        // Header row
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText("MONITOR DE MEMÓRIA, CPU & TEMPERATURA");
+        tvTitle.setTextColor(cyan);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        tvTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        hdr.addView(tvTitle);
+
+        TextView tvLiveBadge = new TextView(this);
+        tvLiveBadge.setText("● AO VIVO");
+        tvLiveBadge.setTextColor(green);
+        tvLiveBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvLiveBadge.setTypeface(null, Typeface.BOLD);
+        tvLiveBadge.setPadding(dp(8), dp(2), dp(8), dp(2));
+        tvLiveBadge.setBackground(makeRounded(Color.parseColor("#112C24"), green, 10, 1));
+        hdr.addView(tvLiveBadge);
+        card.addView(hdr);
+
+        tvPerfUptime = new TextView(this);
+        tvPerfUptime.setText("Lendo telemetria da central em tempo real...");
+        tvPerfUptime.setTextColor(palette.textSecondary);
+        tvPerfUptime.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvPerfUptime.setPadding(0, dp(3), 0, dp(8));
+        card.addView(tvPerfUptime);
+
+        // Row 1: System RAM + Launcher RAM
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(isPort ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        row1.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Tile 1: System RAM
+        LinearLayout tSysRam = makePerfTile(isPort, false);
+        TextView lSysRam = makePerfLabel("RAM DO SISTEMA");
+        tSysRam.addView(lSysRam);
+        tvPerfSysRamPct = makePerfBigVal("--%");
+        tSysRam.addView(tvPerfSysRamPct);
+        barPerfSysRam = addPerfBar(tSysRam);
+        tvPerfSysRamDetail = makePerfSub("Calculando memória total...");
+        tSysRam.addView(tvPerfSysRamDetail);
+        row1.addView(tSysRam);
+
+        // Tile 2: Launcher RAM
+        LinearLayout tAppRam = makePerfTile(isPort, true);
+        TextView lAppRam = makePerfLabel("RAM DA REGISCAR LAUNCHER");
+        tAppRam.addView(lAppRam);
+        tvPerfAppRamVal = makePerfBigVal("-- MB (0,0%)");
+        tAppRam.addView(tvPerfAppRamVal);
+        barPerfAppRam = addPerfBar(tAppRam);
+        tvPerfAppRamDetail = makePerfSub("Java Heap • Nativa • Cache");
+        tAppRam.addView(tvPerfAppRamDetail);
+        row1.addView(tAppRam);
+        card.addView(row1);
+
+        // Row 2: CPU (System + Launcher) + Processor Temperature
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(isPort ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r2lp.topMargin = dp(8);
+        row2.setLayoutParams(r2lp);
+
+        // Tile 3: CPU System & Launcher
+        LinearLayout tCpu = makePerfTile(isPort, false);
+        TextView lCpu = makePerfLabel("USO DE PROCESSADOR (CPU AO VIVO)");
+        tCpu.addView(lCpu);
+        tvPerfCpuVal = makePerfBigVal("Sistema: --%  •  Launcher: --%");
+        tvPerfCpuVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tCpu.addView(tvPerfCpuVal);
+        TextView lBarSys = makePerfMiniBarLabel("CPU Total do Sistema");
+        tCpu.addView(lBarSys);
+        barPerfSysCpu = addPerfBar(tCpu);
+        TextView lBarApp = makePerfMiniBarLabel("CPU da REGISCAR Launcher");
+        tCpu.addView(lBarApp);
+        barPerfAppCpu = addPerfBar(tCpu);
+        tvPerfCpuDetail = makePerfSub("Lendo núcleos e frequência...");
+        tCpu.addView(tvPerfCpuDetail);
+        row2.addView(tCpu);
+
+        // Tile 4: Processor Temperature
+        LinearLayout tTemp = makePerfTile(isPort, true);
+        TextView lTemp = makePerfLabel("TEMPERATURA DO PROCESSADOR / PLACA");
+        tTemp.addView(lTemp);
+
+        LinearLayout tempValRow = new LinearLayout(this);
+        tempValRow.setOrientation(LinearLayout.HORIZONTAL);
+        tempValRow.setGravity(Gravity.CENTER_VERTICAL);
+        tvPerfTempVal = makePerfBigVal("-- °C");
+        tempValRow.addView(tvPerfTempVal);
+
+        tvPerfTempBadge = new TextView(this);
+        tvPerfTempBadge.setText("Normal");
+        tvPerfTempBadge.setTextColor(green);
+        tvPerfTempBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvPerfTempBadge.setTypeface(null, Typeface.BOLD);
+        tvPerfTempBadge.setPadding(dp(8), dp(2), dp(8), dp(2));
+        tvPerfTempBadge.setBackground(makeRounded(Color.parseColor("#112C24"), green, 10, 1));
+        LinearLayout.LayoutParams tblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tblp.leftMargin = dp(10);
+        tvPerfTempBadge.setLayoutParams(tblp);
+        tempValRow.addView(tvPerfTempBadge);
+        tTemp.addView(tempValRow);
+
+        tvPerfTempDetail = makePerfSub("Sensor térmico da central...");
+        tTemp.addView(tvPerfTempDetail);
+        row2.addView(tTemp);
+        card.addView(row2);
+
+        // Action row: Optimize Memory Now
+        LinearLayout actRow = new LinearLayout(this);
+        actRow.setOrientation(isPort ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        actRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams arlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        arlp.topMargin = dp(10);
+        actRow.setLayoutParams(arlp);
+
+        tvPerfOptStatus = new TextView(this);
+        tvPerfOptStatus.setText("Caches de carros, logos e miniaturas protegidos contra estouro de memória (OOM).");
+        tvPerfOptStatus.setTextColor(palette.textSecondary);
+        tvPerfOptStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvPerfOptStatus.setLayoutParams(isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        actRow.addView(tvPerfOptStatus);
+
+        final Button btnOpt = makeBtn("🧹 Otimizar Memória Agora", green, onAccentText);
+        btnOpt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        btnOpt.setPadding(dp(14), 0, dp(14), 0);
+        LinearLayout.LayoutParams bolp = new LinearLayout.LayoutParams(
+                isPort ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        if (isPort) bolp.topMargin = dp(6);
+        else bolp.leftMargin = dp(10);
+        btnOpt.setLayoutParams(bolp);
+        btnOpt.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                btnOpt.setEnabled(false);
+                btnOpt.setText("Limpando cache...");
+                bg.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        final SystemPerformanceMonitor.OptimizeResult r = perfMonitor.optimizeMemoryNow(ConfigActivity.this);
+                        final SystemPerformanceMonitor.Snapshot snap = perfMonitor.sample(ConfigActivity.this);
+                        uiHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                btnOpt.setEnabled(true);
+                                btnOpt.setText("🧹 Otimizar Memória Agora");
+                                updateLivePerformanceViews(snap);
+                                String msg = String.format(new Locale("pt", "BR"),
+                                        "Memória otimizada! PSS: %.1f → %.1f MB (liberados %.1f MB, %d arq. temp.)",
+                                        r.beforePssMb, r.afterPssMb, r.freedMb, r.cacheFilesRemoved);
+                                if (tvPerfOptStatus != null) {
+                                    tvPerfOptStatus.setText(msg);
+                                    tvPerfOptStatus.setTextColor(green);
+                                }
+                                Toast.makeText(ConfigActivity.this, msg, Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        actRow.addView(btnOpt);
+        card.addView(actRow);
+
+        body.addView(card);
+
+        // Start live refresh loop immediately
+        if (perfMonitor != null) {
+            perfMonitor.resetBaseline();
+            startPerfTicker();
+        }
+    }
+
+    private LinearLayout makePerfTile(boolean isPort, boolean isSecond) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(10), dp(8), dp(10), dp(8));
+        box.setBackground(makeRounded(palette.bg, palette.cardStroke, 10, 1));
+        LinearLayout.LayoutParams lp = isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        if (isSecond) {
+            if (isPort) lp.topMargin = dp(8);
+            else lp.leftMargin = dp(8);
+        }
+        box.setLayoutParams(lp);
+        return box;
+    }
+
+    private TextView makePerfLabel(String txt) {
+        TextView tv = new TextView(this);
+        tv.setText(txt);
+        tv.setTextColor(palette.textSecondary);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        tv.setTypeface(null, Typeface.BOLD);
+        return tv;
+    }
+
+    private TextView makePerfBigVal(String txt) {
+        TextView tv = new TextView(this);
+        tv.setText(txt);
+        tv.setTextColor(palette.textPrimary);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setPadding(0, dp(2), 0, dp(4));
+        return tv;
+    }
+
+    private TextView makePerfMiniBarLabel(String txt) {
+        TextView tv = new TextView(this);
+        tv.setText(txt);
+        tv.setTextColor(palette.textSecondary);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        tv.setPadding(0, dp(2), 0, dp(2));
+        return tv;
+    }
+
+    private TextView makePerfSub(String txt) {
+        TextView tv = new TextView(this);
+        tv.setText(txt);
+        tv.setTextColor(palette.textSecondary);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tv.setPadding(0, dp(4), 0, 0);
+        return tv;
+    }
+
+    private View addPerfBar(LinearLayout parent) {
+        LinearLayout track = new LinearLayout(this);
+        track.setOrientation(LinearLayout.HORIZONTAL);
+        track.setBackground(makeRounded(palette.btnBg, palette.cardStroke, 6, 0));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
+        tlp.bottomMargin = dp(3);
+        track.setLayoutParams(tlp);
+
+        View fill = new View(this);
+        fill.setBackground(makeRounded(Color.parseColor("#2EE59D"), 0, 6, 0));
+        fill.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.05f));
+        track.addView(fill);
+
+        View rest = new View(this);
+        rest.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f));
+        track.addView(rest);
+
+        parent.addView(track);
+        return fill;
+    }
+
+    private void setPerfBarProgress(View fill, float pct, int color) {
+        if (fill == null || !(fill.getParent() instanceof LinearLayout)) return;
+        float clamped = Math.max(2f, Math.min(100f, pct));
+        LinearLayout track = (LinearLayout) fill.getParent();
+        if (track.getChildCount() >= 2) {
+            LinearLayout.LayoutParams lpFill = (LinearLayout.LayoutParams) fill.getLayoutParams();
+            LinearLayout.LayoutParams lpRest = (LinearLayout.LayoutParams) track.getChildAt(1).getLayoutParams();
+            lpFill.weight = clamped;
+            lpRest.weight = Math.max(0.1f, 100f - clamped);
+            fill.setLayoutParams(lpFill);
+            track.getChildAt(1).setLayoutParams(lpRest);
+        }
+        fill.setBackground(makeRounded(color, 0, 6, 0));
+    }
+
+    private void updateLivePerformanceViews(SystemPerformanceMonitor.Snapshot s) {
+        if (s == null || tvPerfSysRamPct == null) return;
+        Locale pt = new Locale("pt", "BR");
+        int green = Color.parseColor("#2EE59D");
+        int amber = Color.parseColor("#FFB74D");
+        int red = Color.parseColor("#FF5252");
+        int cyan = Color.parseColor("#00D4FF");
+
+        // Header uptime
+        String freqStr = (s.cpuCurMhz > 0 && s.cpuMaxMhz > 0)
+                ? (" • Clock: " + s.cpuCurMhz + "/" + s.cpuMaxMhz + " MHz")
+                : "";
+        tvPerfUptime.setText("Central ligada há " + SystemPerformanceMonitor.formatUptime(s.uptimeSec)
+                + " • " + s.cpuCores + " núcleos" + freqStr
+                + " • Atualização a cada 1,5s");
+
+        // 1. System RAM
+        int sysRamColor = (s.sysLowMemory || s.sysUsedPct >= 85) ? red : (s.sysUsedPct >= 70 ? amber : green);
+        tvPerfSysRamPct.setText(s.sysUsedPct + "% usada" + (s.sysLowMemory ? " (CRÍTICO!)" : ""));
+        tvPerfSysRamPct.setTextColor(sysRamColor);
+        setPerfBarProgress(barPerfSysRam, s.sysUsedPct, sysRamColor);
+        tvPerfSysRamDetail.setText(String.format(pt, "Usada: %d MB / Total: %d MB • Livre: %d MB",
+                s.sysUsedMb, s.sysTotalMb, s.sysFreeMb));
+
+        // 2. Launcher RAM
+        int appRamColor = s.appPctOfSystemRam >= 12f ? red : (s.appPctOfSystemRam >= 7f ? amber : cyan);
+        tvPerfAppRamVal.setText(String.format(pt, "%.1f MB (%.1f%% da RAM)", s.appPssMb, s.appPctOfSystemRam));
+        tvPerfAppRamVal.setTextColor(appRamColor);
+        // Scale bar so 20% of system RAM fills bar visually, or raw pct if higher
+        float appBarVisual = Math.min(100f, Math.max(3f, s.appPctOfSystemRam * 4f));
+        setPerfBarProgress(barPerfAppRam, appBarVisual, appRamColor);
+        tvPerfAppRamDetail.setText(String.format(pt, "Java: %.1f/%.0f MB • Nativa: %.1f MB • Carros: %d KB",
+                s.javaUsedMb, s.javaMaxMb, s.nativeHeapMb, s.carCacheKb));
+
+        // 3. CPU (System + Launcher)
+        int sysCpuColor = s.sysCpuPct >= 85 ? red : (s.sysCpuPct >= 60 ? amber : green);
+        int appCpuColor = s.appCpuPct >= 35f ? red : (s.appCpuPct >= 15f ? amber : cyan);
+        tvPerfCpuVal.setText(String.format(pt, "Sistema: %d%%  •  Launcher: %.1f%%", s.sysCpuPct, s.appCpuPct));
+        tvPerfCpuVal.setTextColor(palette.textPrimary);
+        setPerfBarProgress(barPerfSysCpu, s.sysCpuPct, sysCpuColor);
+        setPerfBarProgress(barPerfAppCpu, Math.max(2f, s.appCpuPct), appCpuColor);
+        tvPerfCpuDetail.setText((s.sysCpuEstimatedFromFreq ? "CPU total via clock • " : "CPU total via kernel • ")
+                + "Launcher: medição direta do processo (" + s.activeThreads + " threads)");
+
+        // 4. Processor Temperature
+        if (s.tempC > 0f) {
+            int tColor = s.tempC >= 75f ? red : (s.tempC >= 58f ? amber : green);
+            tvPerfTempVal.setText(String.format(pt, "%.1f °C", s.tempC));
+            tvPerfTempVal.setTextColor(tColor);
+            tvPerfTempBadge.setText(s.tempStatus);
+            tvPerfTempBadge.setTextColor(tColor);
+            tvPerfTempBadge.setBackground(makeRounded(
+                    s.tempC >= 75f ? Color.parseColor("#331216")
+                            : (s.tempC >= 58f ? Color.parseColor("#332612") : Color.parseColor("#112C24")),
+                    tColor, 10, 1));
+            tvPerfTempDetail.setText("Sensor: " + s.tempSource
+                    + (s.tempC >= 75f ? " • Atenção: central aquecida!" : " • Temperatura segura"));
+        } else {
+            tvPerfTempVal.setText("N/D");
+            tvPerfTempVal.setTextColor(palette.textSecondary);
+            tvPerfTempBadge.setText("Sem sensor");
+            tvPerfTempDetail.setText("Esta placa não expõe sensor térmico ao Android.");
+        }
+    }
+
+    // =========================================================================
     // TAB 6: SISTEMA & RECURSOS (MANOBRISTA, RADARES, CÂMERA 360, VOZ & BACKUP)
     // =========================================================================
     private void buildSystemTab(LinearLayout body) {
@@ -2782,6 +3212,9 @@ public class ConfigActivity extends Activity {
 
         // DEFAULT LAUNCHER / SYSTEM THEME SELECTOR (RIGHT AT THE START OF SYSTEM SETTINGS!)
         buildDefaultLauncherCard(body, false);
+
+        // LIVE SYSTEM & LAUNCHER PERFORMANCE MONITOR (RAM, CPU, PROCESSOR TEMPERATURE + OPTIMIZER)
+        buildLivePerformanceCard(body);
 
         // Quick link card pointing to the unified Driver Profile tab
         LinearLayout profJump = new LinearLayout(this);

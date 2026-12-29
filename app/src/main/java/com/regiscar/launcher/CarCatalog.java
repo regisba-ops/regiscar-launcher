@@ -46,12 +46,37 @@ public class CarCatalog {
     private static final String KEY_CAR_COLOR_PREFIX = "paint_color_";
     public static final String DEFAULT_CAR_ID = "honda_fit_2007_prata";
 
-    private static final LruCache<String, Bitmap> RECOLOR_CACHE = new LruCache<String, Bitmap>(10 * 1024 * 1024) {
-        @Override
-        protected int sizeOf(String key, Bitmap value) {
-            return value == null ? 0 : value.getByteCount();
+    private static final LruCache<String, Bitmap> RECOLOR_CACHE = new LruCache<String, Bitmap>(6);
+
+    public static void clearMemoryCache() {
+        synchronized (RECOLOR_CACHE) {
+            try {
+                RECOLOR_CACHE.evictAll();
+            } catch (Throwable ignored) {}
         }
-    };
+    }
+
+    public static boolean isCachedBitmap(Bitmap bmp) {
+        if (bmp == null) return false;
+        synchronized (RECOLOR_CACHE) {
+            for (Bitmap v : RECOLOR_CACHE.snapshot().values()) {
+                if (v == bmp) return true;
+            }
+        }
+        return false;
+    }
+
+    public static int getCacheSizeKb() {
+        long bytes = 0;
+        synchronized (RECOLOR_CACHE) {
+            for (Bitmap v : RECOLOR_CACHE.snapshot().values()) {
+                if (v != null && !v.isRecycled()) {
+                    bytes += v.getByteCount();
+                }
+            }
+        }
+        return (int) (bytes / 1024L);
+    }
 
     private final Context ctx;
     private final SharedPreferences prefs;
@@ -493,33 +518,36 @@ public class CarCatalog {
         if (model == null) return null;
         String effectiveColor = (colorId == null || colorId.isEmpty())
                 ? CarPaintRecolorer.COLOR_ORIGINAL : colorId;
+        boolean isOriginal = CarPaintRecolorer.COLOR_ORIGINAL.equalsIgnoreCase(effectiveColor);
         String cacheKey = model.id + "|" + effectiveColor + "|" + reqSize;
-        if (!CarPaintRecolorer.COLOR_ORIGINAL.equalsIgnoreCase(effectiveColor)) {
-            Bitmap cached = RECOLOR_CACHE.get(cacheKey);
-            if (cached != null && !cached.isRecycled()) {
-                Bitmap copy = cached.copy(Bitmap.Config.ARGB_8888, false);
-                return copy != null ? copy : cached;
+        if (!isOriginal) {
+            synchronized (RECOLOR_CACHE) {
+                Bitmap cached = RECOLOR_CACHE.get(cacheKey);
+                if (cached != null && !cached.isRecycled()) {
+                    return cached;
+                }
             }
         }
-        Bitmap raw = loadRawBitmap(model, reqSize);
+        Bitmap raw = loadRawBitmap(model, reqSize, isOriginal);
         if (raw == null) return null;
-        if (CarPaintRecolorer.COLOR_ORIGINAL.equalsIgnoreCase(effectiveColor)) {
+        if (isOriginal) {
             return raw;
         }
         Bitmap recolored = CarPaintRecolorer.recolorCarBitmap(raw, effectiveColor);
         if (recolored != null && recolored != raw) {
             if (!raw.isRecycled()) raw.recycle();
-            RECOLOR_CACHE.put(cacheKey, recolored);
-            Bitmap copy = recolored.copy(Bitmap.Config.ARGB_8888, false);
-            return copy != null ? copy : recolored;
+            synchronized (RECOLOR_CACHE) {
+                RECOLOR_CACHE.put(cacheKey, recolored);
+            }
+            return recolored;
         }
         return raw;
     }
 
-    private Bitmap loadRawBitmap(CarModel model, int reqSize) {
+    private Bitmap loadRawBitmap(CarModel model, int reqSize, boolean preferRgb565) {
         try {
             BitmapFactory.Options opts = new BitmapFactory.Options();
-            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            opts.inPreferredConfig = preferRgb565 ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
             if (model.drawableResId != 0) {
                 if (reqSize > 0) {
                     opts.inJustDecodeBounds = true;
@@ -537,7 +565,7 @@ public class CarCatalog {
                 }
                 return BitmapFactory.decodeFile(model.customFilePath, opts);
             }
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
         return null;
     }
