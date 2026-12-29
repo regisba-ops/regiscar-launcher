@@ -73,6 +73,7 @@ public class ConfigActivity extends Activity {
     private BackupManager backupManager;
     private Obd2Manager obd2Manager;
     private VoiceAssistant voiceAssistant;
+    private RadarManager radarManager;
     private CommunityManager communityManager;
 
     private int activeTab = TAB_GARAGE;
@@ -121,6 +122,7 @@ public class ConfigActivity extends Activity {
         obd2Manager = Obd2Manager.getInstance(this);
         obd2Manager.addListener(obdListener);
         voiceAssistant = VoiceAssistant.getInstance(this);
+        radarManager = RadarManager.getInstance(this);
         communityManager = new CommunityManager(this);
 
         if (getIntent() != null) {
@@ -1932,6 +1934,247 @@ public class ConfigActivity extends Activity {
         layRow.addView(bLay3);
         layRow.addView(bLay2);
         body.addView(layRow);
+
+        // SPEED CAMERA (RADAR) & ROAD SPEED LIMIT ALERTS SECTION
+        TextView tRad = new TextView(this);
+        tRad.setText("ALERTAS DE RADARES & LIMITE DE VELOCIDADE DA VIA");
+        tRad.setTextColor(Color.parseColor("#FF5252"));
+        tRad.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tRad.setTypeface(null, Typeface.BOLD);
+        tRad.setPadding(0, dp(14), 0, dp(8));
+        body.addView(tRad);
+
+        LinearLayout radCard = new LinearLayout(this);
+        radCard.setOrientation(LinearLayout.VERTICAL);
+        radCard.setPadding(dp(12), dp(10), dp(12), dp(12));
+        radCard.setBackground(makeRounded(palette.bg, Color.parseColor("#FF5252"), 12, 1));
+
+        final CheckBox cbRadMain = new CheckBox(this);
+        cbRadMain.setText("Apresentar alertas de radares na Tela Principal (placa R-19 sobreposta no topo)");
+        cbRadMain.setTextColor(palette.textPrimary);
+        cbRadMain.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbRadMain.setTypeface(null, Typeface.BOLD);
+        cbRadMain.setChecked(radarManager.isRadarAlertsEnabled());
+        cbRadMain.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                radarManager.setRadarAlertsEnabled(cbRadMain.isChecked());
+                Toast.makeText(ConfigActivity.this,
+                        cbRadMain.isChecked() ? "Alertas de radares ATIVADOS na Home!" : "Alertas de radares desativados.",
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+        radCard.addView(cbRadMain);
+
+        final CheckBox cbRadRoad = new CheckBox(this);
+        cbRadRoad.setText("Alertar limite de velocidade da via atual (mesmo sem radar próximo)");
+        cbRadRoad.setTextColor(palette.textPrimary);
+        cbRadRoad.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbRadRoad.setChecked(radarManager.isRoadLimitAlertsEnabled());
+        cbRadRoad.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                radarManager.setRoadLimitAlertsEnabled(cbRadRoad.isChecked());
+            }
+        });
+        radCard.addView(cbRadRoad);
+
+        final CheckBox cbRadAudio = new CheckBox(this);
+        cbRadAudio.setText("Alertas sonoros agressivos (bips progressivos + aviso falado TTS acima do limite)");
+        cbRadAudio.setTextColor(palette.textPrimary);
+        cbRadAudio.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbRadAudio.setChecked(radarManager.isSoundAlertsEnabled() || radarManager.isVoiceAlertsEnabled());
+        cbRadAudio.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean on = cbRadAudio.isChecked();
+                radarManager.setSoundAlertsEnabled(on);
+                radarManager.setVoiceAlertsEnabled(on);
+            }
+        });
+        radCard.addView(cbRadAudio);
+
+        // Distance & Tolerance selectors
+        LinearLayout radParamsRow = new LinearLayout(this);
+        radParamsRow.setOrientation(LinearLayout.HORIZONTAL);
+        radParamsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rprLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        rprLp.topMargin = dp(8);
+        radParamsRow.setLayoutParams(rprLp);
+
+        TextView lblDist = new TextView(this);
+        lblDist.setText("Antecipação:");
+        lblDist.setTextColor(palette.textSecondary);
+        lblDist.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        lblDist.setPadding(0, 0, dp(6), 0);
+        radParamsRow.addView(lblDist);
+
+        int[] distOpts = new int[]{400, 600, 800, 1000};
+        int curDist = radarManager.getAlertDistanceMeters();
+        for (int i = 0; i < distOpts.length; i++) {
+            final int dm = distOpts[i];
+            boolean sel = (dm == curDist);
+            Button b = makeBtn(dm + "m", sel ? palette.accent : palette.btnBg, sel ? onAccentText : palette.textPrimary);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(4);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    radarManager.setAlertDistanceMeters(dm);
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            radParamsRow.addView(b);
+        }
+
+        TextView lblTol = new TextView(this);
+        lblTol.setText("  Tolerância:");
+        lblTol.setTextColor(palette.textSecondary);
+        lblTol.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        lblTol.setPadding(dp(6), 0, dp(6), 0);
+        radParamsRow.addView(lblTol);
+
+        int[] tolOpts = new int[]{0, 3, 5};
+        int curTol = radarManager.getSpeedToleranceKmh();
+        for (int i = 0; i < tolOpts.length; i++) {
+            final int tk = tolOpts[i];
+            boolean sel = (tk == curTol);
+            Button b = makeBtn("+" + tk, sel ? palette.accent2 : palette.btnBg, sel ? Color.parseColor("#0A0E14") : palette.textPrimary);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(46), ViewGroup.LayoutParams.MATCH_PARENT);
+            if (i > 0) lp.leftMargin = dp(4);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    radarManager.setSpeedToleranceKmh(tk);
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            radParamsRow.addView(b);
+        }
+        radCard.addView(radParamsRow);
+
+        final TextView tvRadMeta = new TextView(this);
+        tvRadMeta.setText("Base ativa: " + radarManager.getTotalKnownRadarsCount()
+                + " radares (OSM Online/Cache: " + radarManager.getOsmRadarsCount()
+                + " • MapaRadar/iGO: " + radarManager.getCustomRadarsCount()
+                + " • Seus: " + radarManager.getUserRadarsCount()
+                + "). Suporta /sdcard/RegisCar/radares_custom.txt (formato MapaRadar/iGO) + busca automática OpenStreetMap.");
+        tvRadMeta.setTextColor(palette.textSecondary);
+        tvRadMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvRadMeta.setPadding(0, dp(8), 0, dp(8));
+        radCard.addView(tvRadMeta);
+
+        LinearLayout radActRow = new LinearLayout(this);
+        radActRow.setOrientation(LinearLayout.HORIZONTAL);
+        radActRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
+        Button bSyncRad = makeBtn("↻ Buscar Radares Região", palette.btnBg, palette.accent);
+        bSyncRad.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bSyncRad.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bSyncRad.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                radarManager.reloadOfflineFiles();
+                double lat = -16.6869, lon = -49.2648; // Goiânia default if GPS unavailable
+                try {
+                    android.location.LocationManager lm = (android.location.LocationManager) getSystemService(Context.LOCATION_SERVICE);
+                    if (lm != null) {
+                        android.location.Location loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER);
+                        if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER);
+                        if (loc != null) { lat = loc.getLatitude(); lon = loc.getLongitude(); }
+                    }
+                } catch (Exception ignored) {}
+                tvRadMeta.setText("Buscando radares num raio de 15 km ao redor do GPS...");
+                radarManager.fetchNearbyRadarsAsync(lat, lon, true, new RadarManager.SyncCallback() {
+                    @Override public void onSyncFinished(final boolean ok, final int total, final String msg) {
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                tvRadMeta.setText(msg);
+                                Toast.makeText(ConfigActivity.this, msg, Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        radActRow.addView(bSyncRad);
+
+        Button bAddRad = makeBtn("+ Marcar Radar Aqui", palette.btnBg, Color.parseColor("#2EE59D"));
+        bAddRad.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams arLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        arLp.leftMargin = dp(6);
+        bAddRad.setLayoutParams(arLp);
+        bAddRad.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final int[] lims = new int[]{40, 50, 60, 70, 80, 90, 100, 110};
+                String[] lbls = new String[]{"40 km/h", "50 km/h", "60 km/h", "70 km/h", "80 km/h", "90 km/h", "100 km/h", "110 km/h"};
+                new AlertDialog.Builder(ConfigActivity.this)
+                        .setTitle("Cadastrar Radar na Posição GPS Atual")
+                        .setItems(lbls, new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int which) {
+                                double lat = 0, lon = 0;
+                                try {
+                                    android.location.LocationManager lm = (android.location.LocationManager) getSystemService(Context.LOCATION_SERVICE);
+                                    if (lm != null) {
+                                        android.location.Location loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER);
+                                        if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER);
+                                        if (loc != null) { lat = loc.getLatitude(); lon = loc.getLongitude(); }
+                                    }
+                                } catch (Exception ignored) {}
+                                if (radarManager.addUserRadar(lat, lon, lims[which], "Radar Cadastrado")) {
+                                    Toast.makeText(ConfigActivity.this, "Radar de " + lims[which] + " km/h salvo no GPS atual!", Toast.LENGTH_LONG).show();
+                                    selectTab(TAB_SYSTEM);
+                                } else {
+                                    Toast.makeText(ConfigActivity.this, "Aguardando sinal GPS para marcar a coordenada exata!", Toast.LENGTH_LONG).show();
+                                }
+                            }
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            }
+        });
+        radActRow.addView(bAddRad);
+
+        Button bTestRad = makeBtn("🚨 Testar na Home", Color.parseColor("#D32F2F"), Color.WHITE);
+        bTestRad.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        trLp.leftMargin = dp(6);
+        bTestRad.setLayoutParams(trLp);
+        bTestRad.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String[] levels = new String[]{
+                        "Nível 1 — Informativo (Radar 60 km/h a 420m • GPS 48 km/h)",
+                        "Nível 2 — Atenção Próximo do Limite (Radar 60 a 210m • GPS 57 km/h)",
+                        "Nível 3 — CRÍTICO Acima do Limite (Radar 60 a 120m • GPS 76 km/h!)"
+                };
+                new AlertDialog.Builder(ConfigActivity.this)
+                        .setTitle("Testar Placa de Radar na Tela Principal")
+                        .setItems(levels, new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int which) {
+                                RadarManager.AlertState st;
+                                if (which == 0) {
+                                    st = new RadarManager.AlertState(RadarManager.LEVEL_INFO, true, 60, 48, 420,
+                                            "RADAR FIXO À FRENTE", "Limite 60 km/h  •  a 420 m  •  GPS: 48 km/h",
+                                            "Av. Principal", 60, "demo:1");
+                                } else if (which == 1) {
+                                    st = new RadarManager.AlertState(RadarManager.LEVEL_WARN_NEAR, true, 60, 57, 210,
+                                            "ATENÇÃO • PRÓXIMO DO LIMITE", "Radar Fixo de 60 km/h a 210 m  •  GPS: 57 km/h",
+                                            "Av. Principal", 60, "demo:2");
+                                } else {
+                                    st = new RadarManager.AlertState(RadarManager.LEVEL_CRITICAL_OVER, true, 60, 76, 120,
+                                            "ACIMA DO LIMITE (+16 km/h)! REDUZA AGORA", "Radar Fixo a 120 m  •  GPS: 76 km/h",
+                                            "Av. Principal", 60, "demo:3");
+                                }
+                                radarManager.setRadarAlertsEnabled(true);
+                                radarManager.setDemoAlert(st, 15000L);
+                                finish(); // Jump straight back to Home so user sees & hears the live overlay!
+                            }
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            }
+        });
+        radActRow.addView(bTestRad);
+        radCard.addView(radActRow);
+        body.addView(radCard);
 
         // DAY / NIGHT MODE SELECTOR
         TextView tDn = new TextView(this);

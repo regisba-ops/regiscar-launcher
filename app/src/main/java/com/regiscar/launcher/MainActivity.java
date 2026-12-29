@@ -98,6 +98,8 @@ public class MainActivity extends Activity {
     private UpdateManager updateManager;
     private Obd2Manager obd2Manager;
     private VoiceAssistant voiceAssistant;
+    private RadarManager radarManager;
+    private RadarAlertOverlayView radarOverlay;
     private AutomationManager automationManager;
     private RemoteControlServer remoteServer;
     private volatile String remoteAudioTitle = "RegisCar";
@@ -231,6 +233,16 @@ public class MainActivity extends Activity {
                     buildDashboard();
                 }
             }
+            if (radarManager != null && radarOverlay != null) {
+                RadarManager.AlertState demo = radarManager.getActiveDemoAlert();
+                if (demo != null) {
+                    radarOverlay.updateAlert(demo, radarManager.getAlertDistanceMeters());
+                } else if (radarOverlay.getVisibility() == View.VISIBLE
+                        && !radarManager.isRadarAlertsEnabled()
+                        && !radarManager.isRoadLimitAlertsEnabled()) {
+                    radarOverlay.updateAlert(null, radarManager.getAlertDistanceMeters());
+                }
+            }
             uiHandler.postDelayed(this, 1000);
         }
     };
@@ -265,6 +277,11 @@ public class MainActivity extends Activity {
             }
             if (tripTracker != null) {
                 tripTracker.onLocation(loc);
+            }
+            if (radarManager != null && radarOverlay != null) {
+                RadarManager.AlertState rState = radarManager.evaluateLocation(
+                        lastGpsLat, lastGpsLon, loc.getBearing(), loc.hasBearing(), curSpeedKmh);
+                radarOverlay.updateAlert(rState, radarManager.getAlertDistanceMeters());
             }
         }
         @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
@@ -410,6 +427,7 @@ public class MainActivity extends Activity {
         obd2Manager = Obd2Manager.getInstance(this);
         obd2Manager.addListener(obdHomeListener);
         voiceAssistant = VoiceAssistant.getInstance(this);
+        radarManager = RadarManager.getInstance(this);
         automationManager = new AutomationManager(this);
         initRemoteControlServer();
         tripTracker = new TripTracker(tripStore);
@@ -505,6 +523,14 @@ public class MainActivity extends Activity {
         updateVideoAppMetaIfNeeded();
         updateVolumeLabel();
         rebuildDock();
+        if (radarManager != null && radarOverlay != null) {
+            RadarManager.AlertState demo = radarManager.getActiveDemoAlert();
+            if (demo != null) {
+                radarOverlay.updateAlert(demo, radarManager.getAlertDistanceMeters());
+            } else if (!radarManager.isRadarAlertsEnabled() && !radarManager.isRoadLimitAlertsEnabled()) {
+                radarOverlay.updateAlert(null, radarManager.getAlertDistanceMeters());
+            }
+        }
     }
 
     @Override
@@ -1964,7 +1990,29 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(84)));
         rootLayout.addView(dockRow);
 
-        setContentView(rootLayout);
+        FrameLayout homeFrame = new FrameLayout(this);
+        homeFrame.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        homeFrame.addView(rootLayout);
+
+        radarOverlay = new RadarAlertOverlayView(this);
+        FrameLayout.LayoutParams roLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(132), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        radarOverlay.setLayoutParams(roLp);
+        radarOverlay.setDismissListener(new RadarAlertOverlayView.DismissListener() {
+            @Override public void onDismissAlert(String radarId) {
+                if (radarManager != null) radarManager.dismissCurrentAlert(radarId);
+            }
+        });
+        homeFrame.addView(radarOverlay);
+
+        setContentView(homeFrame);
+        if (radarManager != null) {
+            RadarManager.AlertState demo = radarManager.getActiveDemoAlert();
+            if (demo != null) {
+                radarOverlay.updateAlert(demo, radarManager.getAlertDistanceMeters());
+            }
+        }
         updateClock();
         updateRadioWidget();
         updateVolumeLabel();
