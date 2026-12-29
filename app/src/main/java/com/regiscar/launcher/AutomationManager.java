@@ -201,4 +201,38 @@ public class AutomationManager {
     public void setReverse360Enabled(boolean enabled) {
         setVehicleCameraMode(enabled ? CAM_MODE_360_REGISCAR : CAM_MODE_NO_360);
     }
+
+    // =========================================================================
+    // BOOT / ACC-ON GUARD (PREVENT OEM RADIO FROM TAKING OVER ON CAR STARTUP)
+    // =========================================================================
+    public boolean isBootKeepLauncherEnabled() {
+        return prefs.getBoolean("boot_keep_launcher", true);
+    }
+
+    public void setBootKeepLauncherEnabled(boolean enabled) {
+        prefs.edit().putBoolean("boot_keep_launcher", enabled).apply();
+    }
+
+    public int getBootGuardDurationSec() {
+        return prefs.getInt("boot_guard_sec", 14);
+    }
+
+    public void setBootGuardDurationSec(int sec) {
+        prefs.edit().putInt("boot_guard_sec", Math.max(6, Math.min(30, sec))).apply();
+    }
+
+    public void recordBootAccTrigger(String reason) {
+        prefs.edit()
+                .putLong("last_boot_acc_ms", System.currentTimeMillis())
+                .putString("last_boot_acc_reason", reason == null ? "" : reason)
+                .apply();
+    }
+
+    public long getLastBootAccMs() {
+        return prefs.getLong("last_boot_acc_ms", 0L);
+    }
+
+    public String getLastBootAccReason() {
+        return prefs.getString("last_boot_acc_reason", "");
+    }
 }

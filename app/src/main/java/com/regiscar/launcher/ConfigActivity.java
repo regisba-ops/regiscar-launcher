@@ -12,10 +12,12 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -2321,6 +2323,134 @@ public class ConfigActivity extends Activity {
         }
         valCard.addView(valBtns);
         body.addView(valCard);
+
+        // BOOT / ACC-ON GUARD (PREVENT OEM RADIO FROM OPENING ON CAR STARTUP)
+        TextView tBoot = new TextView(this);
+        tBoot.setText("INICIALIZAÇÃO DO CARRO (BLOQUEAR RÁDIO ORIGINAL AO LIGAR)");
+        tBoot.setTextColor(palette.accent2);
+        tBoot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tBoot.setTypeface(null, Typeface.BOLD);
+        tBoot.setPadding(0, dp(14), 0, dp(8));
+        body.addView(tBoot);
+
+        LinearLayout bootCard = new LinearLayout(this);
+        bootCard.setOrientation(LinearLayout.VERTICAL);
+        bootCard.setPadding(dp(12), dp(10), dp(12), dp(12));
+        bootCard.setBackground(makeRounded(palette.bg, palette.accent2, 12, 1));
+
+        final AutomationManager bootAutoMgr = new AutomationManager(this);
+        final CheckBox cbBootKeep = new CheckBox(this);
+        cbBootKeep.setText("Sempre abrir na REGISCAR Launcher ao ligar o carro (impede o Rádio Original de assumir a tela, mantendo o som FM tocando)");
+        cbBootKeep.setTextColor(palette.textPrimary);
+        cbBootKeep.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbBootKeep.setTypeface(null, Typeface.BOLD);
+        cbBootKeep.setChecked(bootAutoMgr.isBootKeepLauncherEnabled());
+        cbBootKeep.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                bootAutoMgr.setBootKeepLauncherEnabled(cbBootKeep.isChecked());
+                Toast.makeText(ConfigActivity.this,
+                        cbBootKeep.isChecked()
+                                ? "Proteção anti-rádio original ATIVADA ao ligar o carro!"
+                                : "Proteção de inicialização desativada.",
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+        bootCard.addView(cbBootKeep);
+
+        LinearLayout bootDurRow = new LinearLayout(this);
+        bootDurRow.setOrientation(LinearLayout.HORIZONTAL);
+        bootDurRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams bdlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        bdlp.topMargin = dp(6);
+        bootDurRow.setLayoutParams(bdlp);
+
+        TextView tvBootDur = new TextView(this);
+        tvBootDur.setText("Tempo de proteção ao ligar:");
+        tvBootDur.setTextColor(palette.textSecondary);
+        tvBootDur.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvBootDur.setPadding(0, 0, dp(10), 0);
+        bootDurRow.addView(tvBootDur);
+
+        int curBootSec = bootAutoMgr.getBootGuardDurationSec();
+        int[] bootOpts = new int[]{8, 14, 22};
+        for (final int secOpt : bootOpts) {
+            boolean sel = (curBootSec == secOpt);
+            Button bSec = makeBtn(secOpt + "s", sel ? palette.accent : palette.btnBg, sel ? onAccentText : palette.textPrimary);
+            bSec.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(dp(72), ViewGroup.LayoutParams.MATCH_PARENT);
+            spLp.rightMargin = dp(8);
+            bSec.setLayoutParams(spLp);
+            bSec.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    bootAutoMgr.setBootGuardDurationSec(secOpt);
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            bootDurRow.addView(bSec);
+        }
+        bootCard.addView(bootDurRow);
+
+        boolean canOverlay = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
+        TextView tvBootHint = new TextView(this);
+        tvBootHint.setText(canOverlay
+                ? "✓ Permissão 'Sobrepor outros apps' (Android 10) CONCEDIDA — retorno instantâneo garantido."
+                : "⚠ No Android 10, toque em 'Ativar Sobreposição' abaixo para garantir que a Launcher volte à frente do Rádio Original ao ligar a chave.");
+        tvBootHint.setTextColor(canOverlay ? Color.parseColor("#2EE59D") : Color.parseColor("#FF9F1C"));
+        tvBootHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvBootHint.setPadding(0, dp(6), 0, dp(8));
+        bootCard.addView(tvBootHint);
+
+        LinearLayout bootBtns = new LinearLayout(this);
+        bootBtns.setOrientation(LinearLayout.HORIZONTAL);
+        bootBtns.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+
+        Button bOverlay = makeBtn(canOverlay ? "✓ Sobreposição Ativa" : "Ativar Sobreposição (Android 10)",
+                canOverlay ? palette.btnBg : palette.accent, canOverlay ? Color.parseColor("#2EE59D") : onAccentText);
+        bOverlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        bOverlay.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.1f));
+        bOverlay.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    if (Build.VERSION.SDK_INT >= 23) {
+                        Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + getPackageName()));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    }
+                } catch (Exception e) {
+                    Toast.makeText(ConfigActivity.this, "Abra Ajustes → Apps → RegisCar Launcher → Sobrepor outros apps.", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        bootBtns.addView(bOverlay);
+
+        Button bOemRadioInfo = makeBtn("Info App Rádio Original", palette.btnBg, palette.textPrimary);
+        bOemRadioInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams orLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
+        orLp.leftMargin = dp(8);
+        bOemRadioInfo.setLayoutParams(orLp);
+        bOemRadioInfo.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String[] oemPkgs = new String[]{"com.nwd.radio", "com.nwd.fm", "com.tw.radio", "com.syu.radio"};
+                String found = null;
+                for (String p : oemPkgs) {
+                    if (appRegistry != null && appRegistry.isInstalled(p)) { found = p; break; }
+                }
+                if (found != null) {
+                    try {
+                        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + found));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Exception ignored) {}
+                } else {
+                    Toast.makeText(ConfigActivity.this, "App de rádio original (com.nwd.radio) não detectado neste aparelho.", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        bootBtns.addView(bOemRadioInfo);
+        bootCard.addView(bootBtns);
+        body.addView(bootCard);
 
         // SPEED CAMERA (RADAR) & ROAD SPEED LIMIT ALERTS SECTION
         TextView tRad = new TextView(this);

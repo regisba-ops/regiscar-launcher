@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -21,6 +22,16 @@ public class AppRegistry {
 
     private static final String PREFS = "regiscar_dock_prefs";
     public static final int DOCK_SLOTS = 12;
+    private static volatile long lastUserLaunchElapsedMs = 0L;
+
+    public static void markUserLaunch() {
+        lastUserLaunchElapsedMs = SystemClock.elapsedRealtime();
+    }
+
+    public static boolean isRecentUserLaunch(long windowMs) {
+        long t = lastUserLaunchElapsedMs;
+        return t > 0L && (SystemClock.elapsedRealtime() - t) < windowMs;
+    }
 
     private static final String[] DEFAULT_DOCK_PACKAGES = new String[]{
             "com.lelong.k4811.radio",
@@ -138,6 +149,7 @@ public class AppRegistry {
     }
 
     public boolean launchPackage(String... preferredPackages) {
+        markUserLaunch();
         for (String pkg : preferredPackages) {
             if (pkg == null || pkg.isEmpty()) continue;
             try {

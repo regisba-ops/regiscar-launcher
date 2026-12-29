@@ -31,6 +31,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -366,6 +367,13 @@ public class MainActivity extends Activity {
     };
 
     private boolean nwdReverseActive = false;
+    private boolean mainActivityInForeground = false;
+    private long bootGuardUntilElapsedMs = 0L;
+    private final Runnable bootGuardReassertTask = new Runnable() {
+        @Override public void run() {
+            enforceBootKeepLauncherIfNeeded();
+        }
+    };
     private final Runnable reverseReassertTask = new Runnable() {
         @Override public void run() {
             if (nwdReverseActive) {
@@ -388,6 +396,28 @@ public class MainActivity extends Activity {
         public void onReceive(Context context, Intent intent) {
             if (intent == null) return;
             String act = intent.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(act)) {
+                // Car ignition turned off / standby: prepare guard for wakeup
+                if (automationManager != null && automationManager.isBootKeepLauncherEnabled()) {
+                    automationManager.recordBootAccTrigger("SCREEN_OFF_ARMED");
+                }
+                return;
+            }
+            if (Intent.ACTION_SCREEN_ON.equals(act)
+                    || Intent.ACTION_USER_PRESENT.equals(act)
+                    || "com.nwd.action.ACTION_ACC_ON".equals(act)
+                    || "com.nwd.action.ACTION_MCU_ACC_ON".equals(act)
+                    || "com.nwd.action.ACTION_MCU_WAKEUP".equals(act)
+                    || "com.nwd.action.ACTION_MCU_SLEEP_EXIT".equals(act)
+                    || "com.nwd.action.ACTION_POWER_ON".equals(act)
+                    || "com.nwd.action.ACTION_KEY_ACC_ON".equals(act)
+                    || "com.nwd.action.ACTION_ACC_STATE_CHANGE".equals(act)) {
+                if ("com.nwd.action.ACTION_ACC_STATE_CHANGE".equals(act) && !isAccOnExtra(intent)) {
+                    return;
+                }
+                startBootAccGuardWindow(act);
+                return;
+            }
             if ("com.android.action.ACTION_BACKCAR_STATE_CHANGE".equals(act)) {
                 boolean engaged = parseBackcarIntent(intent);
                 handleNwdReverseGear(engaged);
@@ -431,6 +461,10 @@ public class MainActivity extends Activity {
             if (freq > 0) {
                 curRadioFreqRaw = freq;
                 updateRadioWidget();
+                // On K4811/NWD, com.nwd.radio broadcasts frequency right when it hijacks the screen on ACC ON!
+                if (isBootGuardWindowActive() && !mainActivityInForeground) {
+                    enforceBootKeepLauncherIfNeeded();
+                }
             }
         }
     };
@@ -456,6 +490,9 @@ public class MainActivity extends Activity {
         vehicleTracker = VehicleTrackerManager.getInstance(this);
         automationManager = new AutomationManager(this);
         valetManager = new ValetModeManager(this);
+        if (automationManager.isBootKeepLauncherEnabled()) {
+            startBootAccGuardWindow("LAUNCHER_START");
+        }
         initRemoteControlServer();
         tripTracker = new TripTracker(tripStore);
         tripTracker.setListener(new TripTracker.Listener() {
@@ -538,8 +575,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra("extra_boot_acc_guard", false)) {
+            startBootAccGuardWindow(intent.getStringExtra("extra_boot_acc_reason"));
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        mainActivityInForeground = true;
         String curKey = themeConfig != null ? themeConfig.getEffectiveStateKey() : "";
         if (themeConfig != null && !curKey.equals(lastAppliedVisualKey)) {
             lastAppliedVisualKey = curKey;
@@ -586,6 +633,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        mainActivityInForeground = false;
         uiHandler.removeCallbacks(clockTicker);
         if (carRoadView != null) carRoadView.setAnimating(false);
         if (miniWebView != null) {
@@ -601,6 +649,12 @@ public class MainActivity extends Activity {
             uiHandler.removeCallbacks(valetReassertLockTask);
             uiHandler.postDelayed(valetReassertLockTask, 450);
             uiHandler.postDelayed(valetReassertLockTask, 1200);
+        } else if (isBootGuardWindowActive() && !nwdReverseActive && !AppRegistry.isRecentUserLaunch(7000L)) {
+            // OEM Radio (com.nwd.radio) likely stole focus during post-ignition window!
+            uiHandler.removeCallbacks(bootGuardReassertTask);
+            uiHandler.postDelayed(bootGuardReassertTask, 380);
+            uiHandler.postDelayed(bootGuardReassertTask, 1200);
+            uiHandler.postDelayed(bootGuardReassertTask, 2600);
         }
     }
 
@@ -776,7 +830,8 @@ public class MainActivity extends Activity {
             uiHandler.postDelayed(new Runnable() {
                 @Override public void run() {
                     if (AutomationManager.AUTO_APP_COCKPIT.equals(autoApp)) {
-                        startActivity(new Intent(MainActivity.this, CockpitActivity.class));
+                        AppRegistry.markUserLaunch();
+                startActivity(new Intent(MainActivity.this, CockpitActivity.class));
                     } else if (AutomationManager.AUTO_APP_RADIO.equals(autoApp)) {
                         openRadioApp();
                     } else if (appRegistry != null) {
@@ -923,6 +978,16 @@ public class MainActivity extends Activity {
         f.addAction("com.android.action.ACTION_BACKCAR_STATE_CHANGE");
         f.addAction("com.percherry.roundadas.LOOK_AROUND_360_CAN");
         f.addAction("com.regiscar.radio.HOME_FAVS_CHANGED");
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_USER_PRESENT);
+        f.addAction("com.nwd.action.ACTION_ACC_ON");
+        f.addAction("com.nwd.action.ACTION_MCU_ACC_ON");
+        f.addAction("com.nwd.action.ACTION_MCU_WAKEUP");
+        f.addAction("com.nwd.action.ACTION_MCU_SLEEP_EXIT");
+        f.addAction("com.nwd.action.ACTION_POWER_ON");
+        f.addAction("com.nwd.action.ACTION_KEY_ACC_ON");
+        f.addAction("com.nwd.action.ACTION_ACC_STATE_CHANGE");
         registerReceiver(radioBroadcast, f);
         try {
             int muteSetting = Settings.System.getInt(getContentResolver(), "mcu_mute_state", 0);
@@ -1611,6 +1676,7 @@ public class MainActivity extends Activity {
         btnCockpit.setLayoutParams(ckLp);
         btnCockpit.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                AppRegistry.markUserLaunch();
                 startActivity(new Intent(MainActivity.this, CockpitActivity.class));
             }
         });
@@ -4375,6 +4441,7 @@ public class MainActivity extends Activity {
     }
 
     private void openConfigScreen(int initialTab) {
+        AppRegistry.markUserLaunch();
         Intent i = new Intent(this, ConfigActivity.class);
         i.putExtra(ConfigActivity.EXTRA_INITIAL_TAB, initialTab);
         startActivity(i);
@@ -5477,6 +5544,59 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
             valetReturningFromCamera = false;
         }
+    }
+
+    // =========================================================================
+    // BOOT / ACC-ON GUARD (KEEP REGISCAR LAUNCHER IN FRONT OVER OEM RADIO)
+    // =========================================================================
+    private boolean isBootGuardWindowActive() {
+        return automationManager != null
+                && automationManager.isBootKeepLauncherEnabled()
+                && bootGuardUntilElapsedMs > SystemClock.elapsedRealtime();
+    }
+
+    private void startBootAccGuardWindow(String reason) {
+        if (automationManager == null || !automationManager.isBootKeepLauncherEnabled()) return;
+        int durSec = automationManager.getBootGuardDurationSec();
+        bootGuardUntilElapsedMs = SystemClock.elapsedRealtime() + (durSec * 1000L);
+        automationManager.recordBootAccTrigger(reason == null ? "ACC_ON" : reason);
+        uiHandler.removeCallbacks(bootGuardReassertTask);
+
+        int[] checksMs = new int[]{700, 1800, 3200, 5000, 7500, 10500};
+        for (int delay : checksMs) {
+            if (delay < durSec * 1000) {
+                uiHandler.postDelayed(bootGuardReassertTask, delay);
+            }
+        }
+    }
+
+    private void enforceBootKeepLauncherIfNeeded() {
+        if (!isBootGuardWindowActive()) return;
+        if (nwdReverseActive) return;
+        if (mainActivityInForeground) return;
+        if (AppRegistry.isRecentUserLaunch(9000L)) return;
+
+        // Pull REGISCAR Launcher explicitly back to foreground WITHOUT stopping hardware FM audio!
+        try {
+            Intent home = new Intent(this, MainActivity.class);
+            home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            startActivity(home);
+        } catch (Exception ignored) {}
+    }
+
+    private static boolean isAccOnExtra(Intent intent) {
+        if (intent == null || intent.getExtras() == null) return true;
+        Object raw = intent.getExtras().get("extra_acc_state");
+        if (raw == null) raw = intent.getExtras().get("state");
+        if (raw == null) raw = intent.getExtras().get("acc");
+        if (raw == null) return true;
+        if (raw instanceof Boolean) return (Boolean) raw;
+        if (raw instanceof Number) return ((Number) raw).intValue() != 0;
+        String s = String.valueOf(raw).trim();
+        return "1".equals(s) || "true".equalsIgnoreCase(s) || "on".equalsIgnoreCase(s);
     }
 
     private int dp(int val) { return Math.round(val * getResources().getDisplayMetrics().density); }
