@@ -79,6 +79,9 @@ public class AppRegistry {
         }
         String def = (slot >= 0 && slot < DEFAULT_DOCK_PACKAGES.length) ? DEFAULT_DOCK_PACKAGES[slot] : "";
         if (def.isEmpty()) return "";
+        if (slot == 3 && isInstalled("com.regiscar.fone")) {
+            return "com.regiscar.fone";
+        }
         if (!isInstalled(def)) {
             // Smart fallbacks for common K4811 apps
             if (slot == 0 && isInstalled("com.nwd.radio")) return "com.nwd.radio";
@@ -115,6 +118,7 @@ public class AppRegistry {
             if ("com.google.android.youtube".equals(pkg) || "app.revanced.android.youtube".equals(pkg)) return "YouTube";
             if ("com.google.android.apps.youtube.music".equals(pkg)) return "YouTube Music";
             if ("com.spotify.music".equals(pkg)) return "Spotify";
+            if ("com.regiscar.fone".equals(pkg)) return "RegisCar Fone";
             if ("com.nwd.android.phone".equals(pkg)) return "Bluetooth";
             if ("com.zjinnova.zlink".equals(pkg)) return "CarPlay";
             if ("com.android.car.setting".equals(pkg) || "com.android.settings".equals(pkg)) return "Ajustes";

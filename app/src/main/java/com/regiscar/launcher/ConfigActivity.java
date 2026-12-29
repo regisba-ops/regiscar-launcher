@@ -3082,7 +3082,7 @@ public class ConfigActivity extends Activity {
     // =========================================================================
     private void buildUpdatesTab(LinearLayout body) {
         body.addView(makePageHeader("Central de Atualizações (Ecossistema RegisCar)",
-                "Gerencie em um só lugar as atualizações e versões anteriores do Launcher, RegisCar Rádio e RegisCar Player."));
+                "Gerencie em um só lugar as atualizações e versões anteriores do Launcher, Rádio, Player, 360 e Fone."));
 
         // 3 App Switcher Cards: RegisCar Launcher | K4811 Rádio | RegisCar Player
         updatesAppTabsRow = new LinearLayout(this);
@@ -3116,7 +3116,7 @@ public class ConfigActivity extends Activity {
         brLp.topMargin = dp(8);
         btnRow.setLayoutParams(brLp);
 
-        Button btnCheckAll = makeBtn("Verificar Todos os 3 Apps no GitHub", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
+        Button btnCheckAll = makeBtn("Verificar Todos os " + UpdateManager.ALL_TARGETS.length + " Apps no GitHub", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
         btnCheckAll.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.5f));
         btnCheckAll.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { checkAllEcosystemReleases(); }

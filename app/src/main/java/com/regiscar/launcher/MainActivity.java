@@ -1802,7 +1802,7 @@ public class MainActivity extends Activity {
         bBt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         bBt.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                appRegistry.launchPackage("com.nwd.android.phone", "com.nwd.bt.music");
+                appRegistry.launchPackage("com.regiscar.fone", "com.nwd.android.phone", "com.nwd.bt.music");
             }
         });
 
