@@ -71,6 +71,7 @@
     <div class="actions">
       <a id="btnMaps" class="btn btn-primary" href="#" target="_blank" rel="noopener">🗺 Abrir no Google Maps</a>
       <a id="btnWaze" class="btn btn-sec" href="#" target="_blank" rel="noopener">🚘 Navegar no Waze</a>
+      <button class="btn btn-sec" onclick="downloadGpx()">📥 Baixar Trajeto (.GPX)</button>
       <button class="btn btn-green" onclick="window.print()">🖨 Imprimir / Salvar Relatório PDF</button>
     </div>
 
@@ -103,23 +104,30 @@
     var activeSource = null;
     var pollTimer = null;
     var currentCode = '';
+    var currentFbUrl = '';
     var seenTimestamps = {};
     var points = [];
     var photos = [];
 
-    function getCodeFromHash() {
+    function getParamFromHash(key) {
       var h = (window.location.hash || '').replace(/^#/, '');
-      var m = h.match(/(?:^|&)id=([^&]+)/);
+      var re = new RegExp('(?:^|&)' + key + '=([^&]+)');
+      var m = h.match(re);
       if (m) return decodeURIComponent(m[1]).trim();
       var qs = new URLSearchParams(window.location.search);
-      return (qs.get('id') || '').trim();
+      return (qs.get(key) || '').trim();
+    }
+
+    function getCodeFromHash() {
+      return getParamFromHash('id');
     }
 
     function connectFromInput() {
       var code = (document.getElementById('codeInput').value || '').trim();
       if (!code) return;
-      window.location.hash = 'id=' + encodeURIComponent(code);
-      startTracking(code);
+      var fbPart = currentFbUrl ? ('&fb=' + encodeURIComponent(currentFbUrl)) : '';
+      window.location.hash = 'id=' + encodeURIComponent(code) + fbPart;
+      startTracking(code, currentFbUrl);
     }
 
     function showNotice(msg) {
@@ -131,18 +139,44 @@
 
     function pollLatestNow() {
       if (!currentCode) return;
+      if (currentFbUrl) {
+        var base = currentFbUrl.replace(/\/+$/, '');
+        var fbUrl = base + '/regiscar/' + encodeURIComponent(currentCode) + '/points.json?orderBy=%22$key%22&limitToLast=300&_=' + Date.now();
+        fetch(fbUrl, { cache: 'no-store' })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (data && typeof data === 'object') {
+              Object.keys(data).sort().forEach(function (k) {
+                var obj = data[k];
+                if (obj) ingestTelemetry(typeof obj === 'string' ? obj : JSON.stringify(obj));
+              });
+            }
+            var geoPts = points.filter(function (p) { return Math.abs(p.lat) > 0.001 || Math.abs(p.lon) > 0.001; }).length;
+            if (geoPts > 0) {
+              document.getElementById('liveTxt').textContent = '🔥 Firebase Ao Vivo • ' + geoPts + ' ponto(s)';
+            } else if (points.length > 0) {
+              document.getElementById('liveTxt').textContent = 'Firebase Online • Aguardando satélites GPS...';
+            } else {
+              document.getElementById('liveTxt').textContent = 'Firebase conectado — aguardando envio da central...';
+            }
+          })
+          .catch(function () {
+            document.getElementById('liveTxt').textContent = 'Erro ao ler Firebase (verifique regras de leitura pública .read: true)...';
+          });
+        return;
+      }
+
       var topic = 'regiscar_trk_' + encodeURIComponent(currentCode);
       fetch('https://ntfy.sh/' + topic + '/json?poll=1&since=12h&_=' + Date.now(), { cache: 'no-store' })
         .then(function (r) { return r.text(); })
         .then(function (txt) {
           var lines = txt.split('\n');
-          var validCount = 0;
           lines.forEach(function (ln) {
             if (!ln.trim()) return;
             try {
               var ev = JSON.parse(ln);
               if (ev && ev.event === 'message' && ev.message) {
-                if (ingestTelemetry(ev.message)) validCount++;
+                ingestTelemetry(ev.message);
               }
             } catch (e) {}
           });
@@ -161,10 +195,11 @@
         });
     }
 
-    function startTracking(code) {
+    function startTracking(code, fbUrl) {
       if (activeSource) { activeSource.close(); activeSource = null; }
       if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
       currentCode = code;
+      currentFbUrl = fbUrl || '';
       seenTimestamps = {};
       points = [];
       photos = [];
@@ -172,27 +207,47 @@
       routeLine.setLatLngs([]);
       showNotice('');
       document.getElementById('codeInput').value = code;
-      document.getElementById('liveTxt').textContent = 'Conectando ao carro (' + code + ')...';
+      document.getElementById('liveTxt').textContent = currentFbUrl
+        ? ('Conectando ao Firebase (' + code + ')...')
+        : ('Conectando ao carro (' + code + ')...');
 
-      // 1. Fetch last 12h history immediately
+      // 1. Fetch history immediately
       pollLatestNow();
 
-      // 2. Fallback polling every 15s (keeps working on iOS Safari / Android Chrome 4G even if SSE drops!)
+      // 2. Fallback polling every 15s (keeps working on iOS Safari / Android Chrome 4G!)
       pollTimer = setInterval(pollLatestNow, 15000);
 
-      // 3. Subscribe to real-time SSE updates for instant push
-      var topic = 'regiscar_trk_' + encodeURIComponent(code);
-      try {
-        activeSource = new EventSource('https://ntfy.sh/' + topic + '/sse');
-        activeSource.onmessage = function (ev) {
-          try {
-            var outer = JSON.parse(ev.data);
-            if (outer && outer.message) {
-              ingestTelemetry(outer.message);
-            }
-          } catch (e) {}
-        };
-      } catch (e) {}
+      // 3. Subscribe to real-time SSE updates when using ntfy.sh
+      if (!currentFbUrl) {
+        var topic = 'regiscar_trk_' + encodeURIComponent(code);
+        try {
+          activeSource = new EventSource('https://ntfy.sh/' + topic + '/sse');
+          activeSource.onmessage = function (ev) {
+            try {
+              var outer = JSON.parse(ev.data);
+              if (outer && outer.message) {
+                ingestTelemetry(outer.message);
+              }
+            } catch (e) {}
+          };
+        } catch (e) {}
+      }
+    }
+
+    function downloadGpx() {
+      var valid = points.filter(function (p) { return Math.abs(p.lat) > 0.001 || Math.abs(p.lon) > 0.001; });
+      if (!valid.length) { alert('Nenhum ponto GPS válido recebido ainda para exportar.'); return; }
+      var xml = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="REGISCAR" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>REGISCAR ' + currentCode + '</name><trkseg>\n';
+      valid.forEach(function (p) {
+        var iso = new Date(p.t || Date.now()).toISOString();
+        xml += '  <trkpt lat="' + p.lat.toFixed(6) + '" lon="' + p.lon.toFixed(6) + '"><time>' + iso + '</time><cmt>' + (p.spd || 0) + ' km/h</cmt></trkpt>\n';
+      });
+      xml += '</trkseg></trk>\n</gpx>\n';
+      var blob = new Blob([xml], { type: 'application/gpx+xml' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'regiscar_trajeto_' + currentCode + '.gpx';
+      a.click();
     }
 
     function ingestTelemetry(rawMsg) {
@@ -279,7 +334,8 @@
     }
 
     var initCode = getCodeFromHash();
-    if (initCode) startTracking(initCode);
+    var initFb = getParamFromHash('fb');
+    if (initCode) startTracking(initCode, initFb);
   </script>
 </body>
 </html>

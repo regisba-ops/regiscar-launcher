@@ -944,6 +944,80 @@ public class ConfigActivity extends Activity {
         });
         trkCard.addView(cbTrkPhoto);
 
+        final CheckBox cbSmartPark = new CheckBox(this);
+        cbSmartPark.setText("Modo Economia Estacionado (30s em movimento / 3 min parado — preserva cota grátis ntfy.sh)");
+        cbSmartPark.setTextColor(palette.textPrimary);
+        cbSmartPark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbSmartPark.setChecked(v.trackerSmartParkThrottle);
+        cbSmartPark.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                v.trackerSmartParkThrottle = cbSmartPark.isChecked();
+                store.saveVehicle(v);
+            }
+        });
+        trkCard.addView(cbSmartPark);
+
+        // Optional Unlimited Free Firebase Realtime Database URL (Spark Plan)
+        TextView lblFb = new TextView(this);
+        lblFb.setText("Opcional — Firebase Realtime DB (Plano Spark 100% Grátis • Histórico de vários dias sem limite de 250/dia):");
+        lblFb.setTextColor(palette.textSecondary);
+        lblFb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        lblFb.setPadding(0, dp(8), 0, dp(4));
+        trkCard.addView(lblFb);
+
+        LinearLayout fbRow = new LinearLayout(this);
+        fbRow.setOrientation(LinearLayout.HORIZONTAL);
+        fbRow.setGravity(Gravity.CENTER_VERTICAL);
+        fbRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
+        final EditText etFbUrl = makeInput("Ex: https://meu-carro-default-rtdb.firebaseio.com (deixe vazio p/ ntfy.sh)");
+        etFbUrl.setText(v.trackerFirebaseUrl);
+        etFbUrl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.5f));
+        fbRow.addView(etFbUrl);
+
+        Button bSaveFb = makeBtn("Salvar DB", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
+        bSaveFb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams sflp = new LinearLayout.LayoutParams(dp(90), ViewGroup.LayoutParams.MATCH_PARENT);
+        sflp.leftMargin = dp(6);
+        bSaveFb.setLayoutParams(sflp);
+        bSaveFb.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                String raw = etFbUrl.getText().toString().trim();
+                String norm = VehicleTrackerManager.normalizeFirebaseBaseUrl(raw);
+                if (!raw.isEmpty() && norm.isEmpty()) {
+                    Toast.makeText(ConfigActivity.this, "URL Firebase inválida (precisa terminar em firebaseio.com ou firebasedatabase.app)", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                v.trackerFirebaseUrl = norm;
+                store.saveVehicle(v);
+                Toast.makeText(ConfigActivity.this,
+                        norm.isEmpty() ? "Usando relay gratuito padrão (ntfy.sh)!" : "Firebase Realtime DB ativado! QR atualizado.",
+                        Toast.LENGTH_LONG).show();
+                selectTab(TAB_VEHICLE);
+            }
+        });
+        fbRow.addView(bSaveFb);
+
+        Button bFbHelp = makeBtn("❓ Ajuda", palette.btnBg, palette.accent2);
+        bFbHelp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams fhlp = new LinearLayout.LayoutParams(dp(74), ViewGroup.LayoutParams.MATCH_PARENT);
+        fhlp.leftMargin = dp(6);
+        bFbHelp.setLayoutParams(fhlp);
+        bFbHelp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                new AlertDialog.Builder(ConfigActivity.this)
+                        .setTitle("Como criar Firebase Grátis (3 passos)")
+                        .setMessage("1. Acesse console.firebase.google.com (com sua conta Google) e crie um projeto gratuito (Plano Spark).\n\n"
+                                + "2. No menu Criação → Realtime Database → Criar Banco de Dados → Modo de Teste.\n\n"
+                                + "3. Copie a URL exibida no topo (ex: https://seu-app-default-rtdb.firebaseio.com) e cole aqui!\n\n"
+                                + "Vantagens: 100% gratuito, sem limite de 250 envios/dia e histórico salvo por dias/semanas direto no seu banco!")
+                        .setPositiveButton("Entendi", null)
+                        .show();
+            }
+        });
+        fbRow.addView(bFbHelp);
+        trkCard.addView(fbRow);
+
         // Secret code + interval row
         LinearLayout codeRow = new LinearLayout(this);
         codeRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1530,8 +1604,8 @@ public class ConfigActivity extends Activity {
         arlp.bottomMargin = dp(12);
         actRow.setLayoutParams(arlp);
 
-        Button btnExport = makeBtn("Exportar Relatório (CSV + TXT)", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
-        btnExport.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.2f));
+        Button btnExport = makeBtn("Exportar CSV + TXT", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
+        btnExport.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         btnExport.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View vw) {
                 File rep = store.exportReportFiles();
@@ -1546,8 +1620,37 @@ public class ConfigActivity extends Activity {
         });
         actRow.addView(btnExport);
 
-        Button btnManualTrip = makeBtn("+ Registrar Trajeto Manual", palette.btnBg, palette.textPrimary);
-        LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        Button btnExportGpx = makeBtn("🗺 Exportar Trajeto GPX", palette.btnBg, Color.parseColor("#2EE59D"));
+        btnExportGpx.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams gpxLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        gpxLp.leftMargin = dp(8);
+        btnExportGpx.setLayoutParams(gpxLp);
+        btnExportGpx.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        final File gpx = trackerManager.exportTrackerLogAsGpx();
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                if (gpx != null) {
+                                    Toast.makeText(ConfigActivity.this,
+                                            "Trajeto GPX salvo em: " + gpx.getAbsolutePath(),
+                                            Toast.LENGTH_LONG).show();
+                                } else {
+                                    Toast.makeText(ConfigActivity.this,
+                                            "Nenhum ponto GPS gravado ainda para gerar GPX.",
+                                            Toast.LENGTH_LONG).show();
+                                }
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        actRow.addView(btnExportGpx);
+
+        Button btnManualTrip = makeBtn("+ Trajeto Manual", palette.btnBg, palette.textPrimary);
+        LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
         mtLp.leftMargin = dp(8);
         btnManualTrip.setLayoutParams(mtLp);
         btnManualTrip.setOnClickListener(new View.OnClickListener() {

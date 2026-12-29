@@ -24,9 +24,12 @@ import android.util.Base64;
 
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -87,6 +90,7 @@ public class VehicleTrackerManager {
     private boolean bgLocListening = false;
 
     private volatile long lastPublishMs = 0L;
+    private volatile long lastParkedNtfyMs = 0L;
     private volatile long lastGpsFixMs = 0L;
     private volatile double lastKnownLat = 0.0;
     private volatile double lastKnownLon = 0.0;
@@ -135,8 +139,27 @@ public class VehicleTrackerManager {
         if (code.isEmpty()) {
             TripComputerStore.VehicleProfile loaded = store.loadVehicle();
             code = loaded.trackerCode;
+            if (v == null) v = loaded;
+        }
+        String fb = normalizeFirebaseBaseUrl(v != null ? v.trackerFirebaseUrl : "");
+        if (!fb.isEmpty()) {
+            try {
+                return WEB_TRACKER_BASE + "#id=" + code + "&fb=" + URLEncoder.encode(fb, "UTF-8");
+            } catch (Exception ignored) {}
         }
         return WEB_TRACKER_BASE + "#id=" + code;
+    }
+
+    public static String normalizeFirebaseBaseUrl(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim();
+        if (s.isEmpty()) return "";
+        if (!s.startsWith("https://") && !s.startsWith("http://")) {
+            s = "https://" + s;
+        }
+        while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+        if (!s.contains("firebaseio.com") && !s.contains("firebasedatabase.app")) return "";
+        return s;
     }
 
     public String getLastStatusText() {
@@ -269,9 +292,18 @@ public class VehicleTrackerManager {
                     boolean isCached = pos[2] > 0.5;
                     long now = System.currentTimeMillis();
                     int spd = (now - lastGpsFixMs < 20000L) ? lastKnownSpeedKmh : 0;
+                    boolean hasFb = !normalizeFirebaseBaseUrl(cur.trackerFirebaseUrl).isEmpty();
+                    // Smart parked throttle: when using free ntfy.sh (250 msg/day) and car is parked,
+                    // send every 3 min instead of every 30s so free quota lasts the entire day!
+                    if (!hasFb && cur.trackerSmartParkThrottle && spd < 3 && lastParkedNtfyMs > 0
+                            && (now - lastParkedNtfyMs) < 180000L) {
+                        return;
+                    }
                     lastPublishMs = now;
-                    publishTelemetryBlocking(cur, pos[0], pos[1], spd, lastKnownBearing,
+                    boolean ok = publishTelemetryBlocking(cur, pos[0], pos[1], spd, lastKnownBearing,
                             lastKnownTripKm, lastKnownTripSec, null, isCached, !hasCoords);
+                    if (ok && spd < 3) lastParkedNtfyMs = now;
+                    else if (spd >= 3) lastParkedNtfyMs = 0L;
                 } catch (Exception ignored) {}
             }
         }, intervalSec, intervalSec, TimeUnit.SECONDS);
@@ -436,6 +468,25 @@ public class VehicleTrackerManager {
                 appendLocalTrackerLog(o);
             }
 
+            String payloadStr = o.toString();
+            byte[] payload = payloadStr.getBytes(StandardCharsets.UTF_8);
+
+            // 1. Optional Unlimited Free Firebase Realtime Database (Spark Plan REST API)
+            String fbBase = normalizeFirebaseBaseUrl(v.trackerFirebaseUrl);
+            boolean fbOk = false;
+            if (!fbBase.isEmpty()) {
+                fbOk = postToFirebaseRealtime(fbBase, v.trackerCode.trim(), payload);
+                if (fbOk) {
+                    publishedCount++;
+                    lastStatusText = gpsWaiting
+                            ? ("Firebase Online (" + nowBr() + ") • aguardando satélites GPS (#" + publishedCount + ")")
+                            : String.format(Locale.US, "✓ Firebase enviado às %s (%.5f, %.5f) • #%d",
+                                    nowBr(), lat, lon, publishedCount);
+                    return true;
+                }
+            }
+
+            // 2. Default zero-config free relay (ntfy.sh)
             URL url = new URL("https://ntfy.sh/" + NTFY_TOPIC_PREFIX + v.trackerCode.trim());
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
@@ -445,8 +496,7 @@ public class VehicleTrackerManager {
             conn.setRequestProperty("Content-Type", "text/plain; charset=UTF-8");
             conn.setRequestProperty("Title", "REGISCAR GPS");
             conn.setRequestProperty("Priority", "2");
-            conn.setRequestProperty("User-Agent", "REGISCAR-Launcher/3.25");
-            byte[] payload = o.toString().getBytes(StandardCharsets.UTF_8);
+            conn.setRequestProperty("User-Agent", "REGISCAR-Launcher/3.27");
             OutputStream os = conn.getOutputStream();
             os.write(payload);
             os.flush();
@@ -462,7 +512,7 @@ public class VehicleTrackerManager {
                 }
                 return true;
             } else if (code == 429) {
-                lastStatusText = "Limite diário do relay gratuito ntfy.sh atingido (HTTP 429) — tente intervalo maior (60s/3m).";
+                lastStatusText = "Limite diário ntfy.sh (HTTP 429) — ative Modo Economia ou configure Firebase Spark Grátis!";
                 return false;
             } else {
                 lastStatusText = "Falha HTTP " + code + " ao enviar posição para ntfy.sh.";
@@ -473,6 +523,125 @@ public class VehicleTrackerManager {
             return false;
         } finally {
             if (conn != null) conn.disconnect();
+        }
+    }
+
+    private boolean postToFirebaseRealtime(String fbBase, String code, byte[] jsonBytes) {
+        HttpURLConnection c1 = null;
+        HttpURLConnection c2 = null;
+        try {
+            String safeCode = URLEncoder.encode(code, "UTF-8");
+            URL postUrl = new URL(fbBase + "/regiscar/" + safeCode + "/points.json");
+            c1 = (HttpURLConnection) postUrl.openConnection();
+            c1.setRequestMethod("POST");
+            c1.setConnectTimeout(10000);
+            c1.setReadTimeout(12000);
+            c1.setDoOutput(true);
+            c1.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            OutputStream os1 = c1.getOutputStream();
+            os1.write(jsonBytes);
+            os1.flush();
+            os1.close();
+            int rc1 = c1.getResponseCode();
+
+            URL putUrl = new URL(fbBase + "/regiscar/" + safeCode + "/latest.json");
+            c2 = (HttpURLConnection) putUrl.openConnection();
+            c2.setRequestMethod("PUT");
+            c2.setConnectTimeout(8000);
+            c2.setReadTimeout(10000);
+            c2.setDoOutput(true);
+            c2.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            OutputStream os2 = c2.getOutputStream();
+            os2.write(jsonBytes);
+            os2.flush();
+            os2.close();
+            c2.getResponseCode();
+            return rc1 >= 200 && rc1 < 300;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            if (c1 != null) c1.disconnect();
+            if (c2 != null) c2.disconnect();
+        }
+    }
+
+    /** Exports all recorded GPS coordinates (/sdcard/RegisCar/tracker_log.jsonl + trips) as a standard .GPX track! */
+    public File exportTrackerLogAsGpx() {
+        try {
+            SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+            iso.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(new Date());
+            File out = new File(store.getStorageDir(), "regiscar_trajeto_" + stamp + ".gpx");
+            TripComputerStore.VehicleProfile v = store.loadVehicle();
+
+            StringBuilder gpx = new StringBuilder();
+            gpx.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+               .append("<gpx version=\"1.1\" creator=\"REGISCAR Launcher\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+               .append("  <metadata><name>REGISCAR — ").append(esc((v.model + " " + v.year + " " + v.plate).trim())).append("</name>")
+               .append("<time>").append(iso.format(new Date())).append("</time></metadata>\n")
+               .append("  <trk><name>Trajeto GPS REGISCAR</name><trkseg>\n");
+
+            int pts = 0;
+            File logFile = new File(store.getStorageDir(), "tracker_log.jsonl");
+            if (logFile.exists() && logFile.length() > 10) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(logFile), StandardCharsets.UTF_8));
+                String line;
+                while ((line = br.readLine()) != null) {
+                    if (line.trim().isEmpty()) continue;
+                    try {
+                        JSONObject o = new JSONObject(line);
+                        double lat = o.optDouble("lat", 0.0);
+                        double lon = o.optDouble("lon", 0.0);
+                        if (Math.abs(lat) < 0.001 && Math.abs(lon) < 0.001) continue;
+                        long t = o.optLong("t", System.currentTimeMillis());
+                        int spd = o.optInt("spd", 0);
+                        gpx.append(String.format(Locale.US,
+                                "    <trkpt lat=\"%.6f\" lon=\"%.6f\"><time>%s</time><cmt>%d km/h</cmt></trkpt>\n",
+                                lat, lon, iso.format(new Date(t)), spd));
+                        pts++;
+                    } catch (Exception ignored) {}
+                }
+                br.close();
+            }
+
+            if (pts == 0) {
+                // Fallback to recorded trip start/end coordinates + last known GPS
+                List<TripComputerStore.TripRecord> trips = store.loadTrips();
+                for (TripComputerStore.TripRecord tr : trips) {
+                    if (Math.abs(tr.startLat) > 0.001 || Math.abs(tr.startLon) > 0.001) {
+                        gpx.append(String.format(Locale.US,
+                                "    <trkpt lat=\"%.6f\" lon=\"%.6f\"><time>%s</time></trkpt>\n",
+                                tr.startLat, tr.startLon, iso.format(new Date(tr.startTimeMs))));
+                        pts++;
+                    }
+                    if (Math.abs(tr.endLat) > 0.001 || Math.abs(tr.endLon) > 0.001) {
+                        gpx.append(String.format(Locale.US,
+                                "    <trkpt lat=\"%.6f\" lon=\"%.6f\"><time>%s</time></trkpt>\n",
+                                tr.endLat, tr.endLon, iso.format(new Date(tr.endTimeMs))));
+                        pts++;
+                    }
+                }
+                if (pts == 0) {
+                    double[] best = resolveBestGps();
+                    if (Math.abs(best[0]) > 0.001 || Math.abs(best[1]) > 0.001) {
+                        gpx.append(String.format(Locale.US,
+                                "    <trkpt lat=\"%.6f\" lon=\"%.6f\"><time>%s</time></trkpt>\n",
+                                best[0], best[1], iso.format(new Date())));
+                        pts++;
+                    }
+                }
+            }
+
+            gpx.append("  </trkseg></trk>\n</gpx>\n");
+            if (pts == 0) return null;
+
+            FileOutputStream fos = new FileOutputStream(out);
+            fos.write(gpx.toString().getBytes(StandardCharsets.UTF_8));
+            fos.flush();
+            fos.close();
+            return out;
+        } catch (Exception ignored) {
+            return null;
         }
     }
 

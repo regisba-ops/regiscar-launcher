@@ -40,6 +40,8 @@ public class TripComputerStore {
         public boolean trackerAutoEmailTrip = false;
         public boolean trackerAutoPhoto = false;
         public int trackerIntervalSec = 30;
+        public String trackerFirebaseUrl = "";
+        public boolean trackerSmartParkThrottle = true;
     }
 
     public static String generateRandomTrackerCode() {
@@ -171,6 +173,8 @@ public class TripComputerStore {
             v.trackerAutoEmailTrip = o.optBoolean("trackerAutoEmailTrip", false);
             v.trackerAutoPhoto = o.optBoolean("trackerAutoPhoto", false);
             v.trackerIntervalSec = o.optInt("trackerIntervalSec", 30);
+            v.trackerFirebaseUrl = o.optString("trackerFirebaseUrl", "");
+            v.trackerSmartParkThrottle = o.optBoolean("trackerSmartParkThrottle", true);
         } catch (Exception ignored) {
         }
         if (TextUtils.isEmpty(v.trackerCode)) {
@@ -200,6 +204,8 @@ public class TripComputerStore {
             o.put("trackerAutoEmailTrip", v.trackerAutoEmailTrip);
             o.put("trackerAutoPhoto", v.trackerAutoPhoto);
             o.put("trackerIntervalSec", v.trackerIntervalSec);
+            o.put("trackerFirebaseUrl", v.trackerFirebaseUrl == null ? "" : v.trackerFirebaseUrl.trim());
+            o.put("trackerSmartParkThrottle", v.trackerSmartParkThrottle);
             writeText(getVehicleFile(), o.toString(2));
         } catch (Exception ignored) {
         }
