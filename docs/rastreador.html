@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>REGISCAR Rastreador — Acompanhamento Ao Vivo (Sem Servidor)</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #070B11; --card: #121B29; --stroke: #22324A;
+      --accent: #00D4FF; --green: #2EE59D; --amber: #FF9F1C;
+      --text: #F2F6FC; --muted: #93A4BE;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+    header { background: rgba(12, 18, 28, 0.94); border-bottom: 1px solid var(--stroke); padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .brand { font-weight: 900; font-size: 1.05rem; letter-spacing: 0.04em; }
+    .brand span { color: var(--accent); }
+    .live-pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; background: rgba(46, 229, 157, 0.14); border: 1px solid rgba(46, 229, 157, 0.4); color: var(--green); font-size: 0.8rem; font-weight: 700; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 14px; }
+    .connect-bar { background: var(--card); border: 1px solid var(--stroke); border-radius: 14px; padding: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+    .connect-bar input { flex: 1; min-width: 200px; background: #0B121D; border: 1px solid var(--stroke); border-radius: 10px; color: var(--text); padding: 9px 12px; font-size: 0.92rem; }
+    .btn { padding: 9px 15px; border-radius: 10px; border: 1px solid transparent; font-weight: 700; font-size: 0.86rem; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+    .btn-primary { background: var(--accent); color: #06101A; }
+    .btn-green { background: var(--green); color: #06101A; }
+    .btn-sec { background: #1B2738; color: var(--text); border-color: var(--stroke); }
+    #map { width: 100%; height: 420px; border-radius: 16px; border: 1px solid var(--stroke); margin-bottom: 14px; background: #0D1522; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .kpi { background: var(--card); border: 1px solid var(--stroke); border-radius: 14px; padding: 12px 14px; }
+    .kpi label { display: block; font-size: 0.74rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .kpi strong { display: block; font-size: 1.25rem; color: var(--accent); margin-top: 3px; }
+    .card { background: var(--card); border: 1px solid var(--stroke); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+    .card h2 { font-size: 1rem; color: var(--accent); margin-bottom: 10px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+    .photo-item { background: #0B121D; border: 1px solid var(--stroke); border-radius: 12px; overflow: hidden; }
+    .photo-item img { width: 100%; display: block; cursor: pointer; }
+    .photo-item div { padding: 8px 10px; font-size: 0.78rem; color: var(--muted); }
+    .log-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    .log-table th, .log-table td { padding: 7px 8px; border-bottom: 1px solid var(--stroke); text-align: left; }
+    .log-table th { color: var(--muted); }
+    @media print { header, .connect-bar, .actions { display: none; } body { background: #fff; color: #111; } .card, .kpi { background: #fff; border-color: #ccc; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><span>REGISCAR</span> Rastreador Ao Vivo</div>
+    <div id="liveBadge" class="live-pill"><span class="dot"></span><span id="liveTxt">Aguardando código do carro...</span></div>
+  </header>
+
+  <div class="wrap">
+    <div class="connect-bar">
+      <input id="codeInput" type="text" placeholder="Cole o Código Secreto do carro (ex: rc7k4m9x2p8q)" />
+      <button class="btn btn-primary" onclick="connectFromInput()">📍 Conectar ao Carro</button>
+      <a class="btn btn-sec" href="index.html">← Site REGISCAR</a>
+    </div>
+
+    <div id="map"></div>
+
+    <div class="kpis">
+      <div class="kpi"><label>Veículo &amp; Placa</label><strong id="kCar">—</strong></div>
+      <div class="kpi"><label>Velocidade GPS</label><strong id="kSpd">0 km/h</strong></div>
+      <div class="kpi"><label>Odômetro</label><strong id="kOdo">—</strong></div>
+      <div class="kpi"><label>Último Sinal</label><strong id="kTime" style="font-size:0.98rem;color:var(--green);">—</strong></div>
+      <div class="kpi"><label>Pontos Recebidos</label><strong id="kPts">0</strong></div>
+    </div>
+
+    <div class="actions">
+      <a id="btnMaps" class="btn btn-primary" href="#" target="_blank" rel="noopener">🗺 Abrir no Google Maps</a>
+      <a id="btnWaze" class="btn btn-sec" href="#" target="_blank" rel="noopener">🚘 Navegar no Waze</a>
+      <button class="btn btn-green" onclick="window.print()">🖨 Imprimir / Salvar Relatório PDF</button>
+    </div>
+
+    <div class="card">
+      <h2>📸 Fotos Recebidas das Câmeras do Carro</h2>
+      <div id="photosGrid" class="photos">
+        <div style="color:var(--muted);font-size:0.88rem;">Nenhuma foto recebida ainda nesta sessão. Toque em "Tirar Foto Câmera" na central multimídia para enviar uma imagem ao vivo!</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🛣 Histórico Recente de Posições (Últimas 12h)</h2>
+      <table class="log-table">
+        <thead><tr><th>Horário</th><th>Coordenadas</th><th>Velocidade</th><th>Status</th><th>Mapa</th></tr></thead>
+        <tbody id="logBody"><tr><td colspan="5" style="color:var(--muted);">Aguardando coordenadas do carro...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    var map = L.map('map').setView([-16.6869, -49.2648], 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap'
+    }).addTo(map);
+
+    var carMarker = null;
+    var routeLine = L.polyline([], { color: '#00D4FF', weight: 4, opacity: 0.9 }).addTo(map);
+    var activeSource = null;
+    var points = [];
+    var photos = [];
+
+    function getCodeFromHash() {
+      var h = (window.location.hash || '').replace(/^#/, '');
+      var m = h.match(/(?:^|&)id=([^&]+)/);
+      if (m) return decodeURIComponent(m[1]).trim();
+      var qs = new URLSearchParams(window.location.search);
+      return (qs.get('id') || '').trim();
+    }
+
+    function connectFromInput() {
+      var code = (document.getElementById('codeInput').value || '').trim();
+      if (!code) return;
+      window.location.hash = 'id=' + encodeURIComponent(code);
+      startTracking(code);
+    }
+
+    function startTracking(code) {
+      if (activeSource) { activeSource.close(); activeSource = null; }
+      points = [];
+      photos = [];
+      routeLine.setLatLngs([]);
+      document.getElementById('codeInput').value = code;
+      document.getElementById('liveTxt').textContent = 'Conectando ao carro (' + code + ')...';
+
+      var topic = 'regiscar_trk_' + encodeURIComponent(code);
+      // 1. Fetch last 12h history first
+      fetch('https://ntfy.sh/' + topic + '/json?poll=1&since=12h')
+        .then(function (r) { return r.text(); })
+        .then(function (txt) {
+          var lines = txt.split('\n');
+          lines.forEach(function (ln) {
+            if (!ln.trim()) return;
+            try {
+              var ev = JSON.parse(ln);
+              if (ev && ev.event === 'message' && ev.message) ingestTelemetry(ev.message);
+            } catch (e) {}
+          });
+          document.getElementById('liveTxt').textContent = points.length
+            ? 'Conectado Ao Vivo • ' + points.length + ' ponto(s)'
+            : 'Online — aguardando próximo envio do carro...';
+        })
+        .catch(function () {
+          document.getElementById('liveTxt').textContent = 'Aguardando sinal do carro...';
+        });
+
+      // 2. Subscribe to real-time SSE updates
+      try {
+        activeSource = new EventSource('https://ntfy.sh/' + topic + '/sse');
+        activeSource.onmessage = function (ev) {
+          try {
+            var outer = JSON.parse(ev.data);
+            if (outer && outer.message) {
+              ingestTelemetry(outer.message);
+              document.getElementById('liveTxt').textContent = 'AO VIVO • Atualizado agora';
+            }
+          } catch (e) {}
+        };
+      } catch (e) {}
+    }
+
+    function ingestTelemetry(rawMsg) {
+      var d;
+      try { d = JSON.parse(rawMsg); } catch (e) { return; }
+      if (typeof d.lat !== 'number' || typeof d.lon !== 'number') return;
+
+      points.push(d);
+      if (d.photo) photos.unshift({ photo: d.photo, time: d.time || '', spd: d.spd || 0, lat: d.lat, lon: d.lon });
+
+      var hasCoords = (Math.abs(d.lat) > 0.001 || Math.abs(d.lon) > 0.001);
+      if (hasCoords) {
+        var ll = [d.lat, d.lon];
+        if (!carMarker) {
+          carMarker = L.marker(ll).addTo(map);
+          map.setView(ll, 16);
+        } else {
+          carMarker.setLatLng(ll);
+          map.panTo(ll);
+        }
+        carMarker.bindPopup('<strong>' + (d.car || 'REGISCAR') + ' ' + (d.plate || '') + '</strong><br>' + (d.spd || 0) + ' km/h • ' + (d.time || ''));
+        routeLine.addLatLng(ll);
+        document.getElementById('btnMaps').href = 'https://maps.google.com/?q=' + d.lat + ',' + d.lon;
+        document.getElementById('btnWaze').href = 'https://waze.com/ul?ll=' + d.lat + ',' + d.lon + '&navigate=yes';
+      }
+
+      document.getElementById('kCar').textContent = ((d.car || 'Veículo') + (d.plate ? ' • ' + d.plate : '')).trim();
+      document.getElementById('kSpd').textContent = (d.spd || 0) + ' km/h';
+      document.getElementById('kOdo').textContent = (d.odo || 0) + ' km';
+      document.getElementById('kTime').textContent = d.time || 'Agora';
+      document.getElementById('kPts').textContent = String(points.length);
+
+      renderPhotos();
+      renderLog();
+    }
+
+    function renderPhotos() {
+      if (!photos.length) return;
+      var box = document.getElementById('photosGrid');
+      box.innerHTML = '';
+      photos.slice(0, 12).forEach(function (p) {
+        var item = document.createElement('div');
+        item.className = 'photo-item';
+        item.innerHTML = '<img src="data:image/jpeg;base64,' + p.photo + '" onclick="window.open(this.src,\'_blank\')" />'
+          + '<div>' + p.time + ' • ' + p.spd + ' km/h</div>';
+        box.appendChild(item);
+      });
+    }
+
+    function renderLog() {
+      var tb = document.getElementById('logBody');
+      tb.innerHTML = '';
+      points.slice().reverse().slice(0, 30).forEach(function (p) {
+        var tr = document.createElement('tr');
+        var maps = 'https://maps.google.com/?q=' + p.lat + ',' + p.lon;
+        tr.innerHTML = '<td>' + (p.time || '') + '</td>'
+          + '<td>' + p.lat.toFixed(5) + ', ' + p.lon.toFixed(5) + '</td>'
+          + '<td><strong>' + (p.spd || 0) + ' km/h</strong></td>'
+          + '<td>' + (p.moving ? '🚗 Em movimento' : '🅿 Estacionado') + '</td>'
+          + '<td><a style="color:#00D4FF" target="_blank" href="' + maps + '">Mapa ↗</a></td>';
+        tb.appendChild(tr);
+      });
+    }
+
+    var initCode = getCodeFromHash();
+    if (initCode) startTracking(initCode);
+  </script>
+</body>
+</html>

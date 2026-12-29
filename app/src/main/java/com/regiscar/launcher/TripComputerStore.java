@@ -31,6 +31,25 @@ public class TripComputerStore {
         public double tankCapacityL = 42.0;
         public double lastFuelPrice = 5.99;
         public double currentOdometerKm = 0.0;
+
+        // Zero-server Vehicle Tracking & Reports fields
+        public String ownerEmail = "";
+        public String ownerWhatsApp = "";
+        public String trackerCode = "";
+        public boolean trackerEnabled = false;
+        public boolean trackerAutoEmailTrip = false;
+        public boolean trackerAutoPhoto = false;
+        public int trackerIntervalSec = 60;
+    }
+
+    public static String generateRandomTrackerCode() {
+        String chars = "abcdefghjkmnpqrstuvwxyz23456789";
+        java.security.SecureRandom sr = new java.security.SecureRandom();
+        StringBuilder sb = new StringBuilder("rc");
+        for (int i = 0; i < 12; i++) {
+            sb.append(chars.charAt(sr.nextInt(chars.length())));
+        }
+        return sb.toString();
     }
 
     public static class FuelEntry {
@@ -55,6 +74,11 @@ public class TripComputerStore {
         public double avgSpeedKmh;
         public double maxSpeedKmh;
         public double odometerEndKm;
+        public double startLat;
+        public double startLon;
+        public double endLat;
+        public double endLon;
+        public String photoPath = "";
     }
 
     public static class ConsumptionSummary {
@@ -136,13 +160,27 @@ public class TripComputerStore {
             v.tankCapacityL = o.optDouble("tankCapacityL", v.tankCapacityL);
             v.lastFuelPrice = o.optDouble("lastFuelPrice", v.lastFuelPrice);
             v.currentOdometerKm = o.optDouble("currentOdometerKm", 0.0);
+            v.ownerEmail = o.optString("ownerEmail", "");
+            v.ownerWhatsApp = o.optString("ownerWhatsApp", "");
+            v.trackerCode = o.optString("trackerCode", "");
+            v.trackerEnabled = o.optBoolean("trackerEnabled", false);
+            v.trackerAutoEmailTrip = o.optBoolean("trackerAutoEmailTrip", false);
+            v.trackerAutoPhoto = o.optBoolean("trackerAutoPhoto", false);
+            v.trackerIntervalSec = o.optInt("trackerIntervalSec", 60);
         } catch (Exception ignored) {
+        }
+        if (TextUtils.isEmpty(v.trackerCode)) {
+            v.trackerCode = generateRandomTrackerCode();
+            saveVehicle(v);
         }
         return v;
     }
 
     public void saveVehicle(VehicleProfile v) {
         try {
+            if (TextUtils.isEmpty(v.trackerCode)) {
+                v.trackerCode = generateRandomTrackerCode();
+            }
             JSONObject o = new JSONObject();
             o.put("model", v.model);
             o.put("year", v.year);
@@ -151,6 +189,13 @@ public class TripComputerStore {
             o.put("tankCapacityL", v.tankCapacityL);
             o.put("lastFuelPrice", v.lastFuelPrice);
             o.put("currentOdometerKm", v.currentOdometerKm);
+            o.put("ownerEmail", v.ownerEmail == null ? "" : v.ownerEmail);
+            o.put("ownerWhatsApp", v.ownerWhatsApp == null ? "" : v.ownerWhatsApp);
+            o.put("trackerCode", v.trackerCode);
+            o.put("trackerEnabled", v.trackerEnabled);
+            o.put("trackerAutoEmailTrip", v.trackerAutoEmailTrip);
+            o.put("trackerAutoPhoto", v.trackerAutoPhoto);
+            o.put("trackerIntervalSec", v.trackerIntervalSec);
             writeText(getVehicleFile(), o.toString(2));
         } catch (Exception ignored) {
         }
@@ -281,6 +326,11 @@ public class TripComputerStore {
                 t.avgSpeedKmh = o.optDouble("avgSpeedKmh", 0);
                 t.maxSpeedKmh = o.optDouble("maxSpeedKmh", 0);
                 t.odometerEndKm = o.optDouble("odometerEndKm", 0);
+                t.startLat = o.optDouble("startLat", 0);
+                t.startLon = o.optDouble("startLon", 0);
+                t.endLat = o.optDouble("endLat", 0);
+                t.endLon = o.optDouble("endLon", 0);
+                t.photoPath = o.optString("photoPath", "");
                 list.add(t);
             }
         } catch (Exception ignored) {
@@ -321,6 +371,11 @@ public class TripComputerStore {
                 o.put("avgSpeedKmh", t.avgSpeedKmh);
                 o.put("maxSpeedKmh", t.maxSpeedKmh);
                 o.put("odometerEndKm", t.odometerEndKm);
+                o.put("startLat", t.startLat);
+                o.put("startLon", t.startLon);
+                o.put("endLat", t.endLat);
+                o.put("endLon", t.endLon);
+                o.put("photoPath", t.photoPath == null ? "" : t.photoPath);
                 arr.put(o);
             }
             writeText(getTripsFile(), arr.toString(2));

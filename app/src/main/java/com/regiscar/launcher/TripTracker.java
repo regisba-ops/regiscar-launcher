@@ -17,6 +17,9 @@ public class TripTracker {
     private long lastMoveTimeMs = 0L;
     private double distanceMeters = 0.0;
     private double maxSpeedKmh = 0.0;
+    private double startLat = 0.0;
+    private double startLon = 0.0;
+    private String currentTripPhotoPath = "";
     private Location lastLoc = null;
     private int moveTicks = 0;
 
@@ -92,6 +95,12 @@ public class TripTracker {
         startTripInternal(lastLoc, 0.0);
     }
 
+    public void setCurrentTripPhotoPath(String path) {
+        if (path != null && !path.isEmpty()) {
+            this.currentTripPhotoPath = path;
+        }
+    }
+
     private void startTripInternal(Location initialLoc, double initialSpeedKmh) {
         TripComputerStore.TripRecord prev = store.getLastTrip();
         active = true;
@@ -99,6 +108,14 @@ public class TripTracker {
         lastMoveTimeMs = startTimeMs;
         distanceMeters = 0.0;
         maxSpeedKmh = initialSpeedKmh;
+        currentTripPhotoPath = "";
+        if (initialLoc != null) {
+            startLat = initialLoc.getLatitude();
+            startLon = initialLoc.getLongitude();
+        } else {
+            startLat = 0.0;
+            startLon = 0.0;
+        }
         lastLoc = initialLoc;
         moveTicks = 0;
 
@@ -123,6 +140,13 @@ public class TripTracker {
             rec.durationSec = durSec;
             rec.avgSpeedKmh = durSec > 0 ? (distKm / (durSec / 3600.0)) : 0.0;
             rec.maxSpeedKmh = maxSpeedKmh;
+            rec.startLat = startLat;
+            rec.startLon = startLon;
+            if (lastLoc != null) {
+                rec.endLat = lastLoc.getLatitude();
+                rec.endLon = lastLoc.getLongitude();
+            }
+            rec.photoPath = currentTripPhotoPath;
             store.addTrip(rec);
             if (listener != null) {
                 listener.onTripFinished(rec);

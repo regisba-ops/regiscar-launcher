@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
     private Obd2Manager obd2Manager;
     private VoiceAssistant voiceAssistant;
     private RadarManager radarManager;
+    private VehicleTrackerManager vehicleTracker;
     private RadarAlertOverlayView radarOverlay;
     private AutomationManager automationManager;
     private RemoteControlServer remoteServer;
@@ -283,6 +284,12 @@ public class MainActivity extends Activity {
                         lastGpsLat, lastGpsLon, loc.getBearing(), loc.hasBearing(), curSpeedKmh);
                 radarOverlay.updateAlert(rState, radarManager.getAlertDistanceMeters());
             }
+            if (vehicleTracker != null) {
+                vehicleTracker.onGpsUpdate(lastGpsLat, lastGpsLon, curSpeedKmh,
+                        loc.getBearing(),
+                        tripTracker != null ? tripTracker.getCurrentDistanceKm() : 0.0,
+                        tripTracker != null ? tripTracker.getCurrentDurationSec() : 0L);
+            }
         }
         @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
         @Override public void onProviderEnabled(String provider) {}
@@ -428,6 +435,7 @@ public class MainActivity extends Activity {
         obd2Manager.addListener(obdHomeListener);
         voiceAssistant = VoiceAssistant.getInstance(this);
         radarManager = RadarManager.getInstance(this);
+        vehicleTracker = VehicleTrackerManager.getInstance(this);
         automationManager = new AutomationManager(this);
         initRemoteControlServer();
         tripTracker = new TripTracker(tripStore);
@@ -437,6 +445,19 @@ public class MainActivity extends Activity {
                 uiHandler.post(new Runnable() {
                     @Override public void run() { showLastTripBanner(previousTrip, true); }
                 });
+                if (vehicleTracker != null && tripStore != null) {
+                    TripComputerStore.VehicleProfile vp = tripStore.loadVehicle();
+                    if (vp.trackerAutoPhoto) {
+                        vehicleTracker.captureCarPhotoAndPublishAsync(lastGpsLat, lastGpsLon, curSpeedKmh, vp.trackerEnabled,
+                                new VehicleTrackerManager.ActionCallback() {
+                                    @Override public void onDone(boolean ok, String msg, File photo) {
+                                        if (ok && photo != null && tripTracker != null) {
+                                            tripTracker.setCurrentTripPhotoPath(photo.getAbsolutePath());
+                                        }
+                                    }
+                                });
+                    }
+                }
             }
             @Override
             public void onTripUpdated(final double distanceKm, final long durationSec, final boolean active) {
@@ -455,6 +476,12 @@ public class MainActivity extends Activity {
                                 Toast.LENGTH_LONG).show();
                     }
                 });
+                if (vehicleTracker != null && tripStore != null) {
+                    TripComputerStore.VehicleProfile vp = tripStore.loadVehicle();
+                    if (vp.trackerAutoEmailTrip && !TextUtils.isEmpty(vp.ownerEmail)) {
+                        vehicleTracker.sendLocationEmailAsync(lastGpsLat, lastGpsLon, curSpeedKmh, savedTrip, null);
+                    }
+                }
             }
         });
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);

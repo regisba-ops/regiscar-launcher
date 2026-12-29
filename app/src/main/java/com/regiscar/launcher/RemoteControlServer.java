@@ -171,6 +171,18 @@ public class RemoteControlServer {
                     }
                     sendResponse(out, 200, "application/json; charset=UTF-8", "{\"ok\":true}");
                 }
+            } else if ("/relatorio".equals(path) || "/relatorio.html".equals(path)) {
+                java.io.File rf = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "RegisCar/relatorio_trajetos.html");
+                if (rf.exists() && rf.length() > 20) {
+                    java.io.FileInputStream fis = new java.io.FileInputStream(rf);
+                    byte[] data = new byte[(int) Math.min(rf.length(), 8 * 1024 * 1024)];
+                    int n = fis.read(data);
+                    fis.close();
+                    sendResponse(out, 200, "text/html; charset=UTF-8", n > 0 ? new String(data, 0, n, StandardCharsets.UTF_8) : "");
+                } else {
+                    sendResponse(out, 200, "text/html; charset=UTF-8",
+                            "<html><body style='background:#0A0E14;color:#fff;font-family:sans-serif;padding:30px'><h2>Relatório ainda não gerado</h2><p>Abra Config. → Trajetos &amp; Relatórios na central e toque em Gerar Relatório c/ Fotos.</p></body></html>");
+                }
             } else {
                 sendResponse(out, 404, "text/plain", "Not Found");
             }

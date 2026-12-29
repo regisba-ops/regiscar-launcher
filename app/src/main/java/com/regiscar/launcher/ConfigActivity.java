@@ -74,6 +74,7 @@ public class ConfigActivity extends Activity {
     private Obd2Manager obd2Manager;
     private VoiceAssistant voiceAssistant;
     private RadarManager radarManager;
+    private VehicleTrackerManager trackerManager;
     private CommunityManager communityManager;
 
     private int activeTab = TAB_GARAGE;
@@ -123,6 +124,7 @@ public class ConfigActivity extends Activity {
         obd2Manager.addListener(obdListener);
         voiceAssistant = VoiceAssistant.getInstance(this);
         radarManager = RadarManager.getInstance(this);
+        trackerManager = VehicleTrackerManager.getInstance(this);
         communityManager = new CommunityManager(this);
 
         if (getIntent() != null) {
@@ -709,6 +711,14 @@ public class ConfigActivity extends Activity {
         etPrice.setText(String.format(Locale.US, "%.2f", v.lastFuelPrice));
         form.addView(makeFormPair("Capacidade do Tanque (Litros)", etTank, "Valor do Litro (R$)", etPrice));
 
+        final EditText etOwnerEmail = makeInput("Ex: seuemail@gmail.com (rastreamento e relatórios)");
+        etOwnerEmail.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        etOwnerEmail.setText(v.ownerEmail);
+        final EditText etOwnerWhats = makeInput("Ex: (62) 99605-0321 (link do rastreador)");
+        etOwnerWhats.setInputType(InputType.TYPE_CLASS_PHONE);
+        etOwnerWhats.setText(v.ownerWhatsApp);
+        form.addView(makeFormPair("E-mail (Rastreamento & Relatórios)", etOwnerEmail, "WhatsApp (Rastreamento)", etOwnerWhats));
+
         // Fuel type pills
         TextView lblFuel = new TextView(this);
         lblFuel.setText("Tipo de Combustível Principal");
@@ -738,12 +748,228 @@ public class ConfigActivity extends Activity {
                 v.tankCapacityL = parseDoubleSafe(etTank.getText().toString(), 42.0);
                 v.lastFuelPrice = parseDoubleSafe(etPrice.getText().toString(), 5.99);
                 v.currentOdometerKm = parseDoubleSafe(etOdo.getText().toString(), v.currentOdometerKm);
+                v.ownerEmail = etOwnerEmail.getText().toString().trim();
+                v.ownerWhatsApp = etOwnerWhats.getText().toString().trim();
                 store.saveVehicle(v);
-                Toast.makeText(ConfigActivity.this, "Veículo salvo em /sdcard/RegisCar/veiculo.json!", Toast.LENGTH_SHORT).show();
+                Toast.makeText(ConfigActivity.this, "Veículo e contatos de rastreamento salvos!", Toast.LENGTH_SHORT).show();
             }
         });
         form.addView(btnSave);
         body.addView(form);
+
+        // ZERO-SERVER VEHICLE TRACKING & CAMERA REPORT CARD
+        LinearLayout trkCard = new LinearLayout(this);
+        trkCard.setOrientation(LinearLayout.VERTICAL);
+        trkCard.setPadding(dp(14), dp(12), dp(14), dp(14));
+        trkCard.setBackground(makeRounded(palette.bg, palette.accent, 14, 1));
+        LinearLayout.LayoutParams tclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tclp.topMargin = dp(12);
+        trkCard.setLayoutParams(tclp);
+
+        TextView trkHdr = new TextView(this);
+        trkHdr.setText("📍 RASTREAMENTO DO CARRO & FOTOS DAS CÂMERAS (SEM SERVIDOR PRÓPRIO)");
+        trkHdr.setTextColor(palette.accent);
+        trkHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        trkHdr.setTypeface(null, Typeface.BOLD);
+        trkCard.addView(trkHdr);
+
+        TextView trkSub = new TextView(this);
+        trkSub.setText("Acompanhe o carro ao vivo no navegador do celular (mapa + velocidade + fotos das câmeras) usando link secreto grátis no GitHub Pages + relay público ntfy.sh — sem precisar contratar servidor!");
+        trkSub.setTextColor(palette.textSecondary);
+        trkSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        trkSub.setPadding(0, dp(3), 0, dp(8));
+        trkCard.addView(trkSub);
+
+        final CheckBox cbTrkOn = new CheckBox(this);
+        cbTrkOn.setText("Ativar Rastreamento Online (publicar GPS em tempo real para o navegador do celular)");
+        cbTrkOn.setTextColor(palette.textPrimary);
+        cbTrkOn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbTrkOn.setTypeface(null, Typeface.BOLD);
+        cbTrkOn.setChecked(v.trackerEnabled);
+        cbTrkOn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                v.trackerEnabled = cbTrkOn.isChecked();
+                v.ownerEmail = etOwnerEmail.getText().toString().trim();
+                v.ownerWhatsApp = etOwnerWhats.getText().toString().trim();
+                store.saveVehicle(v);
+                Toast.makeText(ConfigActivity.this,
+                        v.trackerEnabled ? "Rastreamento Online ATIVADO!" : "Rastreamento Online pausado.",
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+        trkCard.addView(cbTrkOn);
+
+        final CheckBox cbTrkMail = new CheckBox(this);
+        cbTrkMail.setText("Enviar relatório automático por e-mail ao finalizar cada trajeto");
+        cbTrkMail.setTextColor(palette.textPrimary);
+        cbTrkMail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbTrkMail.setChecked(v.trackerAutoEmailTrip);
+        cbTrkMail.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                v.trackerAutoEmailTrip = cbTrkMail.isChecked();
+                v.ownerEmail = etOwnerEmail.getText().toString().trim();
+                store.saveVehicle(v);
+            }
+        });
+        trkCard.addView(cbTrkMail);
+
+        final CheckBox cbTrkPhoto = new CheckBox(this);
+        cbTrkPhoto.setText("Capturar foto da câmera do carro automaticamente ao iniciar trajeto");
+        cbTrkPhoto.setTextColor(palette.textPrimary);
+        cbTrkPhoto.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbTrkPhoto.setChecked(v.trackerAutoPhoto);
+        cbTrkPhoto.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                v.trackerAutoPhoto = cbTrkPhoto.isChecked();
+                store.saveVehicle(v);
+            }
+        });
+        trkCard.addView(cbTrkPhoto);
+
+        // Secret code + interval row
+        LinearLayout codeRow = new LinearLayout(this);
+        codeRow.setOrientation(LinearLayout.HORIZONTAL);
+        codeRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        crLp.topMargin = dp(8);
+        codeRow.setLayoutParams(crLp);
+
+        TextView tvCode = new TextView(this);
+        tvCode.setText("Código Secreto: " + v.trackerCode + "   •   Intervalo:");
+        tvCode.setTextColor(palette.textSecondary);
+        tvCode.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvCode.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        codeRow.addView(tvCode);
+
+        int[] intOpts = new int[]{30, 60, 180, 300};
+        String[] intLbls = new String[]{"30s", "60s", "3m", "5m"};
+        for (int i = 0; i < intOpts.length; i++) {
+            final int sec = intOpts[i];
+            boolean sel = (v.trackerIntervalSec == sec);
+            Button b = makeBtn(intLbls[i], sel ? palette.accent : palette.btnBg,
+                    sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(46), ViewGroup.LayoutParams.MATCH_PARENT);
+            lp.leftMargin = dp(5);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View vw) {
+                    v.trackerIntervalSec = sec;
+                    store.saveVehicle(v);
+                    selectTab(TAB_VEHICLE);
+                }
+            });
+            codeRow.addView(b);
+        }
+
+        Button bRegen = makeBtn("↻ Novo Código", palette.btnBg, palette.accent2);
+        bRegen.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        LinearLayout.LayoutParams rgLp = new LinearLayout.LayoutParams(dp(116), ViewGroup.LayoutParams.MATCH_PARENT);
+        rgLp.leftMargin = dp(8);
+        bRegen.setLayoutParams(rgLp);
+        bRegen.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                v.trackerCode = TripComputerStore.generateRandomTrackerCode();
+                store.saveVehicle(v);
+                Toast.makeText(ConfigActivity.this, "Novo código secreto gerado: " + v.trackerCode, Toast.LENGTH_SHORT).show();
+                selectTab(TAB_VEHICLE);
+            }
+        });
+        codeRow.addView(bRegen);
+        trkCard.addView(codeRow);
+
+        // Action Buttons Row 1: Open Web Tracker QR | Send Email Now
+        LinearLayout trkRow1 = new LinearLayout(this);
+        trkRow1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tr1Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        tr1Lp.topMargin = dp(10);
+        trkRow1.setLayoutParams(tr1Lp);
+
+        Button bQrWeb = makeBtn("📱 QR Rastreador (Celular)", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
+        bQrWeb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bQrWeb.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bQrWeb.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                double[] pos = readBestLastGps();
+                trackerManager.publishTelemetryAsync(v, pos[0], pos[1], 0, 0f, 0, 0, null, null);
+                String url = trackerManager.getWebTrackerUrl(v);
+                showGitHubQrDialog("Rastreador Ao Vivo no Navegador do Celular",
+                        "Escaneie este QR Code no celular para acompanhar o carro ao vivo (mapa, velocidade e fotos das câmeras) sem servidor próprio!\nLink: " + url,
+                        url);
+            }
+        });
+        trkRow1.addView(bQrWeb);
+
+        Button bMailNow = makeBtn("✉ Enviar Posição p/ E-mail", palette.btnBg, palette.accent);
+        bMailNow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams mnLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        mnLp.leftMargin = dp(8);
+        bMailNow.setLayoutParams(mnLp);
+        bMailNow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                v.ownerEmail = etOwnerEmail.getText().toString().trim();
+                v.ownerWhatsApp = etOwnerWhats.getText().toString().trim();
+                store.saveVehicle(v);
+                double[] pos = readBestLastGps();
+                Toast.makeText(ConfigActivity.this, "Enviando coordenadas e link do rastreador...", Toast.LENGTH_SHORT).show();
+                trackerManager.sendLocationEmailAsync(pos[0], pos[1], 0, store.getLastTrip(), new VehicleTrackerManager.ActionCallback() {
+                    @Override public void onDone(final boolean ok, final String msg, File f) {
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() { Toast.makeText(ConfigActivity.this, msg, Toast.LENGTH_LONG).show(); }
+                        });
+                    }
+                });
+            }
+        });
+        trkRow1.addView(bMailNow);
+        trkCard.addView(trkRow1);
+
+        // Action Buttons Row 2: WhatsApp Link/QR | Capture Camera Photo + Report
+        LinearLayout trkRow2 = new LinearLayout(this);
+        trkRow2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tr2Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        tr2Lp.topMargin = dp(8);
+        trkRow2.setLayoutParams(tr2Lp);
+
+        Button bWhats = makeBtn("💬 Enviar Link no WhatsApp", palette.btnBg, Color.parseColor("#2EE59D"));
+        bWhats.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bWhats.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bWhats.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                v.ownerWhatsApp = etOwnerWhats.getText().toString().trim();
+                store.saveVehicle(v);
+                double[] pos = readBestLastGps();
+                trackerManager.publishTelemetryAsync(v, pos[0], pos[1], 0, 0f, 0, 0, null, null);
+                String waUrl = trackerManager.buildWhatsAppTrackingUrl(v, pos[0], pos[1], 0);
+                showGitHubQrDialog("Enviar Rastreamento por WhatsApp",
+                        "Escaneie no celular para abrir o WhatsApp já preenchido com o link do rastreador ao vivo e as coordenadas GPS do carro!",
+                        waUrl);
+            }
+        });
+        trkRow2.addView(bWhats);
+
+        Button bSnap = makeBtn("📸 Tirar Foto Câmera & Relatório", Color.parseColor("#2EE59D"), Color.parseColor("#0A0E14"));
+        bSnap.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams snLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        snLp.leftMargin = dp(8);
+        bSnap.setLayoutParams(snLp);
+        bSnap.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                double[] pos = readBestLastGps();
+                Toast.makeText(ConfigActivity.this, "Capturando foto da câmera do carro e atualizando relatório...", Toast.LENGTH_SHORT).show();
+                trackerManager.captureCarPhotoAndPublishAsync(pos[0], pos[1], 0, true, new VehicleTrackerManager.ActionCallback() {
+                    @Override public void onDone(final boolean ok, final String msg, File f) {
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() { Toast.makeText(ConfigActivity.this, msg, Toast.LENGTH_LONG).show(); }
+                        });
+                    }
+                });
+            }
+        });
+        trkRow2.addView(bSnap);
+        trkCard.addView(trkRow2);
+        body.addView(trkCard);
 
         // Card: Request creation of a new car in the Garage directly from Trip Computer
         LinearLayout reqCard = new LinearLayout(this);
@@ -981,6 +1207,56 @@ public class ConfigActivity extends Activity {
     private void buildReportsTab(LinearLayout body) {
         body.addView(makePageHeader("Relatórios de Consumo & Trajetos",
                 "Resumo automático de km/L, custo por km, autonomia estimada e histórico de percursos."));
+
+        LinearLayout repActRow = new LinearLayout(this);
+        repActRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams raLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        raLp.topMargin = dp(10);
+        repActRow.setLayoutParams(raLp);
+
+        Button bGenReport = makeBtn("📄 Gerar Relatório c/ Fotos (HTML / Celular)", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
+        bGenReport.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        bGenReport.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.2f));
+        bGenReport.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                Toast.makeText(ConfigActivity.this, "Gerando relatório completo de trajetos com fotos...", Toast.LENGTH_SHORT).show();
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        final File rep = trackerManager.generateTripsHtmlReportBlocking();
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                if (rep != null) {
+                                    String localUrl = "http://" + RemoteControlServer.getLocalIpAddress() + ":" + RemoteControlServer.PORT + "/relatorio";
+                                    showGitHubQrDialog("Relatório de Trajetos com Fotos Pronto!",
+                                            "Salvo em: " + rep.getAbsolutePath() + "\nConecte no Wi-Fi/Hotspot da central (com QR ON) e escaneie para abrir e imprimir em PDF no celular!",
+                                            localUrl);
+                                } else {
+                                    Toast.makeText(ConfigActivity.this, "Erro ao gerar relatório HTML.", Toast.LENGTH_SHORT).show();
+                                }
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        repActRow.addView(bGenReport);
+
+        Button bOpenTrack = makeBtn("📍 Rastreador Ao Vivo (QR)", palette.btnBg, Color.parseColor("#2EE59D"));
+        bOpenTrack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams otLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
+        otLp.leftMargin = dp(8);
+        bOpenTrack.setLayoutParams(otLp);
+        bOpenTrack.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                TripComputerStore.VehicleProfile vp = store.loadVehicle();
+                String url = trackerManager.getWebTrackerUrl(vp);
+                showGitHubQrDialog("Rastreador Ao Vivo no Navegador",
+                        "Escaneie no celular para acompanhar o carro em tempo real (sem servidor próprio)!\n" + url,
+                        url);
+            }
+        });
+        repActRow.addView(bOpenTrack);
+        body.addView(repActRow);
 
         TripComputerStore.ConsumptionSummary sum = store.computeSummary();
         TripComputerStore.VehicleProfile v = store.loadVehicle();
@@ -3971,6 +4247,9 @@ public class ConfigActivity extends Activity {
         root.addView(tvSub);
 
         LinearLayout qrWrap = new LinearLayout(this);
+        qrWrap.setGravity(Gravity.CENTER);
+        qrWrap.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         qrWrap.setPadding(dp(10), dp(10), dp(10), dp(10));
         qrWrap.setBackground(makeRounded(Color.WHITE, palette.accent, 12, 2));
         ImageView iv = new ImageView(this);
@@ -4218,6 +4497,18 @@ public class ConfigActivity extends Activity {
                 })
                 .setNegativeButton("Cancelar", null)
                 .show();
+    }
+
+    private double[] readBestLastGps() {
+        try {
+            android.location.LocationManager lm = (android.location.LocationManager) getSystemService(Context.LOCATION_SERVICE);
+            if (lm != null) {
+                android.location.Location loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER);
+                if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER);
+                if (loc != null) return new double[]{loc.getLatitude(), loc.getLongitude()};
+            }
+        } catch (Exception ignored) {}
+        return new double[]{0.0, 0.0};
     }
 
     private void copyToClipboard(String label, String text) {
