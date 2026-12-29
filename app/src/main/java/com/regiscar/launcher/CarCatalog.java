@@ -107,6 +107,13 @@ public class CarCatalog {
                 null
         ));
         list.add(new CarModel(
+                "hyundai_new_tucson_2018_prata",
+                "Hyundai New Tucson 2018 Prata",
+                "SUV Médio • Geração TL • Prata Metálico",
+                R.drawable.car_hyundai_new_tucson_2018_prata,
+                null
+        ));
+        list.add(new CarModel(
                 "top01_fiat_strada",
                 "#1 Fiat Strada — Vermelho",
                 "Top 2026 Brasil • Picape • Vermelho Montecarlo",

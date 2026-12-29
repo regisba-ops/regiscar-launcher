@@ -53,8 +53,10 @@
     <div class="connect-bar">
       <input id="codeInput" type="text" placeholder="Cole o Código Secreto do carro (ex: rc7k4m9x2p8q)" />
       <button class="btn btn-primary" onclick="connectFromInput()">📍 Conectar ao Carro</button>
+      <button class="btn btn-green" onclick="pollLatestNow()">↻ Atualizar Agora</button>
       <a class="btn btn-sec" href="index.html">← Site REGISCAR</a>
     </div>
+    <div id="gpsNotice" style="display:none;background:rgba(255,159,28,0.14);border:1px solid rgba(255,159,28,0.45);color:#FFD28A;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:0.86rem;font-weight:600;"></div>
 
     <div id="map"></div>
 
@@ -99,6 +101,9 @@
     var carMarker = null;
     var routeLine = L.polyline([], { color: '#00D4FF', weight: 4, opacity: 0.9 }).addTo(map);
     var activeSource = null;
+    var pollTimer = null;
+    var currentCode = '';
+    var seenTimestamps = {};
     var points = [];
     var photos = [];
 
@@ -117,36 +122,66 @@
       startTracking(code);
     }
 
-    function startTracking(code) {
-      if (activeSource) { activeSource.close(); activeSource = null; }
-      points = [];
-      photos = [];
-      routeLine.setLatLngs([]);
-      document.getElementById('codeInput').value = code;
-      document.getElementById('liveTxt').textContent = 'Conectando ao carro (' + code + ')...';
+    function showNotice(msg) {
+      var el = document.getElementById('gpsNotice');
+      if (!el) return;
+      if (msg) { el.textContent = msg; el.style.display = 'block'; }
+      else { el.style.display = 'none'; }
+    }
 
-      var topic = 'regiscar_trk_' + encodeURIComponent(code);
-      // 1. Fetch last 12h history first
-      fetch('https://ntfy.sh/' + topic + '/json?poll=1&since=12h')
+    function pollLatestNow() {
+      if (!currentCode) return;
+      var topic = 'regiscar_trk_' + encodeURIComponent(currentCode);
+      fetch('https://ntfy.sh/' + topic + '/json?poll=1&since=12h&_=' + Date.now(), { cache: 'no-store' })
         .then(function (r) { return r.text(); })
         .then(function (txt) {
           var lines = txt.split('\n');
+          var validCount = 0;
           lines.forEach(function (ln) {
             if (!ln.trim()) return;
             try {
               var ev = JSON.parse(ln);
-              if (ev && ev.event === 'message' && ev.message) ingestTelemetry(ev.message);
+              if (ev && ev.event === 'message' && ev.message) {
+                if (ingestTelemetry(ev.message)) validCount++;
+              }
             } catch (e) {}
           });
-          document.getElementById('liveTxt').textContent = points.length
-            ? 'Conectado Ao Vivo • ' + points.length + ' ponto(s)'
-            : 'Online — aguardando próximo envio do carro...';
+          var geoPts = points.filter(function (p) { return Math.abs(p.lat) > 0.001 || Math.abs(p.lon) > 0.001; }).length;
+          if (geoPts > 0) {
+            document.getElementById('liveTxt').textContent = 'AO VIVO • ' + geoPts + ' ponto(s) GPS';
+          } else if (points.length > 0) {
+            document.getElementById('liveTxt').textContent = 'Central Online • Aguardando satélites GPS...';
+          } else {
+            document.getElementById('liveTxt').textContent = 'Online — aguardando envio da central...';
+            showNotice('Nenhum ponto recebido ainda para o código "' + currentCode + '". Verifique na central se o Wi-Fi/4G está conectado e se o Rastreador Ao Vivo está ativado.');
+          }
         })
         .catch(function () {
-          document.getElementById('liveTxt').textContent = 'Aguardando sinal do carro...';
+          document.getElementById('liveTxt').textContent = 'Reconectando ao servidor de sinal...';
         });
+    }
 
-      // 2. Subscribe to real-time SSE updates
+    function startTracking(code) {
+      if (activeSource) { activeSource.close(); activeSource = null; }
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      currentCode = code;
+      seenTimestamps = {};
+      points = [];
+      photos = [];
+      if (carMarker) { map.removeLayer(carMarker); carMarker = null; }
+      routeLine.setLatLngs([]);
+      showNotice('');
+      document.getElementById('codeInput').value = code;
+      document.getElementById('liveTxt').textContent = 'Conectando ao carro (' + code + ')...';
+
+      // 1. Fetch last 12h history immediately
+      pollLatestNow();
+
+      // 2. Fallback polling every 15s (keeps working on iOS Safari / Android Chrome 4G even if SSE drops!)
+      pollTimer = setInterval(pollLatestNow, 15000);
+
+      // 3. Subscribe to real-time SSE updates for instant push
+      var topic = 'regiscar_trk_' + encodeURIComponent(code);
       try {
         activeSource = new EventSource('https://ntfy.sh/' + topic + '/sse');
         activeSource.onmessage = function (ev) {
@@ -154,7 +189,6 @@
             var outer = JSON.parse(ev.data);
             if (outer && outer.message) {
               ingestTelemetry(outer.message);
-              document.getElementById('liveTxt').textContent = 'AO VIVO • Atualizado agora';
             }
           } catch (e) {}
         };
@@ -163,8 +197,12 @@
 
     function ingestTelemetry(rawMsg) {
       var d;
-      try { d = JSON.parse(rawMsg); } catch (e) { return; }
-      if (typeof d.lat !== 'number' || typeof d.lon !== 'number') return;
+      try { d = JSON.parse(rawMsg); } catch (e) { return false; }
+      if (typeof d.lat !== 'number' || typeof d.lon !== 'number') return false;
+
+      var dedupeKey = String(d.t || '') + '_' + d.lat + '_' + d.lon;
+      if (seenTimestamps[dedupeKey]) return false;
+      seenTimestamps[dedupeKey] = true;
 
       points.push(d);
       if (d.photo) photos.unshift({ photo: d.photo, time: d.time || '', spd: d.spd || 0, lat: d.lat, lon: d.lon });
@@ -183,16 +221,27 @@
         routeLine.addLatLng(ll);
         document.getElementById('btnMaps').href = 'https://maps.google.com/?q=' + d.lat + ',' + d.lon;
         document.getElementById('btnWaze').href = 'https://waze.com/ul?ll=' + d.lat + ',' + d.lon + '&navigate=yes';
+        if (d.cachedGps) {
+          showNotice('📍 Exibindo última posição GPS gravada antes de entrar em local coberto (' + (d.time || '') + '). Assim que o carro sair para céu aberto, o mapa atualiza automaticamente.');
+        } else {
+          showNotice('');
+        }
+        document.getElementById('liveTxt').textContent = 'AO VIVO • Atualizado às ' + (d.time || 'agora');
+      } else {
+        showNotice('📡 Central conectada às ' + (d.time || 'agora') + ', mas ainda sem sinal de satélite GPS (local coberto ou antena inicializando). Assim que o GPS fixar, a posição aparecerá automaticamente aqui!');
+        document.getElementById('liveTxt').textContent = 'Central Online • Aguardando sinal GPS';
       }
 
       document.getElementById('kCar').textContent = ((d.car || 'Veículo') + (d.plate ? ' • ' + d.plate : '')).trim();
       document.getElementById('kSpd').textContent = (d.spd || 0) + ' km/h';
       document.getElementById('kOdo').textContent = (d.odo || 0) + ' km';
       document.getElementById('kTime').textContent = d.time || 'Agora';
-      document.getElementById('kPts').textContent = String(points.length);
+      var geoPts = points.filter(function (p) { return Math.abs(p.lat) > 0.001 || Math.abs(p.lon) > 0.001; }).length;
+      document.getElementById('kPts').textContent = String(geoPts);
 
       renderPhotos();
       renderLog();
+      return true;
     }
 
     function renderPhotos() {
@@ -211,13 +260,19 @@
     function renderLog() {
       var tb = document.getElementById('logBody');
       tb.innerHTML = '';
-      points.slice().reverse().slice(0, 30).forEach(function (p) {
+      var validPoints = points.filter(function (p) { return Math.abs(p.lat) > 0.001 || Math.abs(p.lon) > 0.001; });
+      if (!validPoints.length) {
+        tb.innerHTML = '<tr><td colspan="5" style="color:var(--muted);">Central conectada — aguardando primeira coordenada GPS válida...</td></tr>';
+        return;
+      }
+      validPoints.slice().reverse().slice(0, 30).forEach(function (p) {
         var tr = document.createElement('tr');
         var maps = 'https://maps.google.com/?q=' + p.lat + ',' + p.lon;
+        var st = p.cachedGps ? '📡 Último GPS salvo' : (p.moving ? '🚗 Em movimento' : '🅿 Estacionado');
         tr.innerHTML = '<td>' + (p.time || '') + '</td>'
           + '<td>' + p.lat.toFixed(5) + ', ' + p.lon.toFixed(5) + '</td>'
           + '<td><strong>' + (p.spd || 0) + ' km/h</strong></td>'
-          + '<td>' + (p.moving ? '🚗 Em movimento' : '🅿 Estacionado') + '</td>'
+          + '<td>' + st + '</td>'
           + '<td><a style="color:#00D4FF" target="_blank" href="' + maps + '">Mapa ↗</a></td>';
         tb.appendChild(tr);
       });

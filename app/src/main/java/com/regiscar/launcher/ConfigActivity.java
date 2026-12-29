@@ -873,12 +873,34 @@ public class ConfigActivity extends Activity {
                 v.ownerEmail = etOwnerEmail.getText().toString().trim();
                 v.ownerWhatsApp = etOwnerWhats.getText().toString().trim();
                 store.saveVehicle(v);
-                Toast.makeText(ConfigActivity.this,
-                        v.trackerEnabled ? "Rastreamento Online ATIVADO!" : "Rastreamento Online pausado.",
-                        Toast.LENGTH_SHORT).show();
+                if (v.trackerEnabled) {
+                    Toast.makeText(ConfigActivity.this, "Ativando Rastreador Ao Vivo e enviando posição GPS agora...", Toast.LENGTH_SHORT).show();
+                    trackerManager.enableAndPublishNow(new VehicleTrackerManager.ActionCallback() {
+                        @Override public void onDone(final boolean ok, final String msg, File f) {
+                            uiHandler.post(new Runnable() {
+                                @Override public void run() {
+                                    Toast.makeText(ConfigActivity.this, msg, Toast.LENGTH_LONG).show();
+                                    if (activeTab == TAB_VEHICLE) selectTab(TAB_VEHICLE);
+                                }
+                            });
+                        }
+                    });
+                } else {
+                    trackerManager.stopPeriodicTracking();
+                    Toast.makeText(ConfigActivity.this, "Rastreamento Online pausado.", Toast.LENGTH_SHORT).show();
+                    selectTab(TAB_VEHICLE);
+                }
             }
         });
         trkCard.addView(cbTrkOn);
+
+        TextView tvTrkLiveStatus = new TextView(this);
+        tvTrkLiveStatus.setText((v.trackerEnabled ? "🟢 ATIVO (" + v.trackerIntervalSec + "s) • " : "⚪ Pausado • ") + trackerManager.getLastStatusText());
+        tvTrkLiveStatus.setTextColor(v.trackerEnabled ? Color.parseColor("#2EE59D") : palette.textSecondary);
+        tvTrkLiveStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvTrkLiveStatus.setTypeface(null, Typeface.BOLD);
+        tvTrkLiveStatus.setPadding(dp(4), dp(2), 0, dp(6));
+        trkCard.addView(tvTrkLiveStatus);
 
         final CheckBox cbTrkMail = new CheckBox(this);
         cbTrkMail.setText("Enviar relatório automático por e-mail ao finalizar cada trajeto");
@@ -937,6 +959,9 @@ public class ConfigActivity extends Activity {
                 @Override public void onClick(View vw) {
                     v.trackerIntervalSec = sec;
                     store.saveVehicle(v);
+                    if (v.trackerEnabled) {
+                        trackerManager.startPeriodicTracking();
+                    }
                     selectTab(TAB_VEHICLE);
                 }
             });
@@ -971,11 +996,20 @@ public class ConfigActivity extends Activity {
         bQrWeb.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         bQrWeb.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View vw) {
-                double[] pos = readBestLastGps();
-                trackerManager.publishTelemetryAsync(v, pos[0], pos[1], 0, 0f, 0, 0, null, null);
+                v.trackerEnabled = true;
+                v.ownerEmail = etOwnerEmail.getText().toString().trim();
+                v.ownerWhatsApp = etOwnerWhats.getText().toString().trim();
+                store.saveVehicle(v);
+                trackerManager.enableAndPublishNow(new VehicleTrackerManager.ActionCallback() {
+                    @Override public void onDone(final boolean ok, final String msg, File f) {
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() { Toast.makeText(ConfigActivity.this, msg, Toast.LENGTH_LONG).show(); }
+                        });
+                    }
+                });
                 String url = trackerManager.getWebTrackerUrl(v);
                 showGitHubQrDialog("Rastreador Ao Vivo no Navegador do Celular",
-                        "Escaneie este QR Code no celular para acompanhar o carro ao vivo (mapa, velocidade e fotos das câmeras) sem servidor próprio!\nLink: " + url,
+                        "Rastreador ATIVADO (envio imediato + a cada " + v.trackerIntervalSec + "s)! Escaneie no celular para acompanhar mapa, velocidade e fotos das câmeras ao vivo.\nLink: " + url,
                         url);
             }
         });
@@ -1329,9 +1363,26 @@ public class ConfigActivity extends Activity {
         bOpenTrack.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View vw) {
                 TripComputerStore.VehicleProfile vp = store.loadVehicle();
+                vp.trackerEnabled = true;
+                if (vp.trackerIntervalSec < 15) vp.trackerIntervalSec = 30;
+                store.saveVehicle(vp);
+                Toast.makeText(ConfigActivity.this,
+                        "Ativando Rastreador Ao Vivo (a cada " + vp.trackerIntervalSec + "s) e enviando GPS agora...",
+                        Toast.LENGTH_SHORT).show();
+                trackerManager.enableAndPublishNow(new VehicleTrackerManager.ActionCallback() {
+                    @Override public void onDone(final boolean ok, final String msg, File f) {
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                Toast.makeText(ConfigActivity.this, msg, Toast.LENGTH_LONG).show();
+                                if (activeTab == TAB_REPORTS) selectTab(TAB_REPORTS);
+                            }
+                        });
+                    }
+                });
                 String url = trackerManager.getWebTrackerUrl(vp);
-                showGitHubQrDialog("Rastreador Ao Vivo no Navegador",
-                        "Escaneie no celular para acompanhar o carro em tempo real (sem servidor próprio)!\n" + url,
+                showGitHubQrDialog("Rastreador Ao Vivo no Navegador (" + vp.trackerIntervalSec + "s)",
+                        "Rastreador ATIVADO! A posição GPS foi enviada agora e continuará sendo registrada e atualizada a cada "
+                                + vp.trackerIntervalSec + " segundos automaticamente.\nEscaneie no celular para ver no mapa:\n" + url,
                         url);
             }
         });
@@ -1339,7 +1390,75 @@ public class ConfigActivity extends Activity {
         body.addView(repActRow);
 
         TripComputerStore.ConsumptionSummary sum = store.computeSummary();
-        TripComputerStore.VehicleProfile v = store.loadVehicle();
+        final TripComputerStore.VehicleProfile v = store.loadVehicle();
+
+        // Live Tracker Quick Status & Control Strip right inside Trajetos e Relatórios!
+        LinearLayout trkStrip = new LinearLayout(this);
+        trkStrip.setOrientation(LinearLayout.HORIZONTAL);
+        trkStrip.setGravity(Gravity.CENTER_VERTICAL);
+        trkStrip.setPadding(dp(12), dp(8), dp(10), dp(8));
+        trkStrip.setBackground(makeRounded(palette.cardBg,
+                v.trackerEnabled ? Color.parseColor("#2EE59D") : palette.cardStroke, 12, 1));
+        LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tsLp.topMargin = dp(8);
+        trkStrip.setLayoutParams(tsLp);
+
+        TextView tvTrkBar = new TextView(this);
+        tvTrkBar.setText(v.trackerEnabled
+                ? ("🟢 Rastreador Ao Vivo ATIVO (a cada " + v.trackerIntervalSec + "s)\n" + trackerManager.getLastStatusText())
+                : "⚪ Rastreador Ao Vivo desativado • Toque em \"Ativar 30s\" ou \"Rastreador Ao Vivo (QR)\" para enviar GPS");
+        tvTrkBar.setTextColor(v.trackerEnabled ? Color.parseColor("#2EE59D") : palette.textSecondary);
+        tvTrkBar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvTrkBar.setTypeface(null, Typeface.BOLD);
+        tvTrkBar.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        trkStrip.addView(tvTrkBar);
+
+        Button bSendNow = makeBtn(v.trackerEnabled ? "📡 Enviar Agora" : "▶ Ativar (30s)",
+                v.trackerEnabled ? palette.accent : Color.parseColor("#2EE59D"),
+                Color.parseColor("#0A0E14"));
+        bSendNow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bSendNow.setPadding(dp(12), 0, dp(12), 0);
+        LinearLayout.LayoutParams snBarLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+        snBarLp.leftMargin = dp(8);
+        bSendNow.setLayoutParams(snBarLp);
+        bSendNow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                Toast.makeText(ConfigActivity.this, "Enviando coordenada GPS atual...", Toast.LENGTH_SHORT).show();
+                trackerManager.enableAndPublishNow(new VehicleTrackerManager.ActionCallback() {
+                    @Override public void onDone(final boolean ok, final String msg, File f) {
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                Toast.makeText(ConfigActivity.this, msg, Toast.LENGTH_LONG).show();
+                                if (activeTab == TAB_REPORTS) selectTab(TAB_REPORTS);
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        trkStrip.addView(bSendNow);
+
+        if (v.trackerEnabled) {
+            Button bPauseTrk = makeBtn("⏸ Pausar", palette.btnBg, Color.parseColor("#FF9500"));
+            bPauseTrk.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            bPauseTrk.setPadding(dp(10), 0, dp(10), 0);
+            LinearLayout.LayoutParams ptLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+            ptLp.leftMargin = dp(6);
+            bPauseTrk.setLayoutParams(ptLp);
+            bPauseTrk.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View vw) {
+                    v.trackerEnabled = false;
+                    store.saveVehicle(v);
+                    trackerManager.stopPeriodicTracking();
+                    Toast.makeText(ConfigActivity.this, "Rastreador Ao Vivo pausado.", Toast.LENGTH_SHORT).show();
+                    selectTab(TAB_REPORTS);
+                }
+            });
+            trkStrip.addView(bPauseTrk);
+        }
+        body.addView(trkStrip);
+
         Locale br = new Locale("pt", "BR");
 
         // 4 KPI Cards Row
@@ -4954,11 +5073,16 @@ public class ConfigActivity extends Activity {
     }
 
     private double[] readBestLastGps() {
+        if (trackerManager != null) {
+            double[] best = trackerManager.resolveBestGps();
+            return new double[]{best[0], best[1]};
+        }
         try {
             android.location.LocationManager lm = (android.location.LocationManager) getSystemService(Context.LOCATION_SERVICE);
             if (lm != null) {
                 android.location.Location loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER);
                 if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER);
+                if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.PASSIVE_PROVIDER);
                 if (loc != null) return new double[]{loc.getLatitude(), loc.getLongitude()};
             }
         } catch (Exception ignored) {}

@@ -1,6 +1,9 @@
 package com.regiscar.launcher;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -8,7 +11,14 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.SurfaceTexture;
 import android.hardware.Camera;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Build;
+import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.util.Base64;
 
@@ -32,6 +42,8 @@ import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -64,12 +76,42 @@ public class VehicleTrackerManager {
     private static VehicleTrackerManager instance;
     private final Context ctx;
     private final TripComputerStore store;
+    private final SharedPreferences gpsPrefs;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
+    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+    private ScheduledFuture<?> periodicFuture = null;
+    private int runningIntervalSec = 0;
+
+    private LocationManager bgLocManager;
+    private boolean bgLocListening = false;
 
     private volatile long lastPublishMs = 0L;
-    private volatile double lastPublishedLat = 0.0;
-    private volatile double lastPublishedLon = 0.0;
+    private volatile long lastGpsFixMs = 0L;
+    private volatile double lastKnownLat = 0.0;
+    private volatile double lastKnownLon = 0.0;
+    private volatile int lastKnownSpeedKmh = 0;
+    private volatile float lastKnownBearing = 0f;
+    private volatile double lastKnownTripKm = 0.0;
+    private volatile long lastKnownTripSec = 0L;
+    private volatile int publishedCount = 0;
     private volatile String lastStatusText = "Aguardando ativação ou sinal GPS";
+
+    private final LocationListener bgLocationListener = new LocationListener() {
+        @Override public void onLocationChanged(Location loc) {
+            if (loc == null) return;
+            double lat = loc.getLatitude();
+            double lon = loc.getLongitude();
+            if (Math.abs(lat) < 0.001 && Math.abs(lon) < 0.001) return;
+            int spd = loc.hasSpeed() ? Math.max(0, Math.round(loc.getSpeed() * 3.6f)) : lastKnownSpeedKmh;
+            if (spd < 2) spd = 0;
+            float brg = loc.hasBearing() ? loc.getBearing() : lastKnownBearing;
+            updateKnownGps(lat, lon, spd, brg, lastKnownTripKm, lastKnownTripSec);
+        }
+        @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+        @Override public void onProviderEnabled(String provider) {}
+        @Override public void onProviderDisabled(String provider) {}
+    };
 
     public static synchronized VehicleTrackerManager getInstance(Context ctx) {
         if (instance == null) {
@@ -81,15 +123,201 @@ public class VehicleTrackerManager {
     private VehicleTrackerManager(Context ctx) {
         this.ctx = ctx;
         this.store = new TripComputerStore(ctx);
+        this.gpsPrefs = ctx.getSharedPreferences("regiscar_tracker_gps", Context.MODE_PRIVATE);
+        this.lastKnownLat = Double.longBitsToDouble(gpsPrefs.getLong("lat", Double.doubleToRawLongBits(0.0)));
+        this.lastKnownLon = Double.longBitsToDouble(gpsPrefs.getLong("lon", Double.doubleToRawLongBits(0.0)));
+        this.lastGpsFixMs = gpsPrefs.getLong("ts", 0L);
+        this.bgLocManager = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
     }
 
     public String getWebTrackerUrl(TripComputerStore.VehicleProfile v) {
-        String code = (v != null && !TextUtils.isEmpty(v.trackerCode)) ? v.trackerCode.trim() : "demo";
+        String code = (v != null && !TextUtils.isEmpty(v.trackerCode)) ? v.trackerCode.trim() : "";
+        if (code.isEmpty()) {
+            TripComputerStore.VehicleProfile loaded = store.loadVehicle();
+            code = loaded.trackerCode;
+        }
         return WEB_TRACKER_BASE + "#id=" + code;
     }
 
     public String getLastStatusText() {
         return lastStatusText;
+    }
+
+    public int getPublishedCount() {
+        return publishedCount;
+    }
+
+    public boolean isPeriodicRunning() {
+        return periodicFuture != null && !periodicFuture.isCancelled() && !periodicFuture.isDone();
+    }
+
+    /** Records any valid GPS fix (from MainActivity or background listener) and persists it for garage fallback. */
+    public void updateKnownGps(double lat, double lon, int speedKmh, float bearing,
+                               double activeTripKm, long activeTripSec) {
+        if (Math.abs(lat) < 0.001 && Math.abs(lon) < 0.001) return;
+        lastKnownLat = lat;
+        lastKnownLon = lon;
+        lastKnownSpeedKmh = Math.max(0, speedKmh);
+        lastKnownBearing = bearing;
+        lastKnownTripKm = activeTripKm;
+        lastKnownTripSec = activeTripSec;
+        lastGpsFixMs = System.currentTimeMillis();
+        gpsPrefs.edit()
+                .putLong("lat", Double.doubleToRawLongBits(lat))
+                .putLong("lon", Double.doubleToRawLongBits(lon))
+                .putLong("ts", lastGpsFixMs)
+                .apply();
+    }
+
+    /** Returns {lat, lon, isCached(0 or 1)} checking live fix, all Android LocationProviders, and cached prefs. */
+    public double[] resolveBestGps() {
+        long now = System.currentTimeMillis();
+        if ((Math.abs(lastKnownLat) > 0.001 || Math.abs(lastKnownLon) > 0.001) && (now - lastGpsFixMs) < 120000L) {
+            return new double[]{lastKnownLat, lastKnownLon, 0.0};
+        }
+        try {
+            if (bgLocManager != null && (Build.VERSION.SDK_INT < 23
+                    || ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    || ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)) {
+                Location best = null;
+                String[] providers = new String[]{
+                        LocationManager.GPS_PROVIDER,
+                        LocationManager.NETWORK_PROVIDER,
+                        LocationManager.PASSIVE_PROVIDER
+                };
+                for (String prov : providers) {
+                    try {
+                        Location l = bgLocManager.getLastKnownLocation(prov);
+                        if (l != null && (Math.abs(l.getLatitude()) > 0.001 || Math.abs(l.getLongitude()) > 0.001)) {
+                            if (best == null || l.getTime() > best.getTime()) {
+                                best = l;
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                }
+                if (best != null) {
+                    int spd = best.hasSpeed() ? Math.max(0, Math.round(best.getSpeed() * 3.6f)) : 0;
+                    if (spd < 2) spd = 0;
+                    updateKnownGps(best.getLatitude(), best.getLongitude(), spd, best.getBearing(), lastKnownTripKm, lastKnownTripSec);
+                    return new double[]{best.getLatitude(), best.getLongitude(), 0.0};
+                }
+            }
+        } catch (Exception ignored) {}
+
+        if (Math.abs(lastKnownLat) > 0.001 || Math.abs(lastKnownLon) > 0.001) {
+            return new double[]{lastKnownLat, lastKnownLon, 1.0};
+        }
+        return new double[]{0.0, 0.0, 0.0};
+    }
+
+    private void ensureBackgroundGpsListening() {
+        mainHandler.post(new Runnable() {
+            @Override public void run() {
+                if (bgLocListening || bgLocManager == null) return;
+                try {
+                    if (Build.VERSION.SDK_INT >= 23
+                            && ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+                            && ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                        return;
+                    }
+                    if (bgLocManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                        bgLocManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000L, 0f, bgLocationListener, Looper.getMainLooper());
+                    }
+                    if (bgLocManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                        bgLocManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 15000L, 0f, bgLocationListener, Looper.getMainLooper());
+                    }
+                    try {
+                        bgLocManager.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 5000L, 0f, bgLocationListener, Looper.getMainLooper());
+                    } catch (Exception ignored) {}
+                    bgLocListening = true;
+                } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    private void stopBackgroundGpsListening() {
+        mainHandler.post(new Runnable() {
+            @Override public void run() {
+                if (!bgLocListening || bgLocManager == null) return;
+                try { bgLocManager.removeUpdates(bgLocationListener); } catch (Exception ignored) {}
+                bgLocListening = false;
+            }
+        });
+    }
+
+    /** Starts the continuous periodic GPS publisher (default every 30s) even while parked or using Waze/Spotify! */
+    public synchronized void startPeriodicTracking() {
+        TripComputerStore.VehicleProfile v = store.loadVehicle();
+        int intervalSec = Math.max(15, v.trackerIntervalSec > 0 ? v.trackerIntervalSec : 30);
+        if (isPeriodicRunning() && runningIntervalSec == intervalSec) {
+            ensureBackgroundGpsListening();
+            return;
+        }
+        stopPeriodicTracking();
+        runningIntervalSec = intervalSec;
+        ensureBackgroundGpsListening();
+        periodicFuture = scheduler.scheduleAtFixedRate(new Runnable() {
+            @Override public void run() {
+                try {
+                    TripComputerStore.VehicleProfile cur = store.loadVehicle();
+                    if (!cur.trackerEnabled) {
+                        stopPeriodicTracking();
+                        return;
+                    }
+                    double[] pos = resolveBestGps();
+                    boolean hasCoords = (Math.abs(pos[0]) > 0.001 || Math.abs(pos[1]) > 0.001);
+                    boolean isCached = pos[2] > 0.5;
+                    long now = System.currentTimeMillis();
+                    int spd = (now - lastGpsFixMs < 20000L) ? lastKnownSpeedKmh : 0;
+                    lastPublishMs = now;
+                    publishTelemetryBlocking(cur, pos[0], pos[1], spd, lastKnownBearing,
+                            lastKnownTripKm, lastKnownTripSec, null, isCached, !hasCoords);
+                } catch (Exception ignored) {}
+            }
+        }, intervalSec, intervalSec, TimeUnit.SECONDS);
+    }
+
+    public synchronized void stopPeriodicTracking() {
+        if (periodicFuture != null) {
+            periodicFuture.cancel(false);
+            periodicFuture = null;
+        }
+        runningIntervalSec = 0;
+        stopBackgroundGpsListening();
+    }
+
+    /**
+     * Activates live tracking, starts the 30-second periodic background loop,
+     * and IMMEDIATELY sends the current GPS coordinate (or waiting heartbeat if indoors)!
+     */
+    public void enableAndPublishNow(final ActionCallback cb) {
+        TripComputerStore.VehicleProfile v = store.loadVehicle();
+        v.trackerEnabled = true;
+        if (v.trackerIntervalSec < 15) v.trackerIntervalSec = 30;
+        store.saveVehicle(v);
+        startPeriodicTracking();
+
+        final TripComputerStore.VehicleProfile finalV = v;
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                double[] pos = resolveBestGps();
+                boolean hasCoords = (Math.abs(pos[0]) > 0.001 || Math.abs(pos[1]) > 0.001);
+                boolean isCached = pos[2] > 0.5;
+                lastPublishMs = System.currentTimeMillis();
+                boolean ok = publishTelemetryBlocking(finalV, pos[0], pos[1], lastKnownSpeedKmh,
+                        lastKnownBearing, lastKnownTripKm, lastKnownTripSec, null, isCached, !hasCoords);
+                String msg;
+                if (ok && hasCoords) {
+                    msg = String.format(Locale.US, "Posição enviada (%.5f, %.5f) • atualizando a cada %ds!",
+                            pos[0], pos[1], finalV.trackerIntervalSec);
+                } else if (ok) {
+                    msg = "Rastreador ATIVO (" + finalV.trackerIntervalSec + "s) — aguardando fixação de satélites GPS no carro...";
+                } else {
+                    msg = lastStatusText;
+                }
+                if (cb != null) cb.onDone(ok, msg, null);
+            }
+        });
     }
 
     public File getPhotosDir() {
@@ -114,20 +342,20 @@ public class VehicleTrackerManager {
         return list;
     }
 
-    /** Called continuously from MainActivity GPS listener — publishes automatically at configured interval! */
+    /** Called continuously from MainActivity GPS listener — updates live fix & publishes immediately on first fix! */
     public void onGpsUpdate(double lat, double lon, int speedKmh, float bearing,
                             double activeTripKm, long activeTripSec) {
         if (Math.abs(lat) < 0.001 && Math.abs(lon) < 0.001) return;
+        updateKnownGps(lat, lon, speedKmh, bearing, activeTripKm, activeTripSec);
         TripComputerStore.VehicleProfile v = store.loadVehicle();
         if (!v.trackerEnabled) return;
+        if (!isPeriodicRunning()) startPeriodicTracking();
 
         long now = System.currentTimeMillis();
-        long intervalMs = Math.max(20, v.trackerIntervalSec) * 1000L;
+        long intervalMs = Math.max(15, v.trackerIntervalSec) * 1000L;
         if (now - lastPublishMs < intervalMs) return;
 
         lastPublishMs = now;
-        lastPublishedLat = lat;
-        lastPublishedLon = lon;
         publishTelemetryAsync(v, lat, lon, speedKmh, bearing, activeTripKm, activeTripSec, null, null);
     }
 
@@ -139,11 +367,23 @@ public class VehicleTrackerManager {
                                       final ActionCallback cb) {
         bg.execute(new Runnable() {
             @Override public void run() {
-                boolean ok = publishTelemetryBlocking(v, lat, lon, speedKmh, bearing, tripKm, tripSec, optionalPhotoFile);
+                double useLat = lat;
+                double useLon = lon;
+                boolean isCached = false;
+                if (Math.abs(useLat) < 0.001 && Math.abs(useLon) < 0.001) {
+                    double[] best = resolveBestGps();
+                    useLat = best[0];
+                    useLon = best[1];
+                    isCached = best[2] > 0.5;
+                }
+                boolean hasCoords = (Math.abs(useLat) > 0.001 || Math.abs(useLon) > 0.001);
+                boolean ok = publishTelemetryBlocking(v, useLat, useLon, speedKmh, bearing, tripKm, tripSec,
+                        optionalPhotoFile, isCached, !hasCoords);
                 String msg = ok
-                        ? "Posição publicada no Rastreador Online (" + nowBr() + ")!"
-                        : "Sem internet no momento — posição mantida no histórico local.";
-                lastStatusText = msg;
+                        ? (hasCoords
+                            ? String.format(Locale.US, "Posição publicada (%.5f, %.5f) às %s!", useLat, useLon, nowBr())
+                            : "Central conectada às " + nowBr() + " — aguardando sinal GPS do carro.")
+                        : lastStatusText;
                 if (cb != null) cb.onDone(ok, msg, optionalPhotoFile);
             }
         });
@@ -152,7 +392,19 @@ public class VehicleTrackerManager {
     private boolean publishTelemetryBlocking(TripComputerStore.VehicleProfile v,
                                              double lat, double lon, int speedKmh, float bearing,
                                              double tripKm, long tripSec, File photoFile) {
-        if (v == null || TextUtils.isEmpty(v.trackerCode)) return false;
+        boolean hasCoords = (Math.abs(lat) > 0.001 || Math.abs(lon) > 0.001);
+        return publishTelemetryBlocking(v, lat, lon, speedKmh, bearing, tripKm, tripSec, photoFile, false, !hasCoords);
+    }
+
+    private boolean publishTelemetryBlocking(TripComputerStore.VehicleProfile v,
+                                             double lat, double lon, int speedKmh, float bearing,
+                                             double tripKm, long tripSec, File photoFile,
+                                             boolean cachedGps, boolean gpsWaiting) {
+        if (v == null) v = store.loadVehicle();
+        if (TextUtils.isEmpty(v.trackerCode)) {
+            v.trackerCode = TripComputerStore.generateRandomTrackerCode();
+            store.saveVehicle(v);
+        }
         HttpURLConnection conn = null;
         try {
             JSONObject o = new JSONObject();
@@ -168,6 +420,9 @@ public class VehicleTrackerManager {
             o.put("tripKm", Math.round(tripKm * 100.0) / 100.0);
             o.put("tripSec", tripSec);
             o.put("moving", speedKmh >= 4);
+            o.put("intervalSec", Math.max(15, v.trackerIntervalSec));
+            if (cachedGps) o.put("cachedGps", true);
+            if (gpsWaiting) o.put("gpsWaiting", true);
 
             if (photoFile != null && photoFile.exists()) {
                 String b64 = encodeCompactJpegBase64(photoFile, 320, 58);
@@ -176,27 +431,65 @@ public class VehicleTrackerManager {
                 }
             }
 
+            // Always persist valid coordinates to local trail log (/sdcard/RegisCar/tracker_log.jsonl)
+            if (!gpsWaiting) {
+                appendLocalTrackerLog(o);
+            }
+
             URL url = new URL("https://ntfy.sh/" + NTFY_TOPIC_PREFIX + v.trackerCode.trim());
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
-            conn.setConnectTimeout(9000);
-            conn.setReadTimeout(10000);
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(12000);
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "text/plain; charset=UTF-8");
             conn.setRequestProperty("Title", "REGISCAR GPS");
             conn.setRequestProperty("Priority", "2");
+            conn.setRequestProperty("User-Agent", "REGISCAR-Launcher/3.25");
             byte[] payload = o.toString().getBytes(StandardCharsets.UTF_8);
             OutputStream os = conn.getOutputStream();
             os.write(payload);
             os.flush();
             os.close();
             int code = conn.getResponseCode();
-            return code >= 200 && code < 300;
+            if (code >= 200 && code < 300) {
+                publishedCount++;
+                if (gpsWaiting) {
+                    lastStatusText = "Online (" + nowBr() + ") • aguardando satélites GPS (#" + publishedCount + ")";
+                } else {
+                    lastStatusText = String.format(Locale.US, "✓ Enviado às %s (%.5f, %.5f) • #%d",
+                            nowBr(), lat, lon, publishedCount);
+                }
+                return true;
+            } else if (code == 429) {
+                lastStatusText = "Limite diário do relay gratuito ntfy.sh atingido (HTTP 429) — tente intervalo maior (60s/3m).";
+                return false;
+            } else {
+                lastStatusText = "Falha HTTP " + code + " ao enviar posição para ntfy.sh.";
+                return false;
+            }
         } catch (Exception e) {
+            lastStatusText = "Sem internet no momento (" + (e.getClass().getSimpleName()) + ") — ponto salvo localmente.";
             return false;
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    private void appendLocalTrackerLog(JSONObject o) {
+        try {
+            File logFile = new File(store.getStorageDir(), "tracker_log.jsonl");
+            if (logFile.exists() && logFile.length() > 512 * 1024) {
+                // Keep log file compact (~512 KB max)
+                logFile.delete();
+            }
+            JSONObject lite = new JSONObject(o.toString());
+            lite.remove("photo");
+            FileOutputStream fos = new FileOutputStream(logFile, true);
+            fos.write((lite.toString() + "\n").getBytes(StandardCharsets.UTF_8));
+            fos.flush();
+            fos.close();
+        } catch (Exception ignored) {}
     }
 
     // ---- CAPTURE CAR CAMERA PHOTO (WITH SMART DVR FALLBACK) ----

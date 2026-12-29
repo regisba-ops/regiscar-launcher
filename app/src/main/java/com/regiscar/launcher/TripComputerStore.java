@@ -39,7 +39,7 @@ public class TripComputerStore {
         public boolean trackerEnabled = false;
         public boolean trackerAutoEmailTrip = false;
         public boolean trackerAutoPhoto = false;
-        public int trackerIntervalSec = 60;
+        public int trackerIntervalSec = 30;
     }
 
     public static String generateRandomTrackerCode() {
@@ -150,7 +150,11 @@ public class TripComputerStore {
     public VehicleProfile loadVehicle() {
         VehicleProfile v = new VehicleProfile();
         String raw = readText(getVehicleFile());
-        if (TextUtils.isEmpty(raw)) return v;
+        if (TextUtils.isEmpty(raw)) {
+            v.trackerCode = generateRandomTrackerCode();
+            saveVehicle(v);
+            return v;
+        }
         try {
             JSONObject o = new JSONObject(raw);
             v.model = o.optString("model", v.model);
@@ -166,7 +170,7 @@ public class TripComputerStore {
             v.trackerEnabled = o.optBoolean("trackerEnabled", false);
             v.trackerAutoEmailTrip = o.optBoolean("trackerAutoEmailTrip", false);
             v.trackerAutoPhoto = o.optBoolean("trackerAutoPhoto", false);
-            v.trackerIntervalSec = o.optInt("trackerIntervalSec", 60);
+            v.trackerIntervalSec = o.optInt("trackerIntervalSec", 30);
         } catch (Exception ignored) {
         }
         if (TextUtils.isEmpty(v.trackerCode)) {

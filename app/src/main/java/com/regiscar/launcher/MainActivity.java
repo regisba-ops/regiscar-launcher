@@ -502,6 +502,9 @@ public class MainActivity extends Activity {
         voiceAssistant = VoiceAssistant.getInstance(this);
         radarManager = RadarManager.getInstance(this);
         vehicleTracker = VehicleTrackerManager.getInstance(this);
+        if (tripStore.loadVehicle().trackerEnabled) {
+            vehicleTracker.startPeriodicTracking();
+        }
         automationManager = new AutomationManager(this);
         valetManager = new ValetModeManager(this);
         fontStyleManager = new FontStyleManager(this);
@@ -996,13 +999,19 @@ public class MainActivity extends Activity {
                     locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 1, gpsListener);
                     last = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
                 }
-                if (last == null && locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                    locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 50, gpsListener);
-                    last = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                    locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 20, gpsListener);
+                    if (last == null) last = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                }
+                if (last == null) {
+                    try { last = locationManager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER); } catch (Exception ignored) {}
                 }
                 if (last != null) {
                     lastGpsLat = last.getLatitude();
                     lastGpsLon = last.getLongitude();
+                    if (vehicleTracker != null) {
+                        vehicleTracker.updateKnownGps(lastGpsLat, lastGpsLon, 0, last.getBearing(), 0.0, 0L);
+                    }
                 }
             }
         } catch (Exception ignored) {}
