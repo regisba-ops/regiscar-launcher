@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory;
 import android.os.Environment;
 import android.util.LruCache;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -428,12 +429,34 @@ public class CarCatalog {
         try {
             String id = getSelectedCarId();
             List<CarModel> all = getAllCars();
+            exportFullCatalogSync(all);
             for (CarModel c : all) {
                 if (c.id.equals(id)) {
                     writeSelectedCarSync(c);
                     return;
                 }
             }
+        } catch (Exception ignored) {}
+    }
+
+    public void exportFullCatalogSync(List<CarModel> all) {
+        if (all == null || all.isEmpty()) return;
+        try {
+            File dir = new File(Environment.getExternalStorageDirectory(), "RegisCar");
+            if (!dir.exists()) dir.mkdirs();
+            JSONArray arr = new JSONArray();
+            for (CarModel c : all) {
+                JSONObject o = new JSONObject();
+                o.put("id", c.id);
+                o.put("name", c.name);
+                o.put("subtitle", c.subtitle);
+                o.put("paintColor", getCarColorId(c));
+                arr.put(o);
+            }
+            FileOutputStream fos = new FileOutputStream(new File(dir, "garage_catalog.json"));
+            fos.write(arr.toString().getBytes("UTF-8"));
+            fos.flush();
+            fos.close();
         } catch (Exception ignored) {}
     }
 
