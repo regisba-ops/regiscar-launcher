@@ -170,7 +170,7 @@ public class MainActivity extends Activity {
     private LinearLayout rootLayout;
     private LinearLayout tripBannerRow;
     private TextView tvTripBannerText, tvBordoPill;
-    private TextView tvClock, tvDate, tvWeather, tvThemeBtn, tvConfigBtn, tvQrBtn, tvValetBtn;
+    private TextView tvClock, tvDate, tvWeather, tvThemeBtn, tvUpdatesBtn, tvConfigBtn, tvQrBtn, tvValetBtn;
     private ValetModeManager valetManager;
     private FrameLayout valetOverlay;
     private TextView tvValetClock, tvValetCarMeta, tvValetPinDots, tvValetFeedback, tvValetLiveStats;
@@ -1407,12 +1407,19 @@ public class MainActivity extends Activity {
     }
 
     private void refreshConfigUpdateBadge() {
-        if (tvConfigBtn == null) return;
-        if (availableUpdateTag != null && !availableUpdateTag.isEmpty()) {
-            tvConfigBtn.setText("Config. • " + availableUpdateTag);
-            tvConfigBtn.setTextColor(Color.parseColor("#2EE59D"));
-            tvConfigBtn.setBackground(makeRounded(Color.parseColor("#0F2D24"), Color.parseColor("#2EE59D"), 14, 1));
-        } else {
+        boolean hasUpd = availableUpdateTag != null && !availableUpdateTag.isEmpty();
+        if (tvUpdatesBtn != null) {
+            if (hasUpd) {
+                tvUpdatesBtn.setText("Atualizar • " + availableUpdateTag);
+                tvUpdatesBtn.setTextColor(Color.parseColor("#2EE59D"));
+                tvUpdatesBtn.setBackground(makeRounded(Color.parseColor("#0F2D24"), Color.parseColor("#2EE59D"), 14, 1));
+            } else {
+                tvUpdatesBtn.setText("Atualizar");
+                tvUpdatesBtn.setTextColor(palette.accent);
+                tvUpdatesBtn.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 14, 1));
+            }
+        }
+        if (tvConfigBtn != null) {
             tvConfigBtn.setText("Config.");
             tvConfigBtn.setTextColor(palette.textPrimary);
             tvConfigBtn.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 14, 1));
@@ -1555,27 +1562,31 @@ public class MainActivity extends Activity {
         });
         updateBordoPill(0, 0, false);
 
+        tvUpdatesBtn = makeTopPill("Atualizar", palette.cardBg, palette.accent);
+        addMarginStart(tvUpdatesBtn, 6);
+        tvUpdatesBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openConfigScreen(ConfigActivity.TAB_UPDATES);
+            }
+        });
+
         tvConfigBtn = makeTopPill("Config.", palette.cardBg, palette.textPrimary);
         addMarginStart(tvConfigBtn, 6);
         tvConfigBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (availableUpdateTag != null && !availableUpdateTag.isEmpty()) {
-                    openConfigScreen(ConfigActivity.TAB_UPDATES);
-                } else {
-                    openConfigScreen(ConfigActivity.TAB_GARAGE);
-                }
+                openConfigScreen(ConfigActivity.TAB_GARAGE);
             }
         });
         refreshConfigUpdateBadge();
 
         tvDate = new TextView(this);
         tvDate.setTextColor(palette.textSecondary);
-        tvDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tvDate.setPadding(dp(10), 0, dp(8), 0);
+        tvDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 11 : 12);
+        tvDate.setPadding(dp(isPort ? 8 : 10), 0, dp(6), 0);
 
         tvClock = new TextView(this);
         tvClock.setTextColor(palette.textPrimary);
-        tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 20 : 24);
         tvClock.setTypeface(null, Typeface.BOLD);
 
         if (!isPort) {
@@ -1590,22 +1601,24 @@ public class MainActivity extends Activity {
             topBar.addView(tvWeather);
             topBar.addView(tvThemeBtn);
             topBar.addView(tvBordoPill);
+            topBar.addView(tvUpdatesBtn);
             topBar.addView(tvConfigBtn);
             topBar.addView(tvDate);
             topBar.addView(tvClock);
             rootLayout.addView(topBar);
         } else {
-            // Vertical (Tesla) Row 1: Brand + Manob. + Config. + Date + Clock
+            // Vertical (Tesla) Row 1: Brand + Manob. + Atualizar + Config. + Date + Clock
             View sp1 = new View(this);
             sp1.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
             topBar.addView(sp1);
             topBar.addView(tvValetBtn);
+            topBar.addView(tvUpdatesBtn);
             topBar.addView(tvConfigBtn);
             topBar.addView(tvDate);
             topBar.addView(tvClock);
             rootLayout.addView(topBar);
 
-            // Vertical (Tesla) Row 2: Scrollable Quick Pills bar (zero clipping!)
+            // Vertical (Tesla) Row 2: All Top System Controls visible & scrollable (zero clipping!)
             HorizontalScrollView topPillsScroll = new HorizontalScrollView(this);
             topPillsScroll.setHorizontalScrollBarEnabled(false);
             LinearLayout.LayoutParams tpsLp = new LinearLayout.LayoutParams(
@@ -1619,9 +1632,9 @@ public class MainActivity extends Activity {
             topRow2.addView(btnClearRam);
             topRow2.addView(btnPowerOff);
             topRow2.addView(tvQrBtn);
-            topRow2.addView(tvWeather);
             topRow2.addView(tvThemeBtn);
             topRow2.addView(tvBordoPill);
+            topRow2.addView(tvWeather);
             topPillsScroll.addView(topRow2);
             rootLayout.addView(topPillsScroll);
         }
@@ -1678,7 +1691,8 @@ public class MainActivity extends Activity {
         crLp.bottomMargin = dp(isPort ? 8 : 12);
         cardsRow.setLayoutParams(crLp);
 
-        final boolean isTwoCol = ThemeConfig.LAYOUT_2_CARDS.equals(themeConfig.getHomeLayout());
+        // In Vertical (Tesla) screens, ALWAYS use the spacious 2-division layout (Top: Car/GPS, Bottom: Audio or Video)!
+        final boolean isTwoCol = isPort || ThemeConfig.LAYOUT_2_CARDS.equals(themeConfig.getHomeLayout());
         dualCenterCardRef = null;
         dualRightCardRef = null;
         btnDualAudioTab = null;
@@ -1687,7 +1701,7 @@ public class MainActivity extends Activity {
         // --- CARD 1: SWITCHABLE CAR / WAZE / GOOGLE MAPS + SPEEDOMETER ---
         LinearLayout leftCard = makeDashCard();
         leftCard.setLayoutParams(isPort
-                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, isTwoCol ? 4.8f : 3.7f)
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 4.7f)
                 : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, isTwoCol ? 0.88f : 1f));
         leftCard.setGravity(Gravity.CENTER_HORIZONTAL);
 
@@ -1858,7 +1872,7 @@ public class MainActivity extends Activity {
         centerDisplayCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         FrameLayout logoFrame = new FrameLayout(this);
-        int logoBoxDp = isPort ? dp(70) : (isTwoCol ? dp(80) : dp(88));
+        int logoBoxDp = isPort ? dp(88) : (isTwoCol ? dp(80) : dp(88));
         LinearLayout.LayoutParams lfLp = new LinearLayout.LayoutParams(logoBoxDp, logoBoxDp);
         logoFrame.setLayoutParams(lfLp);
         logoFrame.setBackground(makeRounded(palette.cardBg, palette.accent, 16, 2));
@@ -2143,7 +2157,7 @@ public class MainActivity extends Activity {
 
             LinearLayout dualRightCard = makeDashCard();
             LinearLayout.LayoutParams drcLp = isPort
-                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 5.2f)
+                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 5.3f)
                     : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.12f);
             if (isPort) drcLp.topMargin = dp(8);
             else drcLp.leftMargin = dp(12);

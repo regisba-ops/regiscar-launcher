@@ -2282,48 +2282,61 @@ public class ConfigActivity extends Activity {
         }
         body.addView(oriRow);
 
-        // HOME LAYOUT SELECTOR (3 DIVISIONS vs 2 WIDE DIVISIONS)
+        // HOME LAYOUT SELECTOR (Horizontal allows 3 or 2 divisions; Vertical Tesla ALWAYS uses 2 divisions!)
+        boolean isPortNow = ScreenOrientationHelper.isPortrait(this);
         TextView tLay = new TextView(this);
-        tLay.setText("DIVISÃO DA TELA PRINCIPAL (PERSONALIZAÇÃO DO USUÁRIO)");
+        tLay.setText(isPortNow
+                ? "DIVISÃO DA TELA PRINCIPAL (MODO VERTICAL ESTILO TESLA)"
+                : "DIVISÃO DA TELA PRINCIPAL (PERSONALIZAÇÃO DO USUÁRIO)");
         tLay.setTextColor(palette.accent);
         tLay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tLay.setTypeface(null, Typeface.BOLD);
         tLay.setPadding(0, dp(12), 0, dp(8));
         body.addView(tLay);
 
-        LinearLayout layRow = new LinearLayout(this);
-        layRow.setOrientation(LinearLayout.HORIZONTAL);
-        layRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
-        boolean isTwoCol = ThemeConfig.LAYOUT_2_CARDS.equals(themeConfig.getHomeLayout());
+        if (isPortNow) {
+            TextView tvVertOnly2 = new TextView(this);
+            tvVertOnly2.setText("✓ Na tela Vertical (Estilo Tesla), a Tela Principal utiliza exclusivamente o layout de 2 Divisões (Superior: Carro / Velocímetro / GPS  •  Inferior: alternância rápida entre Áudio & Controles ou Vídeos & TV) para máximo aproveitamento vertical.");
+            tvVertOnly2.setTextColor(palette.textPrimary);
+            tvVertOnly2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tvVertOnly2.setPadding(dp(12), dp(10), dp(12), dp(10));
+            tvVertOnly2.setBackground(makeRounded(palette.bg, palette.accent, 12, 1));
+            body.addView(tvVertOnly2);
+        } else {
+            LinearLayout layRow = new LinearLayout(this);
+            layRow.setOrientation(LinearLayout.HORIZONTAL);
+            layRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+            boolean isTwoCol = ThemeConfig.LAYOUT_2_CARDS.equals(themeConfig.getHomeLayout());
 
-        Button bLay3 = makeBtn("3 Divisões (Clássico)\nCarro/GPS + Áudio + Vídeo",
-                !isTwoCol ? palette.accent : palette.btnBg, !isTwoCol ? onAccentText : palette.textPrimary);
-        bLay3.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        bLay3.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        bLay3.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                themeConfig.setHomeLayout(ThemeConfig.LAYOUT_3_CARDS);
-                Toast.makeText(ConfigActivity.this, "Layout salvo: 3 Divisões na Tela Principal!", Toast.LENGTH_SHORT).show();
-                selectTab(TAB_SYSTEM);
-            }
-        });
+            Button bLay3 = makeBtn("3 Divisões (Clássico)\nCarro/GPS + Áudio + Vídeo",
+                    !isTwoCol ? palette.accent : palette.btnBg, !isTwoCol ? onAccentText : palette.textPrimary);
+            bLay3.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            bLay3.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            bLay3.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    themeConfig.setHomeLayout(ThemeConfig.LAYOUT_3_CARDS);
+                    Toast.makeText(ConfigActivity.this, "Layout salvo: 3 Divisões na Tela Principal!", Toast.LENGTH_SHORT).show();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
 
-        Button bLay2 = makeBtn("2 Divisões (Amplo)\nCarro/GPS + Alternar Áudio / Vídeo",
-                isTwoCol ? palette.accent : palette.btnBg, isTwoCol ? onAccentText : palette.textPrimary);
-        bLay2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        LinearLayout.LayoutParams l2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        l2Lp.leftMargin = dp(10);
-        bLay2.setLayoutParams(l2Lp);
-        bLay2.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                themeConfig.setHomeLayout(ThemeConfig.LAYOUT_2_CARDS);
-                Toast.makeText(ConfigActivity.this, "Layout salvo: 2 Divisões Amplas na Tela Principal!", Toast.LENGTH_SHORT).show();
-                selectTab(TAB_SYSTEM);
-            }
-        });
-        layRow.addView(bLay3);
-        layRow.addView(bLay2);
-        body.addView(layRow);
+            Button bLay2 = makeBtn("2 Divisões (Amplo)\nCarro/GPS + Alternar Áudio / Vídeo",
+                    isTwoCol ? palette.accent : palette.btnBg, isTwoCol ? onAccentText : palette.textPrimary);
+            bLay2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams l2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            l2Lp.leftMargin = dp(10);
+            bLay2.setLayoutParams(l2Lp);
+            bLay2.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    themeConfig.setHomeLayout(ThemeConfig.LAYOUT_2_CARDS);
+                    Toast.makeText(ConfigActivity.this, "Layout salvo: 2 Divisões Amplas na Tela Principal!", Toast.LENGTH_SHORT).show();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            layRow.addView(bLay3);
+            layRow.addView(bLay2);
+            body.addView(layRow);
+        }
 
         // VALET MODE (MODO MANOBRISTA) SECTION
         TextView tVal = new TextView(this);
