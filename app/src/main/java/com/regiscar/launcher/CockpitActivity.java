@@ -662,6 +662,7 @@ public class CockpitActivity extends Activity {
         root.addView(bot);
 
         setContentView(root);
+        new FontStyleManager(this).applyToTree(root, palette != null && palette.isLight);
         updateClockAndTrip();
         updateGpsCard();
         updateVolumeUi();

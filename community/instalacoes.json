@@ -1,0 +1,16 @@
+{
+  "projeto": "REGISCAR Launcher",
+  "descricao": "Lista publica de instalacoes registradas da REGISCAR Launcher (exibe motorista, veiculo e versao informados voluntariamente).",
+  "atualizado_em": "2026-12-29",
+  "instalacoes": [
+    {
+      "install_id": "REGIS-CRIADOR-01",
+      "motorista": "Ricardo Régis",
+      "veiculo": "Honda Fit 2007 Grafite",
+      "versao": "v3.23.0",
+      "tela": "Horizontal / Vertical",
+      "apps": "Launcher, Rádio, Player, 360, Fone",
+      "data": "2026-12-29"
+    }
+  ]
+}

@@ -54,6 +54,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -117,7 +118,12 @@ public class MainActivity extends Activity {
         }
     };
     private String lastAppliedVisualKey = "";
+    private String lastAppliedFontKey = "";
     private String availableUpdateTag = "";
+    private FontStyleManager fontStyleManager;
+    private DriverProfileManager driverProfileManager;
+    private CommunityManager communityManager;
+    private boolean suitePromptCheckedThisSession = false;
 
     // Live state from RegisCar Player (direct IPC without notification access)
     private String rpTitle = "";
@@ -171,6 +177,7 @@ public class MainActivity extends Activity {
     private LinearLayout tripBannerRow;
     private TextView tvTripBannerText, tvBordoPill;
     private TextView tvClock, tvDate, tvWeather, tvThemeBtn, tvUpdatesBtn, tvConfigBtn, tvQrBtn, tvValetBtn;
+    private LinearLayout driverProfilePill;
     private ValetModeManager valetManager;
     private FrameLayout valetOverlay;
     private TextView tvValetClock, tvValetCarMeta, tvValetPinDots, tvValetFeedback, tvValetLiveStats;
@@ -492,6 +499,10 @@ public class MainActivity extends Activity {
         vehicleTracker = VehicleTrackerManager.getInstance(this);
         automationManager = new AutomationManager(this);
         valetManager = new ValetModeManager(this);
+        fontStyleManager = new FontStyleManager(this);
+        driverProfileManager = new DriverProfileManager(this);
+        communityManager = new CommunityManager(this);
+        lastAppliedFontKey = fontStyleManager.getStateSignature();
         if (automationManager.isBootKeepLauncherEnabled()) {
             startBootAccGuardWindow("LAUNCHER_START");
         }
@@ -574,6 +585,16 @@ public class MainActivity extends Activity {
             }
         }, 2500);
         scheduleStartupAutomationsIfNeeded();
+        uiHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                showSuiteAppsInstallPromptIfNeeded();
+            }
+        }, 1800);
+        uiHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                syncInstallationOnStartupAsync();
+            }
+        }, 3500);
     }
 
     @Override
@@ -597,12 +618,16 @@ public class MainActivity extends Activity {
         ScreenOrientationHelper.applyToActivity(this);
         mainActivityInForeground = true;
         String curKey = themeConfig != null ? themeConfig.getEffectiveStateKey() : "";
-        if (themeConfig != null && !curKey.equals(lastAppliedVisualKey)) {
+        String curFontKey = fontStyleManager != null ? fontStyleManager.getStateSignature() : "";
+        if ((themeConfig != null && !curKey.equals(lastAppliedVisualKey))
+                || (fontStyleManager != null && !curFontKey.equals(lastAppliedFontKey))) {
             lastAppliedVisualKey = curKey;
+            lastAppliedFontKey = curFontKey;
             buildDashboard();
         } else {
             applySelectedCar();
             applyCustomWallpaperIfPresent();
+            refreshDriverTopPill();
         }
         uiHandler.removeCallbacks(clockTicker);
         uiHandler.post(clockTicker);
@@ -1528,6 +1553,17 @@ public class MainActivity extends Activity {
         });
         refreshValetTopPill();
 
+        driverProfilePill = new LinearLayout(this);
+        driverProfilePill.setOrientation(LinearLayout.HORIZONTAL);
+        driverProfilePill.setGravity(Gravity.CENTER_VERTICAL);
+        driverProfilePill.setPadding(dp(8), dp(4), dp(10), dp(4));
+        driverProfilePill.setBackground(makeRounded(palette.cardBg, Color.parseColor("#2EE59D"), 14, 1));
+        addMarginStart(driverProfilePill, 6);
+        driverProfilePill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openQuickDriverProfileDialog(); }
+        });
+        refreshDriverTopPill();
+
         tvWeather = makeTopPill(weatherDisplay, palette.cardBg, palette.textPrimary);
         if (isPort) addMarginStart(tvWeather, 6);
         tvWeather.setOnClickListener(new View.OnClickListener() {
@@ -1596,6 +1632,7 @@ public class MainActivity extends Activity {
             topBar.addView(btnPowerOff);
             topBar.addView(tvQrBtn);
             topBar.addView(tvValetBtn);
+            topBar.addView(driverProfilePill);
             View sp1 = new View(this);
             sp1.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
             topBar.addView(sp1);
@@ -1630,6 +1667,7 @@ public class MainActivity extends Activity {
             topRow2.setOrientation(LinearLayout.HORIZONTAL);
             topRow2.setGravity(Gravity.CENTER_VERTICAL);
             topRow2.addView(btnScreenOff);
+            topRow2.addView(driverProfilePill);
             topRow2.addView(btnClearRam);
             topRow2.addView(btnPowerOff);
             topRow2.addView(tvQrBtn);
@@ -2220,6 +2258,8 @@ public class MainActivity extends Activity {
         rootLayout.addView(cardsRow);
 
         // 3. BOTTOM CUSTOMIZABLE DOCK BAR (3, 6, 9 or 12 slots + Todos Apps — evenly distributed!)
+        int iconScalePct = fontStyleManager != null ? fontStyleManager.getIconScalePct() : 100;
+        int dockHeightDp = iconScalePct >= 130 ? 96 : (iconScalePct >= 115 ? 90 : 84);
         dockRow = new LinearLayout(this);
         dockRow.setOrientation(LinearLayout.HORIZONTAL);
         dockRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -2231,7 +2271,7 @@ public class MainActivity extends Activity {
             dockScrollView.setFillViewport(true);
             dockScrollView.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 18, 1));
             dockScrollView.setLayoutParams(new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(84)));
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(dockHeightDp)));
             dockRow.setLayoutParams(new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             dockScrollView.addView(dockRow);
@@ -2239,7 +2279,7 @@ public class MainActivity extends Activity {
         } else {
             dockRow.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 18, 1));
             dockRow.setLayoutParams(new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(84)));
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(dockHeightDp)));
             rootLayout.addView(dockRow);
         }
 
@@ -2275,6 +2315,9 @@ public class MainActivity extends Activity {
         updateRadioWidget();
         updateVolumeLabel();
         rebuildDock();
+        if (fontStyleManager != null) {
+            fontStyleManager.applyToTree(rootLayout, palette != null && palette.isLight);
+        }
     }
 
     private void rebuildDock() {
@@ -2335,6 +2378,7 @@ public class MainActivity extends Activity {
             tv.setEllipsize(TextUtils.TruncateAt.END);
             tv.setGravity(Gravity.CENTER);
             tv.setPadding(dp(2), dp(2), dp(2), 0);
+            FontStyleManager.markAsIconLabel(tv);
             item.addView(tv);
 
             item.setOnClickListener(new View.OnClickListener() {
@@ -2379,12 +2423,16 @@ public class MainActivity extends Activity {
         gridSub.setSingleLine(true);
         gridSub.setGravity(Gravity.CENTER);
         gridSub.setPadding(dp(2), dp(2), dp(2), 0);
+        FontStyleManager.markAsIconLabel(gridSub);
         allBtn.addView(gridSub);
 
         allBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openAllAppsDrawer(); }
         });
         dockRow.addView(allBtn);
+        if (fontStyleManager != null) {
+            fontStyleManager.applyToTree(dockRow, palette != null && palette.isLight);
+        }
     }
 
     // ---- LEFT CARD (CAR / WAZE / MAPS) METHODS ----
@@ -4739,6 +4787,7 @@ public class MainActivity extends Activity {
                 tv.setSingleLine(true);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
                 tv.setPadding(0, dp(4), 0, 0);
+                FontStyleManager.markAsIconLabel(tv);
                 tile.addView(tv);
 
                 tile.setOnClickListener(new View.OnClickListener() {
@@ -4757,6 +4806,9 @@ public class MainActivity extends Activity {
         b.setTitle("Aplicativos Instalados (" + apps.size() + ")");
         b.setView(sv);
         b.setNegativeButton("Fechar", null);
+        if (fontStyleManager != null) {
+            fontStyleManager.applyToTree(container, palette != null && palette.isLight);
+        }
         dlgRef[0] = b.create();
         dlgRef[0].show();
     }
@@ -5710,6 +5762,335 @@ public class MainActivity extends Activity {
         if (raw instanceof Number) return ((Number) raw).intValue() != 0;
         String s = String.valueOf(raw).trim();
         return "1".equals(s) || "true".equalsIgnoreCase(s) || "on".equalsIgnoreCase(s);
+    }
+
+    // =========================================================================
+    // 1-TAP DRIVER PROFILES + SUITE APPS INSTALLER PROMPT + INSTALLATION SYNC
+    // =========================================================================
+    private void refreshDriverTopPill() {
+        if (driverProfilePill == null || driverProfileManager == null) return;
+        driverProfilePill.removeAllViews();
+        DriverProfileManager.DriverProfile active = driverProfileManager.getActiveProfile();
+        Bitmap av = driverProfileManager.loadDriverPhotoCircular(active, dp(20));
+        if (av != null) {
+            ImageView iv = new ImageView(this);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(20), dp(20));
+            ilp.rightMargin = dp(6);
+            iv.setLayoutParams(ilp);
+            iv.setImageBitmap(av);
+            driverProfilePill.addView(iv);
+        }
+        TextView tv = new TextView(this);
+        String nm = active != null ? active.name : "Perfil";
+        if (nm.length() > 12) nm = nm.substring(0, 12);
+        tv.setText((av == null ? "👤 " : "") + nm);
+        tv.setTextColor(Color.parseColor("#2EE59D"));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setSingleLine(true);
+        driverProfilePill.addView(tv);
+    }
+
+    private void openQuickDriverProfileDialog() {
+        if (driverProfileManager == null) return;
+        final List<DriverProfileManager.DriverProfile> all = driverProfileManager.getAllProfiles();
+        final String activeId = driverProfileManager.getActiveProfileId();
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(12), dp(16), dp(12));
+        root.setBackgroundColor(palette.bg);
+        sv.addView(root);
+
+        TextView sub = new TextView(this);
+        sub.setText("Toque em um motorista para trocar carro, tema, fontes, atalhos do dock e rádios favoritas em 1 toque:");
+        sub.setTextColor(palette.textSecondary);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        sub.setPadding(0, 0, 0, dp(10));
+        root.addView(sub);
+
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        for (final DriverProfileManager.DriverProfile prof : all) {
+            boolean isAct = prof.id.equals(activeId);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(makeRounded(
+                    isAct ? Color.parseColor("#0F2D24") : palette.cardBg,
+                    isAct ? Color.parseColor("#2EE59D") : palette.cardStroke,
+                    12, isAct ? 2 : 1));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = dp(8);
+            row.setLayoutParams(rlp);
+
+            Bitmap av = driverProfileManager.loadDriverPhotoCircular(prof, dp(48));
+            if (av != null) {
+                ImageView iv = new ImageView(this);
+                iv.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
+                iv.setImageBitmap(av);
+                row.addView(iv);
+            } else {
+                TextView ph = new TextView(this);
+                ph.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
+                ph.setGravity(Gravity.CENTER);
+                ph.setText("👤");
+                ph.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+                ph.setBackground(makeRounded(palette.btnBg, isAct ? Color.parseColor("#2EE59D") : palette.cardStroke, 24, 1));
+                row.addView(ph);
+            }
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            clp.leftMargin = dp(12);
+            col.setLayoutParams(clp);
+
+            TextView t1 = new TextView(this);
+            t1.setText(prof.name + (isAct ? "  ✓ ATIVO" : ""));
+            t1.setTextColor(isAct ? Color.parseColor("#2EE59D") : palette.textPrimary);
+            t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            t1.setTypeface(null, Typeface.BOLD);
+            col.addView(t1);
+
+            TextView t2 = new TextView(this);
+            t2.setText(driverProfileManager.describeProfile(prof));
+            t2.setTextColor(palette.textSecondary);
+            t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            col.addView(t2);
+            row.addView(col);
+
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    DriverProfileManager.DriverProfile activated = driverProfileManager.switchToProfile(prof.id);
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    lastAppliedVisualKey = themeConfig.getEffectiveStateKey();
+                    lastAppliedFontKey = fontStyleManager.getStateSignature();
+                    buildDashboard();
+                    Toast.makeText(MainActivity.this, "Perfil ativado: " + activated.name, Toast.LENGTH_SHORT).show();
+                    if (voiceAssistant != null && voiceAssistant.isEnabled()) {
+                        voiceAssistant.speakNow("Perfil " + activated.name + " ativado.", true);
+                    }
+                }
+            });
+            root.addView(row);
+        }
+
+        if (fontStyleManager != null) {
+            fontStyleManager.applyToTree(root, palette != null && palette.isLight);
+        }
+
+        dlgRef[0] = new AlertDialog.Builder(this)
+                .setTitle("👤 Perfis de Motorista (1 Toque)")
+                .setView(sv)
+                .setPositiveButton("Cadastrar / Editar Foto", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        openConfigScreen(ConfigActivity.TAB_SYSTEM);
+                    }
+                })
+                .setNegativeButton("Fechar", null)
+                .create();
+        dlgRef[0].show();
+    }
+
+    private void showSuiteAppsInstallPromptIfNeeded() {
+        if (suitePromptCheckedThisSession || isFinishing()) return;
+        suitePromptCheckedThisSession = true;
+        if (valetManager != null && valetManager.isActive()) return;
+
+        final android.content.SharedPreferences sp = getSharedPreferences("regiscar_onboarding", MODE_PRIVATE);
+        if (sp.getBoolean("suite_prompt_dismissed", false)) return;
+
+        final List<UpdateManager.AppTarget> missing = new ArrayList<>();
+        UpdateManager.AppTarget[] companions = new UpdateManager.AppTarget[]{
+                UpdateManager.TARGET_RADIO,
+                UpdateManager.TARGET_PLAYER,
+                UpdateManager.TARGET_CAM360,
+                UpdateManager.TARGET_FONE
+        };
+        for (UpdateManager.AppTarget t : companions) {
+            if (appRegistry != null && !appRegistry.isInstalled(t.packageName)) {
+                missing.add(t);
+            }
+        }
+        if (missing.isEmpty()) return;
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(12), dp(16), dp(12));
+        root.setBackgroundColor(palette.bg);
+        sv.addView(root);
+
+        TextView intro = new TextView(this);
+        intro.setText("Bem-vindo à REGISCAR Launcher! Detectamos que " + missing.size()
+                + " aplicativo(s) complementar(es) do ecossistema REGISCAR ainda não estão instalados nesta central. Deseja instalar agora?");
+        intro.setTextColor(palette.textPrimary);
+        intro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        intro.setPadding(0, 0, 0, dp(10));
+        root.addView(intro);
+
+        final TextView tvDlStatus = new TextView(this);
+        tvDlStatus.setTextColor(palette.accent);
+        tvDlStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvDlStatus.setVisibility(View.GONE);
+        root.addView(tvDlStatus);
+
+        final ProgressBar pbDl = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pbDl.setMax(100);
+        pbDl.setVisibility(View.GONE);
+        root.addView(pbDl);
+
+        for (final UpdateManager.AppTarget t : companions) {
+            boolean installed = appRegistry != null && appRegistry.isInstalled(t.packageName);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.setBackground(makeRounded(palette.cardBg, installed ? Color.parseColor("#2EE59D") : palette.cardStroke, 10, 1));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = dp(8);
+            row.setLayoutParams(rlp);
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView t1 = new TextView(this);
+            t1.setText(t.displayName);
+            t1.setTextColor(palette.textPrimary);
+            t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            t1.setTypeface(null, Typeface.BOLD);
+            info.addView(t1);
+
+            TextView t2 = new TextView(this);
+            t2.setText(describeSuiteApp(t.id));
+            t2.setTextColor(palette.textSecondary);
+            t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            info.addView(t2);
+            row.addView(info);
+
+            if (installed) {
+                TextView ok = new TextView(this);
+                ok.setText("✓ Instalado");
+                ok.setTextColor(Color.parseColor("#2EE59D"));
+                ok.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                ok.setTypeface(null, Typeface.BOLD);
+                ok.setPadding(dp(8), dp(4), dp(4), dp(4));
+                row.addView(ok);
+            } else {
+                Button bInst = makeCompactBtn("⬇ Instalar", palette.accent, palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14"));
+                bInst.setLayoutParams(new LinearLayout.LayoutParams(dp(100), dp(36)));
+                bInst.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        pbDl.setVisibility(View.VISIBLE);
+                        pbDl.setProgress(0);
+                        tvDlStatus.setVisibility(View.VISIBLE);
+                        tvDlStatus.setText("Buscando última versão de " + t.displayName + " no GitHub...");
+                        bg.execute(new Runnable() {
+                            @Override public void run() {
+                                List<UpdateManager.ReleaseInfo> rels = updateManager.fetchReleasesForTarget(t);
+                                if (rels == null || rels.isEmpty()) {
+                                    uiHandler.post(new Runnable() {
+                                        @Override public void run() {
+                                            pbDl.setVisibility(View.GONE);
+                                            tvDlStatus.setText("Sem conexão com o GitHub para " + t.displayName + ". Tente pela aba Atualizar.");
+                                        }
+                                    });
+                                    return;
+                                }
+                                final UpdateManager.ReleaseInfo latest = rels.get(0);
+                                final File apk = updateManager.downloadApk(latest, new UpdateManager.DownloadProgressListener() {
+                                    @Override public void onProgress(final int pct, long dl, long tot) {
+                                        uiHandler.post(new Runnable() {
+                                            @Override public void run() {
+                                                if (pct >= 0) pbDl.setProgress(pct);
+                                                tvDlStatus.setText("Baixando " + t.displayName + " " + latest.tagName + " (" + Math.max(0, pct) + "%)...");
+                                            }
+                                        });
+                                    }
+                                });
+                                uiHandler.post(new Runnable() {
+                                    @Override public void run() {
+                                        pbDl.setVisibility(View.GONE);
+                                        if (apk == null) {
+                                            tvDlStatus.setText("Erro ao baixar " + t.displayName + ": " + updateManager.getLastError());
+                                            return;
+                                        }
+                                        tvDlStatus.setText("Download pronto! Abrindo instalador de " + t.displayName + "...");
+                                        if (!updateManager.canInstallPackages(MainActivity.this)) {
+                                            Toast.makeText(MainActivity.this, "Ative 'Permitir desta fonte' e toque em Instalar novamente.", Toast.LENGTH_LONG).show();
+                                            updateManager.openUnknownSourcesSettings(MainActivity.this);
+                                        } else {
+                                            updateManager.launchApkInstaller(MainActivity.this, apk);
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                    }
+                });
+                row.addView(bInst);
+            }
+            root.addView(row);
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("Instalar Aplicativos do Sistema REGISCAR?")
+                .setView(sv)
+                .setPositiveButton("Abrir Central de Apps", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        openConfigScreen(ConfigActivity.TAB_UPDATES);
+                    }
+                })
+                .setNeutralButton("Lembrar Depois", null)
+                .setNegativeButton("Não Perguntar Mais", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        sp.edit().putBoolean("suite_prompt_dismissed", true).apply();
+                    }
+                })
+                .show();
+    }
+
+    private static String describeSuiteApp(String id) {
+        if ("radio".equals(id)) return "Rádio FM/AM com logomarcas automáticas + Web Rádio Brasil";
+        if ("player".equals(id)) return "Player MP3/USB por pastas com capas e letras online";
+        if ("cam360".equals(id)) return "Câmeras 360° + carro 3D sincronizado com a Garagem";
+        if ("fone".equals(id)) return "Telefone Bluetooth com discador, contatos e histórico";
+        return "Aplicativo oficial do ecossistema REGISCAR";
+    }
+
+    private void syncInstallationOnStartupAsync() {
+        if (communityManager == null) return;
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                String drv = driverProfileManager != null ? driverProfileManager.getActiveProfile().name : "";
+                String veh = "";
+                if (tripStore != null) {
+                    TripComputerStore.VehicleProfile vp = tripStore.loadVehicle();
+                    if (vp != null && !TextUtils.isEmpty(vp.model)) {
+                        veh = vp.model + (!TextUtils.isEmpty(vp.year) ? (" " + vp.year) : "");
+                    }
+                }
+                if (TextUtils.isEmpty(veh) && carCatalog != null) {
+                    CarCatalog.CarModel cm = carCatalog.getSelectedCar();
+                    if (cm != null) veh = cm.name;
+                }
+                String ver = updateManager != null ? ("v" + updateManager.getInstalledVersionName()) : "v3.23.0";
+                String scr = ScreenOrientationHelper.isPortrait(MainActivity.this) ? "Vertical (Tesla)" : "Horizontal";
+                StringBuilder apps = new StringBuilder("Launcher");
+                if (appRegistry != null) {
+                    if (appRegistry.isInstalled("com.lelong.k4811.radio")) apps.append(", Rádio");
+                    if (appRegistry.isInstalled("com.regiscar.player")) apps.append(", Player");
+                    if (appRegistry.isInstalled("com.regiscar.cam360")) apps.append(", 360");
+                    if (appRegistry.isInstalled("com.regiscar.fone")) apps.append(", Fone");
+                }
+                communityManager.syncInstallationIfChanged(drv, veh, ver, scr, apps.toString(), false);
+            }
+        });
     }
 
     private int dp(int val) { return Math.round(val * getResources().getDisplayMetrics().density); }

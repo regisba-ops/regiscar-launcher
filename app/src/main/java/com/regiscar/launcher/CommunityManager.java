@@ -50,6 +50,9 @@ public class CommunityManager {
     public static final String GITHUB_REPO = "regisba-ops/regiscar-launcher";
     private static final String SUPPORTERS_RAW_URL =
             "https://raw.githubusercontent.com/" + GITHUB_REPO + "/main/community/apoiadores.json";
+    private static final String INSTALLATIONS_RAW_URL =
+            "https://raw.githubusercontent.com/" + GITHUB_REPO + "/main/community/instalacoes.json";
+    private static final String INSTALL_PREFS = "regiscar_install_registry";
 
     public static class SubmitResult {
         public final boolean emailed;
@@ -74,6 +77,27 @@ public class CommunityManager {
             this.name = name;
             this.date = date;
             this.fromGitHub = fromGitHub;
+        }
+    }
+
+    public static class InstallationRecord {
+        public final String installId;
+        public final String driverName;
+        public final String vehicle;
+        public final String version;
+        public final String screen;
+        public final String apps;
+        public final String date;
+
+        public InstallationRecord(String installId, String driverName, String vehicle,
+                                  String version, String screen, String apps, String date) {
+            this.installId = installId;
+            this.driverName = driverName;
+            this.vehicle = vehicle;
+            this.version = version;
+            this.screen = screen;
+            this.apps = apps;
+            this.date = date;
         }
     }
 
@@ -217,6 +241,116 @@ public class CommunityManager {
                 ? "Obrigado, " + cleanName + "! Seu nome foi adicionado e enviado para a lista de apoiadores!"
                 : "Obrigado, " + cleanName + "! Seu nome já aparece no mural local. Escaneie o QR Code para publicar no GitHub!";
         return new SubmitResult(sent, savedLocal, msg, ghUrl);
+    }
+
+    // =========================================================================
+    // 2B. INSTALLATION REGISTRY (TRACK INSTALLATIONS + DRIVER & VEHICLE IN GITHUB)
+    // =========================================================================
+    public String getOrCreateInstallId() {
+        android.content.SharedPreferences p = ctx.getSharedPreferences(INSTALL_PREFS, Context.MODE_PRIVATE);
+        String id = p.getString("install_id", "");
+        if (TextUtils.isEmpty(id)) {
+            String rand = Long.toHexString(System.currentTimeMillis() ^ (long) (Math.random() * 99999999L)).toUpperCase(Locale.US);
+            if (rand.length() > 8) rand = rand.substring(rand.length() - 8);
+            id = "RC-" + rand;
+            p.edit().putString("install_id", id).apply();
+        }
+        return id;
+    }
+
+    public String buildInstallationGitHubUrl(String driverName, String vehicleInfo, String launcherVersion, String screenDesc, String appsSummary) {
+        String id = getOrCreateInstallId();
+        String drv = safeTrim(driverName);
+        if (drv.isEmpty()) drv = "Não informado";
+        String veh = safeTrim(vehicleInfo);
+        if (veh.isEmpty()) veh = "Não informado";
+        String ghTitle = "[Instalação] " + drv + " - " + veh;
+        String ghBody = "ID: " + id + "\n"
+                + "Motorista: " + drv + "\n"
+                + "Veiculo: " + veh + "\n"
+                + "Versao: " + safeTrim(launcherVersion) + "\n"
+                + "Tela: " + safeTrim(screenDesc) + "\n"
+                + "Apps: " + safeTrim(appsSummary);
+        return buildGitHubIssueUrl("instalacao", ghTitle, ghBody);
+    }
+
+    /**
+     * Automatically logs this installation (with Driver & Vehicle if registered) to regisba2026@gmail.com
+     * and local /sdcard/RegisCar/ only when fingerprint changes (1st run, driver renamed, or vehicle updated).
+     */
+    public SubmitResult syncInstallationIfChanged(String driverName, String vehicleInfo, String launcherVersion,
+                                                  String screenDesc, String appsSummary, boolean force) {
+        String id = getOrCreateInstallId();
+        String drv = safeTrim(driverName);
+        String veh = safeTrim(vehicleInfo);
+        String ver = safeTrim(launcherVersion);
+        String scr = safeTrim(screenDesc);
+        String apps = safeTrim(appsSummary);
+        String fp = id + "|" + drv + "|" + veh + "|" + ver + "|" + apps;
+
+        android.content.SharedPreferences p = ctx.getSharedPreferences(INSTALL_PREFS, Context.MODE_PRIVATE);
+        String lastFp = p.getString("last_sent_fp", "");
+        String ghUrl = buildInstallationGitHubUrl(drv, veh, ver, scr, apps);
+        if (!force && fp.equals(lastFp)) {
+            return new SubmitResult(false, true, "Instalação já sincronizada (" + id + ").", ghUrl);
+        }
+
+        Map<String, String> fields = new LinkedHashMap<String, String>();
+        fields.put("_subject", "[REGISCAR] Instalação " + id + " — " + (drv.isEmpty() ? "Central" : drv)
+                + (veh.isEmpty() ? "" : (" (" + veh + ")")));
+        fields.put("Tipo", "Registro de Instalação REGISCAR");
+        fields.put("ID_Instalacao", id);
+        fields.put("Motorista", drv.isEmpty() ? "Não informado" : drv);
+        fields.put("Veiculo", veh.isEmpty() ? "Não informado" : veh);
+        fields.put("Versao_Launcher", ver);
+        fields.put("Tela", scr);
+        fields.put("Apps_Suite", apps);
+        fields.put("Data", nowIso());
+
+        boolean saved = appendLocalSubmission("instalacao", fields);
+        boolean sent = postToFormSubmit(fields);
+        if (sent) {
+            p.edit().putString("last_sent_fp", fp).apply();
+        }
+        String msg = sent
+                ? "Instalação " + id + " registrada com sucesso!"
+                : "Salva localmente (" + id + "). Escaneie o QR Code para publicar na lista do GitHub!";
+        return new SubmitResult(sent, saved, msg, ghUrl);
+    }
+
+    public List<InstallationRecord> loadInstallations(boolean fetchRemote) {
+        List<InstallationRecord> list = new ArrayList<InstallationRecord>();
+        String raw = null;
+        if (fetchRemote) {
+            raw = httpGetString(INSTALLATIONS_RAW_URL + "?t=" + (System.currentTimeMillis() / 30000L));
+            if (!TextUtils.isEmpty(raw)) {
+                writeTextFile(getFile("instalacoes_cache.json"), raw);
+            }
+        }
+        if (TextUtils.isEmpty(raw)) {
+            raw = readTextFile(getFile("instalacoes_cache.json"));
+        }
+        if (!TextUtils.isEmpty(raw)) {
+            try {
+                JSONObject root = new JSONObject(raw);
+                JSONArray arr = root.optJSONArray("instalacoes");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        list.add(new InstallationRecord(
+                                safeTrim(o.optString("install_id", "")),
+                                safeTrim(o.optString("motorista", "Não informado")),
+                                safeTrim(o.optString("veiculo", "Não informado")),
+                                safeTrim(o.optString("versao", "")),
+                                safeTrim(o.optString("tela", "")),
+                                safeTrim(o.optString("apps", "")),
+                                safeTrim(o.optString("data", ""))));
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        return list;
     }
 
     public static String buildGitHubIssueUrl(String label, String title, String body) {

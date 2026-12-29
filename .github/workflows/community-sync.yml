@@ -90,6 +90,40 @@ jobs:
                   save_json(path, data)
                   changed = True
 
+          elif "instalacao" in labels or "instalação" in labels or title.lower().startswith("[instala"):
+              path = "community/instalacoes.json"
+              data = load_json(path, {"projeto": "REGISCAR Launcher", "instalacoes": []})
+              inst_id = extract_field(body, ["ID", "Install_ID", "Codigo"]) or f"ISSUE-{issue_num}"
+              motorista = extract_field(body, ["Motorista", "Nome"]) or "Não informado"
+              veiculo = extract_field(body, ["Veiculo", "Veículo", "Carro"]) or "Não informado"
+              versao = extract_field(body, ["Versao", "Versão"]) or ""
+              tela = extract_field(body, ["Tela", "Orientacao", "Orientação"]) or ""
+              apps = extract_field(body, ["Apps", "Aplicativos"]) or ""
+              updated = False
+              for item in data.setdefault("instalacoes", []):
+                  if item.get("install_id") == inst_id or item.get("issue") == issue_num:
+                      item["motorista"] = motorista[:60]
+                      item["veiculo"] = veiculo[:80]
+                      if versao: item["versao"] = versao[:24]
+                      if tela: item["tela"] = tela[:40]
+                      if apps: item["apps"] = apps[:100]
+                      item["data"] = today
+                      updated = True
+                      break
+              if not updated:
+                  data["instalacoes"].append({
+                      "issue": issue_num,
+                      "install_id": inst_id[:32],
+                      "motorista": motorista[:60],
+                      "veiculo": veiculo[:80],
+                      "versao": versao[:24],
+                      "tela": tela[:40],
+                      "apps": apps[:100],
+                      "data": today
+                  })
+              save_json(path, data)
+              changed = True
+
           elif "sugestao" in labels or "sugestão" in labels or title.lower().startswith("[sugest"):
               path = "community/sugestoes.json"
               data = load_json(path, {"projeto": "REGISCAR Launcher", "sugestoes": []})

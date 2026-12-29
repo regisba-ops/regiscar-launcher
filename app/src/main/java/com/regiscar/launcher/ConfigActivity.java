@@ -63,6 +63,7 @@ public class ConfigActivity extends Activity {
     public static final int TAB_COMMUNITY = 8;
     private static final int REQ_PICK_WALLPAPER = 505;
     private static final int REQ_RESTORE_BACKUP = 506;
+    private static final int REQ_PICK_DRIVER_PHOTO = 507;
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService bg = Executors.newFixedThreadPool(4);
@@ -80,6 +81,9 @@ public class ConfigActivity extends Activity {
     private VehicleTrackerManager trackerManager;
     private CommunityManager communityManager;
     private ValetModeManager valetManager;
+    private FontStyleManager fontStyleManager;
+    private DriverProfileManager driverProfileManager;
+    private String pendingDriverPhotoProfileId = "";
 
     private int activeTab = TAB_GARAGE;
     private LinearLayout sidebarMenu;
@@ -137,6 +141,8 @@ public class ConfigActivity extends Activity {
         trackerManager = VehicleTrackerManager.getInstance(this);
         communityManager = new CommunityManager(this);
         valetManager = new ValetModeManager(this);
+        fontStyleManager = new FontStyleManager(this);
+        driverProfileManager = new DriverProfileManager(this);
 
         if (getIntent() != null) {
             activeTab = getIntent().getIntExtra(EXTRA_INITIAL_TAB, TAB_GARAGE);
@@ -328,6 +334,10 @@ public class ConfigActivity extends Activity {
         else if (tab == TAB_SYSTEM) buildSystemTab(body);
         else if (tab == TAB_UPDATES) buildUpdatesTab(body);
         else buildCommunityTab(body);
+
+        if (fontStyleManager != null) {
+            fontStyleManager.applyToTree(getWindow().getDecorView(), palette != null && palette.isLight);
+        }
     }
 
     // =========================================================================
@@ -2383,6 +2393,16 @@ public class ConfigActivity extends Activity {
         }
         body.addView(dockCntRow);
 
+        // =====================================================================
+        // DRIVER PROFILES (1-TAP SWITCH + DRIVER NAME & PHOTO)
+        // =====================================================================
+        buildDriverProfilesSection(body, onAccentText);
+
+        // =====================================================================
+        // FONTS, PERCENTAGE SIZES (INFO vs ICONS), COLORS & CUSTOM STYLES
+        // =====================================================================
+        buildFontStylesSection(body, onAccentText);
+
         // VALET MODE (MODO MANOBRISTA) SECTION
         TextView tVal = new TextView(this);
         tVal.setText("MODO MANOBRISTA (BLOQUEIO POR SENHA PIN)");
@@ -4064,6 +4084,25 @@ public class ConfigActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_DRIVER_PHOTO && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            final String targetProfId = !TextUtils.isEmpty(pendingDriverPhotoProfileId)
+                    ? pendingDriverPhotoProfileId : driverProfileManager.getActiveProfileId();
+            bg.execute(new Runnable() {
+                @Override public void run() {
+                    final boolean ok = driverProfileManager.saveDriverPhotoFromUri(targetProfId, uri);
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            Toast.makeText(ConfigActivity.this,
+                                    ok ? "Foto do motorista salva com sucesso!" : "Não foi possível carregar a foto escolhida.",
+                                    Toast.LENGTH_SHORT).show();
+                            selectTab(TAB_SYSTEM);
+                        }
+                    });
+                }
+            });
+            return;
+        }
         if (requestCode == REQ_RESTORE_BACKUP && resultCode == RESULT_OK && data != null && data.getData() != null) {
             final Uri uri = data.getData();
             Toast.makeText(this, "Restaurando backup selecionado...", Toast.LENGTH_SHORT).show();
@@ -4133,6 +4172,11 @@ public class ConfigActivity extends Activity {
                 "Envie ideias de melhorias, peça novos carros para a garagem ou apoie o projeto REGISCAR via PIX."));
 
         final String pixPayload = CommunityManager.buildStaticPixBrCode();
+
+        // ---------------------------------------------------------------------
+        // CARD 0: LISTA DE INSTALAÇÕES REGISTRADAS NO GITHUB (MOTORISTA + VEÍCULO)
+        // ---------------------------------------------------------------------
+        buildInstallationsCommunityCard(body);
 
         // ---------------------------------------------------------------------
         // CARD 1: APOIADORES & DOAÇÃO PIX
@@ -5155,6 +5199,734 @@ public class ConfigActivity extends Activity {
                 })
                 .setNegativeButton("Cancelar", null)
                 .show();
+    }
+
+    private void buildDriverProfilesSection(LinearLayout body, final int onAccentText) {
+        TextView tProf = new TextView(this);
+        tProf.setText("PERFIS DE MOTORISTA EM 1 TOQUE (NOME, FOTO E PREFERÊNCIAS)");
+        tProf.setTextColor(Color.parseColor("#2EE59D"));
+        tProf.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tProf.setTypeface(null, Typeface.BOLD);
+        tProf.setPadding(0, dp(16), 0, dp(6));
+        body.addView(tProf);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(12));
+        card.setBackground(makeRounded(palette.bg, Color.parseColor("#2EE59D"), 12, 1));
+
+        final DriverProfileManager.DriverProfile active = driverProfileManager.getActiveProfile();
+        List<DriverProfileManager.DriverProfile> allProfiles = driverProfileManager.getAllProfiles();
+
+        // Active driver header with circular photo + name + summary
+        LinearLayout activeRow = new LinearLayout(this);
+        activeRow.setOrientation(LinearLayout.HORIZONTAL);
+        activeRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams arlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        arlp.bottomMargin = dp(10);
+        activeRow.setLayoutParams(arlp);
+
+        Bitmap avatarBmp = driverProfileManager.loadDriverPhotoCircular(active, dp(56));
+        if (avatarBmp != null) {
+            ImageView ivAv = new ImageView(this);
+            ivAv.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
+            ivAv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            ivAv.setImageBitmap(avatarBmp);
+            ivAv.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { openEditDriverProfileDialog(active, false); }
+            });
+            activeRow.addView(ivAv);
+        } else {
+            TextView tvAv = new TextView(this);
+            tvAv.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
+            tvAv.setGravity(Gravity.CENTER);
+            tvAv.setText("👤");
+            tvAv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+            tvAv.setBackground(makeRounded(palette.cardBg, Color.parseColor("#2EE59D"), 28, 2));
+            tvAv.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { openEditDriverProfileDialog(active, false); }
+            });
+            activeRow.addView(tvAv);
+        }
+
+        LinearLayout activeTxt = new LinearLayout(this);
+        activeTxt.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams atlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        atlp.leftMargin = dp(12);
+        activeTxt.setLayoutParams(atlp);
+
+        TextView tvName = new TextView(this);
+        tvName.setText("Perfil Ativo: " + active.name);
+        tvName.setTextColor(Color.parseColor("#2EE59D"));
+        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tvName.setTypeface(null, Typeface.BOLD);
+        activeTxt.addView(tvName);
+
+        TextView tvMeta = new TextView(this);
+        tvMeta.setText(driverProfileManager.describeProfile(active));
+        tvMeta.setTextColor(palette.textSecondary);
+        tvMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        activeTxt.addView(tvMeta);
+        activeRow.addView(activeTxt);
+        card.addView(activeRow);
+
+        // 1-tap horizontal profile chips
+        HorizontalScrollView profScroll = new HorizontalScrollView(this);
+        profScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout profRow = new LinearLayout(this);
+        profRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < allProfiles.size(); i++) {
+            final DriverProfileManager.DriverProfile prof = allProfiles.get(i);
+            boolean isAct = prof.id.equals(active.id);
+            LinearLayout chip = new LinearLayout(this);
+            chip.setOrientation(LinearLayout.HORIZONTAL);
+            chip.setGravity(Gravity.CENTER_VERTICAL);
+            chip.setPadding(dp(10), dp(7), dp(12), dp(7));
+            chip.setBackground(makeRounded(
+                    isAct ? Color.parseColor("#2EE59D") : palette.btnBg,
+                    isAct ? Color.parseColor("#2EE59D") : palette.cardStroke, 12, 1));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) clp.leftMargin = dp(8);
+            chip.setLayoutParams(clp);
+
+            Bitmap miniAv = driverProfileManager.loadDriverPhotoCircular(prof, dp(24));
+            if (miniAv != null) {
+                ImageView ivM = new ImageView(this);
+                LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(24), dp(24));
+                mlp.rightMargin = dp(6);
+                ivM.setLayoutParams(mlp);
+                ivM.setImageBitmap(miniAv);
+                chip.addView(ivM);
+            }
+
+            TextView tvChip = new TextView(this);
+            tvChip.setText((miniAv == null ? "👤 " : "") + prof.name);
+            tvChip.setTextColor(isAct ? Color.parseColor("#0A0E14") : palette.textPrimary);
+            tvChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tvChip.setTypeface(null, Typeface.BOLD);
+            chip.addView(tvChip);
+
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    driverProfileManager.switchToProfile(prof.id);
+                    Toast.makeText(ConfigActivity.this, "Perfil ativado: " + prof.name, Toast.LENGTH_SHORT).show();
+                    buildShell();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            profRow.addView(chip);
+        }
+        profScroll.addView(profRow);
+        card.addView(profScroll);
+
+        // Management action buttons
+        LinearLayout actBtns = new LinearLayout(this);
+        actBtns.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams ablp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        ablp.topMargin = dp(10);
+        actBtns.setLayoutParams(ablp);
+
+        Button bEdit = makeBtn("✎ Nome / Foto", palette.btnBg, palette.accent);
+        bEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bEdit.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bEdit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openEditDriverProfileDialog(active, false); }
+        });
+
+        Button bNew = makeBtn("+ Novo Motorista", palette.accent, onAccentText);
+        bNew.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams bnlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.15f);
+        bnlp.leftMargin = dp(6);
+        bNew.setLayoutParams(bnlp);
+        bNew.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openEditDriverProfileDialog(null, true); }
+        });
+
+        Button bSaveCur = makeBtn("💾 Salvar Atual", palette.btnBg, Color.parseColor("#2EE59D"));
+        bSaveCur.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams bslp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        bslp.leftMargin = dp(6);
+        bSaveCur.setLayoutParams(bslp);
+        bSaveCur.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                driverProfileManager.saveCurrentStateToActiveProfile();
+                Toast.makeText(ConfigActivity.this, "Preferências salvas no perfil \"" + active.name + "\"!", Toast.LENGTH_SHORT).show();
+                selectTab(TAB_SYSTEM);
+            }
+        });
+
+        actBtns.addView(bEdit);
+        actBtns.addView(bNew);
+        actBtns.addView(bSaveCur);
+        if (allProfiles.size() > 1) {
+            Button bDel = makeBtn("✕", Color.parseColor("#2A1519"), Color.parseColor("#FF6B6B"));
+            bDel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            LinearLayout.LayoutParams bdlp = new LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.MATCH_PARENT);
+            bdlp.leftMargin = dp(6);
+            bDel.setLayoutParams(bdlp);
+            bDel.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    new AlertDialog.Builder(ConfigActivity.this)
+                            .setTitle("Excluir Perfil \"" + active.name + "\"?")
+                            .setMessage("Deseja excluir este perfil de motorista?")
+                            .setPositiveButton("Excluir", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) {
+                                    driverProfileManager.deleteProfile(active.id);
+                                    buildShell();
+                                    selectTab(TAB_SYSTEM);
+                                }
+                            })
+                            .setNegativeButton("Cancelar", null)
+                            .show();
+                }
+            });
+            actBtns.addView(bDel);
+        }
+        card.addView(actBtns);
+        body.addView(card);
+    }
+
+    private void openEditDriverProfileDialog(final DriverProfileManager.DriverProfile existing, final boolean isNew) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(12), dp(18), dp(10));
+        box.setBackgroundColor(palette.cardBg);
+
+        final EditText etName = makeInput("Nome do Motorista (ex: Ricardo, Maria, Estrada)");
+        if (!isNew && existing != null) etName.setText(existing.name);
+        box.addView(makeLabeledField("Nome do Motorista *", etName));
+
+        if (!isNew && existing != null) {
+            LinearLayout photoRow = new LinearLayout(this);
+            photoRow.setOrientation(LinearLayout.HORIZONTAL);
+            photoRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams prlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            prlp.topMargin = dp(12);
+            photoRow.setLayoutParams(prlp);
+
+            Bitmap curPhoto = driverProfileManager.loadDriverPhotoCircular(existing, dp(60));
+            if (curPhoto != null) {
+                ImageView iv = new ImageView(this);
+                iv.setLayoutParams(new LinearLayout.LayoutParams(dp(60), dp(60)));
+                iv.setImageBitmap(curPhoto);
+                photoRow.addView(iv);
+            } else {
+                TextView ph = new TextView(this);
+                ph.setLayoutParams(new LinearLayout.LayoutParams(dp(60), dp(60)));
+                ph.setGravity(Gravity.CENTER);
+                ph.setText("👤");
+                ph.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+                ph.setBackground(makeRounded(palette.bg, palette.accent, 30, 1));
+                photoRow.addView(ph);
+            }
+
+            Button bPickPhoto = makeBtn("📷 Escolher Foto da Central / Galeria", palette.btnBg, palette.accent);
+            bPickPhoto.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams pplp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+            pplp.leftMargin = dp(10);
+            bPickPhoto.setLayoutParams(pplp);
+            photoRow.addView(bPickPhoto);
+
+            final AlertDialog[] dlgHolder = new AlertDialog[1];
+            bPickPhoto.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    String typed = etName.getText().toString().trim();
+                    if (!typed.isEmpty()) driverProfileManager.renameProfile(existing.id, typed);
+                    pendingDriverPhotoProfileId = existing.id;
+                    if (dlgHolder[0] != null) dlgHolder[0].dismiss();
+                    launchDriverPhotoPicker();
+                }
+            });
+            box.addView(photoRow);
+
+            if (curPhoto != null) {
+                Button bClearPh = makeBtn("Remover Foto", Color.parseColor("#2A1519"), Color.parseColor("#FF6B6B"));
+                bClearPh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+                clp.topMargin = dp(8);
+                bClearPh.setLayoutParams(clp);
+                bClearPh.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        driverProfileManager.clearDriverPhoto(existing.id);
+                        if (dlgHolder[0] != null) dlgHolder[0].dismiss();
+                        selectTab(TAB_SYSTEM);
+                    }
+                });
+                box.addView(bClearPh);
+            }
+
+            dlgHolder[0] = new AlertDialog.Builder(this)
+                    .setTitle("Cadastro do Motorista — Nome e Foto")
+                    .setView(box)
+                    .setPositiveButton("Salvar Motorista", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            String nm = etName.getText().toString().trim();
+                            if (!nm.isEmpty()) {
+                                driverProfileManager.renameProfile(existing.id, nm);
+                                syncInstallationRecordAsync(false);
+                                Toast.makeText(ConfigActivity.this, "Motorista atualizado: " + nm, Toast.LENGTH_SHORT).show();
+                                selectTab(TAB_SYSTEM);
+                            }
+                        }
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .create();
+            dlgHolder[0].show();
+        } else {
+            new AlertDialog.Builder(this)
+                    .setTitle("+ Novo Perfil de Motorista")
+                    .setMessage("O novo perfil copiará suas configurações atuais (carro, tema, fontes e dock) e você poderá escolher a foto em seguida.")
+                    .setView(box)
+                    .setPositiveButton("Criar & Escolher Foto", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            String nm = etName.getText().toString().trim();
+                            if (nm.isEmpty()) nm = "Novo Motorista";
+                            DriverProfileManager.DriverProfile created = driverProfileManager.createProfileFromCurrent(nm);
+                            pendingDriverPhotoProfileId = created.id;
+                            syncInstallationRecordAsync(false);
+                            launchDriverPhotoPicker();
+                        }
+                    })
+                    .setNeutralButton("Só Criar", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            String nm = etName.getText().toString().trim();
+                            if (nm.isEmpty()) nm = "Novo Motorista";
+                            driverProfileManager.createProfileFromCurrent(nm);
+                            syncInstallationRecordAsync(false);
+                            Toast.makeText(ConfigActivity.this, "Perfil criado: " + nm, Toast.LENGTH_SHORT).show();
+                            selectTab(TAB_SYSTEM);
+                        }
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+        }
+    }
+
+    private void launchDriverPhotoPicker() {
+        try {
+            Intent pick = new Intent(Build.VERSION.SDK_INT >= 19 ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_GET_CONTENT);
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            pick.setType("image/*");
+            startActivityForResult(Intent.createChooser(pick, "Escolher Foto do Motorista"), REQ_PICK_DRIVER_PHOTO);
+        } catch (Exception e) {
+            Toast.makeText(this, "Seletor de imagens indisponível nesta central.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void buildFontStylesSection(LinearLayout body, final int onAccentText) {
+        TextView tFont = new TextView(this);
+        tFont.setText("FONTES, TAMANHOS PERCENTUAIS, CORES E ESTILOS PERSONALIZADOS");
+        tFont.setTextColor(palette.accent);
+        tFont.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tFont.setTypeface(null, Typeface.BOLD);
+        tFont.setPadding(0, dp(16), 0, dp(6));
+        body.addView(tFont);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(12));
+        card.setBackground(makeRounded(palette.bg, palette.accent, 12, 1));
+
+        // 1. Live Preview Card
+        LinearLayout prevBox = new LinearLayout(this);
+        prevBox.setOrientation(LinearLayout.HORIZONTAL);
+        prevBox.setGravity(Gravity.CENTER_VERTICAL);
+        prevBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+        prevBox.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 10, 1));
+        LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pblp.bottomMargin = dp(10);
+        prevBox.setLayoutParams(pblp);
+
+        LinearLayout prevIconCol = new LinearLayout(this);
+        prevIconCol.setOrientation(LinearLayout.VERTICAL);
+        prevIconCol.setGravity(Gravity.CENTER);
+        prevIconCol.setPadding(dp(6), dp(4), dp(12), dp(4));
+        TextView prevIcGlyph = new TextView(this);
+        prevIcGlyph.setText("📻");
+        prevIcGlyph.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        FontStyleManager.markPreserveColor(prevIcGlyph);
+        prevIconCol.addView(prevIcGlyph);
+        TextView prevIcLbl = new TextView(this);
+        prevIcLbl.setText("Rádio FM");
+        prevIcLbl.setTextColor(palette.textPrimary);
+        prevIcLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        FontStyleManager.markAsIconLabel(prevIcLbl);
+        prevIconCol.addView(prevIcLbl);
+        prevBox.addView(prevIconCol);
+
+        LinearLayout prevInfoCol = new LinearLayout(this);
+        prevInfoCol.setOrientation(LinearLayout.VERTICAL);
+        prevInfoCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView prevInfo1 = new TextView(this);
+        prevInfo1.setText("Prévia: 106.7 MHz • 80 km/h");
+        prevInfo1.setTextColor(palette.textPrimary);
+        prevInfo1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        prevInfo1.setTypeface(null, Typeface.BOLD);
+        prevInfoCol.addView(prevInfo1);
+
+        TextView prevInfo2 = new TextView(this);
+        prevInfo2.setText("Estilo: " + fontStyleManager.getActiveStyleName()
+                + "  •  Info: " + fontStyleManager.getInfoScalePct() + "%"
+                + "  •  Ícones: " + fontStyleManager.getIconScalePct() + "%");
+        prevInfo2.setTextColor(palette.textSecondary);
+        prevInfo2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        prevInfoCol.addView(prevInfo2);
+        prevBox.addView(prevInfoCol);
+        card.addView(prevBox);
+
+        // 2. Ready-to-use + User Custom Styles row
+        TextView lblSty = new TextView(this);
+        lblSty.setText("Estilos Prontos & Meus Estilos (1 toque para aplicar • segure um estilo seu para apagar):");
+        lblSty.setTextColor(palette.textSecondary);
+        lblSty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        lblSty.setPadding(0, 0, 0, dp(6));
+        card.addView(lblSty);
+
+        HorizontalScrollView styScroll = new HorizontalScrollView(this);
+        styScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout styRow = new LinearLayout(this);
+        styRow.setOrientation(LinearLayout.HORIZONTAL);
+        String curStyName = fontStyleManager.getActiveStyleName();
+        List<FontStyleManager.TypographyStyle> allStyles = fontStyleManager.getAllStyles();
+        for (int i = 0; i < allStyles.size(); i++) {
+            final FontStyleManager.TypographyStyle st = allStyles.get(i);
+            boolean sel = st.name.equalsIgnoreCase(curStyName);
+            Button bSt = makeBtn((st.isCustom ? "★ " : "") + st.name,
+                    sel ? palette.accent : palette.btnBg,
+                    sel ? onAccentText : palette.textPrimary);
+            bSt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            bSt.setPadding(dp(10), dp(4), dp(10), dp(4));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+            if (i > 0) slp.leftMargin = dp(6);
+            bSt.setLayoutParams(slp);
+            bSt.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    fontStyleManager.applyStyle(st);
+                    Toast.makeText(ConfigActivity.this, "Estilo aplicado: " + st.name, Toast.LENGTH_SHORT).show();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            if (st.isCustom) {
+                bSt.setOnLongClickListener(new View.OnLongClickListener() {
+                    @Override public boolean onLongClick(View v) {
+                        new AlertDialog.Builder(ConfigActivity.this)
+                                .setTitle("Excluir Estilo \"" + st.name + "\"?")
+                                .setPositiveButton("Excluir", new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int w) {
+                                        fontStyleManager.deleteCustomStyle(st.id);
+                                        selectTab(TAB_SYSTEM);
+                                    }
+                                })
+                                .setNegativeButton("Cancelar", null)
+                                .show();
+                        return true;
+                    }
+                });
+            }
+            styRow.addView(bSt);
+        }
+
+        Button bSaveStyle = makeBtn("+ Salvar Meu Estilo", Color.parseColor("#0F2D24"), Color.parseColor("#2EE59D"));
+        bSaveStyle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bSaveStyle.setPadding(dp(10), dp(4), dp(10), dp(4));
+        LinearLayout.LayoutParams sdlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        sdlp.leftMargin = dp(8);
+        bSaveStyle.setLayoutParams(sdlp);
+        bSaveStyle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final EditText et = makeInput("Nome do estilo (ex: Sem Óculos, Dia Forte, Meu Estilo)");
+                LinearLayout wrap = new LinearLayout(ConfigActivity.this);
+                wrap.setPadding(dp(18), dp(12), dp(18), dp(8));
+                wrap.addView(et);
+                new AlertDialog.Builder(ConfigActivity.this)
+                        .setTitle("Criar Novo Estilo de Fonte")
+                        .setMessage("Salva a fonte, cor e percentuais atuais como um estilo rápido:")
+                        .setView(wrap)
+                        .setPositiveButton("Salvar Estilo", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                String nm = et.getText().toString().trim();
+                                if (nm.isEmpty()) nm = "Meu Estilo";
+                                fontStyleManager.saveCurrentAsCustomStyle(nm);
+                                Toast.makeText(ConfigActivity.this, "Estilo salvo: " + nm, Toast.LENGTH_SHORT).show();
+                                selectTab(TAB_SYSTEM);
+                            }
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            }
+        });
+        styRow.addView(bSaveStyle);
+        styScroll.addView(styRow);
+        card.addView(styScroll);
+
+        // 3. Percentage scale for Information texts
+        card.addView(buildScaleControlRow(
+                "Tamanho das Fontes de Informações: " + fontStyleManager.getInfoScalePct() + "%",
+                fontStyleManager.getInfoScalePct(), true, onAccentText));
+
+        // 4. Percentage scale for Icon labels
+        card.addView(buildScaleControlRow(
+                "Tamanho das Fontes nos Ícones (Dock / Apps / Rádio): " + fontStyleManager.getIconScalePct() + "%",
+                fontStyleManager.getIconScalePct(), false, onAccentText));
+
+        // 5. Font Family selector
+        TextView lblFam = new TextView(this);
+        lblFam.setText("Tipo de Fonte:");
+        lblFam.setTextColor(palette.textSecondary);
+        lblFam.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        lblFam.setPadding(0, dp(10), 0, dp(5));
+        card.addView(lblFam);
+
+        HorizontalScrollView famScroll = new HorizontalScrollView(this);
+        famScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout famRow = new LinearLayout(this);
+        famRow.setOrientation(LinearLayout.HORIZONTAL);
+        String curFam = fontStyleManager.getFontFamily();
+        for (int i = 0; i < FontStyleManager.FONT_OPTIONS.length; i++) {
+            final FontStyleManager.FontOption fo = FontStyleManager.FONT_OPTIONS[i];
+            boolean sel = fo.id.equals(curFam);
+            Button b = makeBtn(fo.label, sel ? palette.accent : palette.btnBg, sel ? onAccentText : palette.textPrimary);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            b.setPadding(dp(10), dp(4), dp(10), dp(4));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+            if (i > 0) lp.leftMargin = dp(6);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    fontStyleManager.setFontFamily(fo.id);
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            famRow.addView(b);
+        }
+        famScroll.addView(famRow);
+        card.addView(famScroll);
+
+        // 6. Text Color selector
+        TextView lblCol = new TextView(this);
+        lblCol.setText("Cor das Fontes (com proteção automática de contraste):");
+        lblCol.setTextColor(palette.textSecondary);
+        lblCol.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        lblCol.setPadding(0, dp(10), 0, dp(5));
+        card.addView(lblCol);
+
+        HorizontalScrollView colScroll = new HorizontalScrollView(this);
+        colScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout colRow = new LinearLayout(this);
+        colRow.setOrientation(LinearLayout.HORIZONTAL);
+        String curCol = fontStyleManager.getTextColorId();
+        for (int i = 0; i < FontStyleManager.COLOR_OPTIONS.length; i++) {
+            final FontStyleManager.ColorOption co = FontStyleManager.COLOR_OPTIONS[i];
+            boolean sel = co.id.equals(curCol);
+            Button b = makeBtn(co.label,
+                    sel ? palette.accent : palette.btnBg,
+                    sel ? onAccentText : (palette.isLight ? co.lightPrimary : co.darkSecondary));
+            FontStyleManager.markPreserveColor(b);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            b.setPadding(dp(10), dp(4), dp(10), dp(4));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+            if (i > 0) lp.leftMargin = dp(6);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    fontStyleManager.setTextColorId(co.id);
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            colRow.addView(b);
+        }
+        colScroll.addView(colRow);
+        card.addView(colScroll);
+
+        body.addView(card);
+    }
+
+    private LinearLayout buildScaleControlRow(String title, final int currentPct, final boolean isInfoScale, final int onAccentText) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wlp.topMargin = dp(10);
+        wrap.setLayoutParams(wlp);
+
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextColor(palette.textSecondary);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setPadding(0, 0, 0, dp(5));
+        wrap.addView(tv);
+
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+
+        Button bMinus = makeBtn("-5%", palette.btnBg, palette.accent2);
+        bMinus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bMinus.setPadding(dp(8), dp(2), dp(8), dp(2));
+        bMinus.setLayoutParams(new LinearLayout.LayoutParams(dp(54), dp(36)));
+        bMinus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (isInfoScale) fontStyleManager.setInfoScalePct(currentPct - 5);
+                else fontStyleManager.setIconScalePct(currentPct - 5);
+                selectTab(TAB_SYSTEM);
+            }
+        });
+        row.addView(bMinus);
+
+        for (final int pct : FontStyleManager.QUICK_SCALES) {
+            boolean sel = (currentPct == pct);
+            Button b = makeBtn(pct + "%", sel ? palette.accent : palette.btnBg, sel ? onAccentText : palette.textPrimary);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            b.setPadding(dp(8), dp(2), dp(8), dp(2));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(64), dp(36));
+            lp.leftMargin = dp(6);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (isInfoScale) fontStyleManager.setInfoScalePct(pct);
+                    else fontStyleManager.setIconScalePct(pct);
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            row.addView(b);
+        }
+
+        Button bPlus = makeBtn("+5%", palette.btnBg, Color.parseColor("#2EE59D"));
+        bPlus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bPlus.setPadding(dp(8), dp(2), dp(8), dp(2));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(54), dp(36));
+        plp.leftMargin = dp(6);
+        bPlus.setLayoutParams(plp);
+        bPlus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (isInfoScale) fontStyleManager.setInfoScalePct(currentPct + 5);
+                else fontStyleManager.setIconScalePct(currentPct + 5);
+                selectTab(TAB_SYSTEM);
+            }
+        });
+        row.addView(bPlus);
+
+        hsv.addView(row);
+        wrap.addView(hsv);
+        return wrap;
+    }
+
+    private void buildInstallationsCommunityCard(LinearLayout body) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setBackground(makeRounded(palette.bg, Color.parseColor("#2EE59D"), 14, 1));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(12);
+        card.setLayoutParams(clp);
+
+        TextView hdr = new TextView(this);
+        hdr.setText("📋 INSTALAÇÕES REGISTRADAS NO REPOSITÓRIO GITHUB");
+        hdr.setTextColor(Color.parseColor("#2EE59D"));
+        hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        hdr.setTypeface(null, Typeface.BOLD);
+        card.addView(hdr);
+
+        final TextView tvMeta = new TextView(this);
+        tvMeta.setText("Consultando lista de instalações em github.com/" + CommunityManager.GITHUB_REPO + "...");
+        tvMeta.setTextColor(palette.textSecondary);
+        tvMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvMeta.setPadding(0, dp(3), 0, dp(8));
+        card.addView(tvMeta);
+
+        final LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        card.addView(listBox);
+
+        Button bRegNow = makeBtn("Registrar Minha Instalação no GitHub (Motorista + Veículo)",
+                Color.parseColor("#2EE59D"), Color.parseColor("#0A0E14"));
+        bRegNow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        rlp.topMargin = dp(8);
+        bRegNow.setLayoutParams(rlp);
+        bRegNow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Toast.makeText(ConfigActivity.this, "Enviando registro desta instalação...", Toast.LENGTH_SHORT).show();
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        final CommunityManager.SubmitResult res = performInstallationSyncNow(true);
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                showSubmissionResultDialog("Registro de Instalação REGISCAR", res);
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        card.addView(bRegNow);
+        body.addView(card);
+
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                final List<CommunityManager.InstallationRecord> list = communityManager.loadInstallations(true);
+                uiHandler.post(new Runnable() {
+                    @Override public void run() {
+                        tvMeta.setText("ID desta central: " + communityManager.getOrCreateInstallId()
+                                + "  •  " + list.size() + " instalação(ões) registrada(s) no repositório:");
+                        listBox.removeAllViews();
+                        int maxShow = Math.min(12, list.size());
+                        for (int i = list.size() - 1; i >= list.size() - maxShow; i--) {
+                            CommunityManager.InstallationRecord rec = list.get(i);
+                            TextView row = new TextView(ConfigActivity.this);
+                            row.setText("• " + rec.driverName + " — " + rec.vehicle
+                                    + (TextUtils.isEmpty(rec.version) ? "" : (" (" + rec.version + ")"))
+                                    + (TextUtils.isEmpty(rec.date) ? "" : (" • " + rec.date)));
+                            row.setTextColor(palette.textPrimary);
+                            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                            row.setPadding(dp(4), dp(2), dp(4), dp(2));
+                            listBox.addView(row);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void syncInstallationRecordAsync(final boolean force) {
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                performInstallationSyncNow(force);
+            }
+        });
+    }
+
+    private CommunityManager.SubmitResult performInstallationSyncNow(boolean force) {
+        String driver = driverProfileManager != null ? driverProfileManager.getActiveProfile().name : "";
+        String veh = "";
+        if (store != null) {
+            TripComputerStore.VehicleProfile vi = store.loadVehicle();
+            if (vi != null && !TextUtils.isEmpty(vi.model)) {
+                veh = vi.model + (!TextUtils.isEmpty(vi.year) ? (" " + vi.year) : "");
+            }
+        }
+        if (TextUtils.isEmpty(veh) && carCatalog != null) {
+            CarCatalog.CarModel cm = carCatalog.getSelectedCar();
+            if (cm != null) veh = cm.name;
+        }
+        String ver = updateManager != null ? ("v" + updateManager.getInstalledVersionName()) : "v3.23.0";
+        String scr = ScreenOrientationHelper.isPortrait(this) ? "Vertical (Tesla)" : "Horizontal";
+        StringBuilder apps = new StringBuilder("Launcher");
+        if (appRegistry != null) {
+            if (appRegistry.isInstalled("com.lelong.k4811.radio")) apps.append(", Rádio");
+            if (appRegistry.isInstalled("com.regiscar.player")) apps.append(", Player");
+            if (appRegistry.isInstalled("com.regiscar.cam360")) apps.append(", 360");
+            if (appRegistry.isInstalled("com.regiscar.fone")) apps.append(", Fone");
+        }
+        return communityManager.syncInstallationIfChanged(driver, veh, ver, scr, apps.toString(), force);
     }
 
     private int dp(int v) {
