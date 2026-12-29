@@ -106,6 +106,12 @@ public class RegisCarCloudManager {
     private RemoteEventListener listener;
     private final SystemPerformanceMonitor perfMonitor = new SystemPerformanceMonitor();
 
+    // Live camera streaming (1-by-1 channel snapshot stream)
+    private volatile boolean streamRunning = false;
+    private volatile String streamChannel = "all"; // front, rear, left, right, all
+    private volatile long streamExpiresAtMs = 0L;
+    private Thread streamWorkerThread = null;
+
     public static synchronized RegisCarCloudManager getInstance(Context ctx) {
         if (instance == null) {
             instance = new RegisCarCloudManager(ctx.getApplicationContext());
@@ -390,7 +396,7 @@ public class RegisCarCloudManager {
             JSONObject dev = new JSONObject();
             dev.put("deviceId", acc.deviceId);
             dev.put("deviceModel", Build.MANUFACTURER + " " + Build.MODEL);
-            dev.put("appVersion", "4.1.0");
+            dev.put("appVersion", "4.2.0");
             dev.put("online", true);
             dev.put("lastSeen", System.currentTimeMillis());
             dev.put("lastSeenIso", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(new Date()));
@@ -442,6 +448,79 @@ public class RegisCarCloudManager {
             perms.put("files", acc.allowFiles);
             perms.put("cameras", acc.allowCameras);
             dev.put("permissions", perms);
+
+            // Trip Computer: Summary, Fuel Logs, Recent Trips & Maintenance Alerts!
+            try {
+                TripComputerStore.ConsumptionSummary sum = tripStore.computeSummary();
+                JSONObject board = new JSONObject();
+                JSONObject sumObj = new JSONObject();
+                sumObj.put("avgKmPerLAll", Math.round(sum.avgKmPerLAll * 100.0) / 100.0);
+                sumObj.put("avgKmPerLGasolina", Math.round(sum.avgKmPerLGasolina * 100.0) / 100.0);
+                sumObj.put("avgKmPerLEtanol", Math.round(sum.avgKmPerLEtanol * 100.0) / 100.0);
+                sumObj.put("costPerKm", Math.round(sum.costPerKm * 100.0) / 100.0);
+                sumObj.put("totalSpent", Math.round(sum.totalSpent * 100.0) / 100.0);
+                sumObj.put("totalLiters", Math.round(sum.totalLiters * 10.0) / 10.0);
+                sumObj.put("totalTripKm", Math.round(sum.totalTripKm * 10.0) / 10.0);
+                sumObj.put("totalTripSec", sum.totalTripSec);
+                sumObj.put("estimatedRangeKm", Math.round(sum.estimatedRangeKm));
+                sumObj.put("fuelCount", sum.fuelCount);
+                sumObj.put("tripCount", sum.tripCount);
+                board.put("summary", sumObj);
+
+                List<TripComputerStore.FuelEntry> fuels = tripStore.loadFuelEntries();
+                JSONArray fArr = new JSONArray();
+                for (int i = 0; i < Math.min(30, fuels.size()); i++) {
+                    TripComputerStore.FuelEntry fe = fuels.get(i);
+                    JSONObject fo = new JSONObject();
+                    fo.put("dateStr", fe.dateStr != null ? fe.dateStr : "");
+                    fo.put("fuelType", fe.fuelType != null ? fe.fuelType : "Gasolina");
+                    fo.put("liters", Math.round(fe.liters * 100.0) / 100.0);
+                    fo.put("pricePerLiter", Math.round(fe.pricePerLiter * 100.0) / 100.0);
+                    fo.put("totalCost", Math.round(fe.totalCost * 100.0) / 100.0);
+                    fo.put("odometerKm", Math.round(fe.odometerKm));
+                    fo.put("kmPerL", Math.round(fe.computedKmPerL * 100.0) / 100.0);
+                    fo.put("fullTank", fe.fullTank);
+                    fArr.put(fo);
+                }
+                board.put("fuel_entries", fArr);
+
+                List<TripComputerStore.TripRecord> trips = tripStore.loadTrips();
+                JSONArray tArr = new JSONArray();
+                for (int i = 0; i < Math.min(20, trips.size()); i++) {
+                    TripComputerStore.TripRecord tr = trips.get(i);
+                    JSONObject to = new JSONObject();
+                    to.put("startTimeMs", tr.startTimeMs);
+                    to.put("distanceKm", Math.round(tr.distanceKm * 100.0) / 100.0);
+                    to.put("durationSec", tr.durationSec);
+                    to.put("avgSpeedKmh", Math.round(tr.avgSpeedKmh * 10.0) / 10.0);
+                    to.put("maxSpeedKmh", Math.round(tr.maxSpeedKmh * 10.0) / 10.0);
+                    to.put("odometerEndKm", Math.round(tr.odometerEndKm));
+                    tArr.put(to);
+                }
+                board.put("trips", tArr);
+
+                TripComputerStore.MaintenanceAlertSummary ma = tripStore.computeMaintenanceAlerts();
+                List<TripComputerStore.MaintenanceItem> mItems = tripStore.loadMaintenanceItems();
+                double curOdo = vp != null ? vp.currentOdometerKm : 0.0;
+                JSONObject mObj = new JSONObject();
+                mObj.put("overdueCount", ma.overdueCount);
+                mObj.put("dueSoonCount", ma.dueSoonCount);
+                mObj.put("totalCount", ma.totalCount);
+                mObj.put("mostUrgentTitle", ma.mostUrgentTitle != null ? ma.mostUrgentTitle : "");
+                JSONArray miArr = new JSONArray();
+                for (int i = 0; i < Math.min(20, mItems.size()); i++) {
+                    TripComputerStore.MaintenanceItem mi = mItems.get(i);
+                    JSONObject io = new JSONObject();
+                    io.put("title", mi.title);
+                    io.put("category", mi.category);
+                    io.put("nextDueKm", Math.round(mi.nextDueKm));
+                    io.put("status", TripComputerStore.computeMaintenanceStatus(mi, curOdo));
+                    miArr.put(io);
+                }
+                mObj.put("items", miArr);
+                board.put("maintenance", mObj);
+                dev.put("board", board);
+            } catch (Throwable ignored) {}
 
             if (acc.allowTracking && (Math.abs(lat) > 0.0001 || Math.abs(lon) > 0.0001)) {
                 JSONObject gps = new JSONObject();
@@ -539,22 +618,38 @@ public class RegisCarCloudManager {
                     result.put("status", "denied");
                     result.put("message", "Acesso remoto às câmeras desativado na central.");
                 } else {
+                    String ch = cmd.optString("channel", "all").toLowerCase(Locale.US);
                     File photo = captureOrFindLatestCameraPhoto();
                     if (photo != null && photo.exists()) {
-                        String dataUri = encodeCompressedJpegDataUri(photo, 640, 72);
+                        String dataUri = encodeChannelJpegDataUri(photo, ch, 640, 74);
                         String driveUrl = uploadFileToUserGoogleDrive(acc.driveToken, photo, "image/jpeg");
                         result.put("status", "done");
+                        result.put("channel", ch);
                         result.put("fileName", photo.getName());
                         if (!TextUtils.isEmpty(driveUrl)) result.put("resultUrl", driveUrl);
                         if (!TextUtils.isEmpty(dataUri)) result.put("previewDataUri", dataUri);
-                        result.put("message", !TextUtils.isEmpty(driveUrl)
-                                ? "Foto enviada para o seu Google Drive (REGISCAR_Cloud)!"
-                                : "Foto capturada e enviada para visualização no Portal!");
+                        result.put("message", "Foto capturada (" + getChannelLabel(ch) + ")!");
                     } else {
                         result.put("status", "error");
                         result.put("message", "Nenhuma foto/câmera disponível no momento.");
                     }
                 }
+            } else if ("STREAM_CAMERA".equals(type)) {
+                if (!acc.allowCameras) {
+                    result.put("status", "denied");
+                    result.put("message", "Acesso remoto às câmeras desativado na central.");
+                } else {
+                    String ch = cmd.optString("channel", "front").toLowerCase(Locale.US);
+                    int durSec = Math.max(15, Math.min(180, cmd.optInt("durationSec", 45)));
+                    startLiveCameraStream(ch, durSec);
+                    result.put("status", "done");
+                    result.put("channel", ch);
+                    result.put("message", "Streaming ao vivo iniciado: " + getChannelLabel(ch));
+                }
+            } else if ("STOP_STREAM".equals(type)) {
+                stopLiveCameraStream();
+                result.put("status", "done");
+                result.put("message", "Streaming de câmera encerrado.");
             } else if ("FETCH_DVR_FILE".equals(type)) {
                 if (!acc.allowCameras) {
                     result.put("status", "denied");
@@ -730,6 +825,127 @@ public class RegisCarCloudManager {
             }
         }
         return latest;
+    }
+
+    private static String getChannelLabel(String ch) {
+        if ("front".equals(ch)) return "Câmera Frontal";
+        if ("rear".equals(ch)) return "Câmera Traseira";
+        if ("left".equals(ch)) return "Câmera Esquerda";
+        if ("right".equals(ch)) return "Câmera Direita";
+        return "4 Câmeras (Quad / 360°)";
+    }
+
+    /**
+     * Starts or switches the live snapshot-streaming loop for one specific camera channel
+     * (front / rear / left / right / all) and pushes compact JPEG frames every ~1.6s to Firebase RTDB.
+     */
+    private synchronized void startLiveCameraStream(String channel, int durationSec) {
+        streamChannel = TextUtils.isEmpty(channel) ? "front" : channel;
+        streamExpiresAtMs = System.currentTimeMillis() + (durationSec * 1000L);
+        if (streamRunning && streamWorkerThread != null && streamWorkerThread.isAlive()) {
+            return; // Already streaming — channel & timer updated live!
+        }
+        streamRunning = true;
+        streamWorkerThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int seq = 0;
+                while (streamRunning && System.currentTimeMillis() < streamExpiresAtMs) {
+                    long loopStart = System.currentTimeMillis();
+                    try {
+                        ensureFreshIdTokenSync();
+                        CloudAccount acc = getAccount();
+                        if (!acc.isRegistered() || !acc.hasCloudBackend() || !acc.allowCameras) {
+                            break;
+                        }
+                        String ch = streamChannel;
+                        File frame = captureOrFindLatestCameraPhoto();
+                        if (frame != null && frame.exists()) {
+                            String uri = encodeChannelJpegDataUri(frame, ch, 480, 62);
+                            if (!TextUtils.isEmpty(uri)) {
+                                seq++;
+                                JSONObject payload = new JSONObject();
+                                payload.put("active", true);
+                                payload.put("channel", ch);
+                                payload.put("channelLabel", getChannelLabel(ch));
+                                payload.put("frameSeq", seq);
+                                payload.put("updatedAt", System.currentTimeMillis());
+                                payload.put("imageDataUri", uri);
+                                httpPutJson(buildVehiclePath(acc, "/live_stream"), payload.toString());
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                    long elapsed = System.currentTimeMillis() - loopStart;
+                    long sleepMs = Math.max(400L, 1600L - elapsed);
+                    try { Thread.sleep(sleepMs); } catch (InterruptedException ie) { break; }
+                }
+                streamRunning = false;
+                try {
+                    CloudAccount acc = getAccount();
+                    if (acc.isRegistered() && acc.hasCloudBackend()) {
+                        JSONObject off = new JSONObject();
+                        off.put("active", false);
+                        off.put("updatedAt", System.currentTimeMillis());
+                        httpPatchJson(buildVehiclePath(acc, "/live_stream"), off.toString());
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }, "RegisCarLiveStream");
+        streamWorkerThread.start();
+    }
+
+    public synchronized void stopLiveCameraStream() {
+        streamRunning = false;
+        if (streamWorkerThread != null) {
+            streamWorkerThread.interrupt();
+        }
+    }
+
+    /**
+     * Crops the exact 2x2 AVM camera quadrant (front / rear / left / right) or keeps full frame ("all"),
+     * then scales and compresses to a crisp compact Data URI JPEG for fast streaming over 4G.
+     */
+    private static String encodeChannelJpegDataUri(File f, String channel, int maxDim, int quality) {
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+            boolean cropQuadrant = ("front".equals(channel) || "rear".equals(channel)
+                    || "left".equals(channel) || "right".equals(channel))
+                    && o.outWidth >= 640 && o.outHeight >= 360;
+            int targetDecode = cropQuadrant ? (maxDim * 2) : maxDim;
+            int sample = 1;
+            while (o.outWidth / sample > targetDecode * 2 || o.outHeight / sample > targetDecode * 2) sample *= 2;
+            o.inJustDecodeBounds = false;
+            o.inSampleSize = sample;
+            o.inPreferredConfig = Bitmap.Config.RGB_565;
+            Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+            if (bmp == null) return "";
+
+            if (cropQuadrant && bmp.getWidth() >= 320 && bmp.getHeight() >= 180) {
+                int hw = bmp.getWidth() / 2;
+                int hh = bmp.getHeight() / 2;
+                int x = ("rear".equals(channel) || "right".equals(channel)) ? hw : 0;
+                int y = ("left".equals(channel) || "right".equals(channel)) ? hh : 0;
+                Bitmap cropped = Bitmap.createBitmap(bmp, x, y, hw, hh);
+                if (cropped != bmp) bmp.recycle();
+                bmp = cropped;
+            }
+
+            if (bmp.getWidth() > maxDim || bmp.getHeight() > maxDim) {
+                float r = Math.min((float) maxDim / bmp.getWidth(), (float) maxDim / bmp.getHeight());
+                Bitmap sc = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(bmp.getWidth() * r)),
+                        Math.max(1, Math.round(bmp.getHeight() * r)), true);
+                if (sc != bmp) bmp.recycle();
+                bmp = sc;
+            }
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            bmp.compress(Bitmap.CompressFormat.JPEG, quality, baos);
+            bmp.recycle();
+            return "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     private static String encodeCompressedJpegDataUri(File f, int maxDim, int quality) {

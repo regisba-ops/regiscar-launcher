@@ -3018,16 +3018,44 @@ public class ConfigActivity extends Activity {
         qrInfo.addView(tCode);
 
         TextView tSteps = new TextView(this);
-        tSteps.setText("1. Aponte a câmera do celular para o QR Code ao lado.\n"
-                + "2. Toque em 'Entrar com Google' — pronto! Seu carro conecta sozinho e o mapa ao vivo já abre no celular.");
+        tSteps.setText("OPÇÃO 1 (Mais rápida): Aponte a câmera do celular para o QR Code e toque em 'Entrar com Google'.\n"
+                + "OPÇÃO 2 (Aqui na central): Toque no botão abaixo para fazer login com sua Conta Google direto nesta tela!");
         tSteps.setTextColor(palette.textSecondary);
         tSteps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         qrInfo.addView(tSteps);
 
-        Button bNewQr = makeBtn("🔄 Gerar Novo Código QR", palette.btnBg, palette.textPrimary);
+        LinearLayout qrBtns = new LinearLayout(this);
+        qrBtns.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams qblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        qblp.topMargin = dp(10);
+        qrBtns.setLayoutParams(qblp);
+
+        Button bLoginHere = makeBtn("🔑 Entrar com Google aqui na Central", cyan, onAcc);
+        bLoginHere.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        bLoginHere.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.45f));
+        bLoginHere.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                bg.execute(new Runnable() {
+                    @Override public void run() { cloudManager.publishPairingTicketSync(activeCloudPairCode); }
+                });
+                uiHandler.removeCallbacks(cloudPairPollTask);
+                uiHandler.postDelayed(cloudPairPollTask, 2500L);
+                try {
+                    Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(pairUrl));
+                    browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(browserIntent);
+                    Toast.makeText(ConfigActivity.this, "Faça login com sua Conta Google e volte para a Launcher!", Toast.LENGTH_LONG).show();
+                } catch (Exception e) {
+                    Toast.makeText(ConfigActivity.this, "Navegador não encontrado na central — use o QR Code pelo celular.", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        qrBtns.addView(bLoginHere);
+
+        Button bNewQr = makeBtn("🔄 Novo Código", palette.btnBg, palette.textPrimary);
         bNewQr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        LinearLayout.LayoutParams nqlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
-        nqlp.topMargin = dp(8);
+        LinearLayout.LayoutParams nqlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.75f);
+        nqlp.leftMargin = dp(8);
         bNewQr.setLayoutParams(nqlp);
         bNewQr.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -3035,7 +3063,8 @@ public class ConfigActivity extends Activity {
                 selectTab(TAB_CLOUD);
             }
         });
-        qrInfo.addView(bNewQr);
+        qrBtns.addView(bNewQr);
+        qrInfo.addView(qrBtns);
         qrCard.addView(qrInfo);
         body.addView(qrCard);
 

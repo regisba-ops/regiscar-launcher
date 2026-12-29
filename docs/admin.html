@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>REGISCAR Admin — Painel Administrativo</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <style>
+    :root {
+      --bg: #060a11;
+      --bg2: #0c131f;
+      --card: #121c2c;
+      --card-hi: #18273d;
+      --stroke: #243752;
+      --accent: #00d4ff;
+      --green: #2ee59d;
+      --amber: #ffb74d;
+      --red: #ff5c6c;
+      --txt: #f0f6fc;
+      --txt2: #93a7c0;
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(850px 420px at 85% -10%, rgba(255,183,77,.12), transparent 60%),
+                  radial-gradient(650px 380px at 10% 10%, rgba(0,212,255,.12), transparent 55%),
+                  var(--bg);
+      color: var(--txt);
+      min-height: 100vh;
+    }
+    header {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(6,10,17,.92); backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--stroke);
+    }
+    .nav {
+      max-width: 1180px; margin: 0 auto; padding: 12px 18px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 17px; color: var(--txt); text-decoration: none; }
+    .brand span { color: var(--amber); }
+    .container { max-width: 1180px; margin: 0 auto; padding: 20px 16px 70px; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 12px 18px; border-radius: 12px; border: 1px solid var(--stroke);
+      background: var(--card-hi); color: var(--txt); font-weight: 700; font-size: 14px;
+      cursor: pointer; text-decoration: none;
+    }
+    .btn.google { background: #fff; color: #111827; border: none; font-size: 16px; padding: 15px 22px; width: 100%; }
+    .btn.amber { background: var(--amber); color: #050a10; border: none; }
+    .btn.primary { background: linear-gradient(135deg, #00d4ff, #2ee59d); color: #050a10; border: none; }
+    .btn.danger { background: rgba(255,92,108,.18); color: var(--red); border-color: rgba(255,92,108,.45); }
+    .btn.sm { padding: 8px 13px; font-size: 12px; border-radius: 10px; }
+
+    .card {
+      background: var(--card); border: 1px solid var(--stroke);
+      border-radius: var(--radius); padding: 18px; margin-bottom: 14px;
+    }
+    .center-box { max-width: 440px; margin: 48px auto; text-align: center; padding: 28px 22px; }
+    .muted { color: var(--txt2); font-size: 13px; line-height: 1.5; }
+    .user-chip {
+      display: none; align-items: center; gap: 8px; background: var(--card);
+      border: 1px solid var(--amber); padding: 5px 11px; border-radius: 999px; font-size: 13px; font-weight: 700;
+    }
+    .user-chip img { width: 26px; height: 26px; border-radius: 50%; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .kpi {
+      background: var(--card); border: 1px solid var(--stroke); border-radius: 14px; padding: 16px;
+    }
+    .kpi-k { font-size: 11px; color: var(--txt2); font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+    .kpi-v { font-size: 28px; font-weight: 800; margin-top: 6px; }
+
+    .toolbar {
+      display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px;
+    }
+    .toolbar input, .toolbar select {
+      padding: 11px 14px; border-radius: 12px; border: 1px solid var(--stroke);
+      background: var(--bg2); color: var(--txt); font-size: 14px;
+    }
+    .toolbar input { flex: 1; min-width: 220px; }
+
+    .user-card {
+      background: var(--card); border: 1px solid var(--stroke); border-radius: 16px;
+      padding: 16px; margin-bottom: 12px;
+    }
+    .user-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding-bottom: 10px; border-bottom: 1px solid rgba(36,55,82,.6); margin-bottom: 10px;
+    }
+    .veh-row {
+      display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 10px; align-items: center;
+      background: var(--bg2); border: 1px solid var(--stroke); border-radius: 12px;
+      padding: 11px 13px; margin-top: 8px; font-size: 13px;
+    }
+    @media (max-width: 720px) {
+      .veh-row { grid-template-columns: 1fr; }
+    }
+    .badge {
+      display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800;
+    }
+    .badge.on { background: rgba(46,229,157,.16); color: var(--green); }
+    .badge.off { background: rgba(147,167,192,.14); color: var(--txt2); }
+    .badge.ver { background: rgba(0,212,255,.15); color: var(--accent); }
+    .badge.adm { background: rgba(255,183,77,.18); color: var(--amber); }
+
+    .rule-alert {
+      display: none; background: rgba(255,183,77,.12); border: 1px solid var(--amber);
+      border-radius: 14px; padding: 14px; margin-bottom: 14px; font-size: 13px; line-height: 1.5;
+    }
+    pre {
+      background: #04070d; border: 1px solid var(--stroke); border-radius: 10px;
+      padding: 10px; overflow-x: auto; font-size: 12px; color: #b8d3f2; margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav">
+      <a class="brand" href="portal.html">🛡 REGISCAR <span>Painel Administrativo</span></a>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <a class="btn sm" href="portal.html">🚗 Meu Carro</a>
+        <div id="adminChip" class="user-chip">
+          <img id="adminPhoto" src="" alt="" style="display:none;" />
+          <span id="adminEmailLbl">Admin</span>
+          <button class="btn sm danger" style="padding:4px 9px;" onclick="signOutAdmin()">Sair</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 1. TELA DE LOGIN ADMINISTRATIVO -->
+    <section id="loginView" class="card center-box">
+      <div style="font-size:48px; margin-bottom:10px;">🛡🔐</div>
+      <h1 style="font-size:22px; margin-bottom:8px;">Acesso Administrativo REGISCAR</h1>
+      <p class="muted" style="margin-bottom:20px;">
+        Área restrita aos administradores autorizados do ecossistema REGISCAR. Autentique com sua Conta Google de administrador.
+      </p>
+      <button id="btnAdminGoogle" class="btn google" onclick="signInAdmin()">
+        <svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+        Entrar como Administrador (Google)
+      </button>
+    </section>
+
+    <!-- 2. ACESSO NEGADO (QUALQUER OUTRO E-MAIL) -->
+    <section id="deniedView" class="card center-box" style="display:none; border-color:var(--red);">
+      <div style="font-size:48px; margin-bottom:10px;">🚫</div>
+      <h1 style="font-size:21px; color:var(--red); margin-bottom:8px;">Acesso Negado</h1>
+      <p id="deniedEmailTxt" class="muted" style="margin-bottom:18px;"></p>
+      <div style="display:flex; gap:10px; justify-content:center;">
+        <a class="btn primary sm" href="portal.html">Ir para Meu Carro</a>
+        <button class="btn danger sm" onclick="signOutAdmin()">Trocar Conta</button>
+      </div>
+    </section>
+
+    <!-- 3. DASHBOARD ADMINISTRATIVO -->
+    <section id="adminApp" style="display:none;">
+      <div id="permAlert" class="rule-alert">
+        <b style="color:var(--amber);">⚠ Permissão de Leitura Global pendente nas Regras do Firebase:</b><br/>
+        Para visualizar todas as contas cadastradas aqui, atualize as <b>Regras</b> do seu Realtime Database em
+        <a href="https://console.firebase.google.com/project/regiscar-e09c4/database/regiscar-e09c4-default-rtdb/rules" target="_blank" rel="noopener" style="color:var(--accent);">Firebase Console → Regras</a> com o bloco abaixo e clique em <b>Publicar</b>:
+        <pre>{
+  "rules": {
+    "users": {
+      ".read": "auth != null &amp;&amp; (auth.token.email == 'regisba@gmail.com' || auth.token.email == 'regisba2026@gmail.com')",
+      "$uid": {
+        ".read": "auth != null &amp;&amp; auth.uid == $uid",
+        ".write": "auth != null &amp;&amp; auth.uid == $uid"
+      }
+    },
+    "pairing": {
+      "$code": { ".read": true, ".write": true }
+    }
+  }
+}</pre>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-k">👥 Contas Registradas</div>
+          <div id="kpiUsers" class="kpi-v" style="color:var(--accent);">0</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-k">🚗 Centrais / Veículos</div>
+          <div id="kpiVehicles" class="kpi-v" style="color:var(--txt);">0</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-k">🟢 Online Agora (5 min)</div>
+          <div id="kpiOnline" class="kpi-v" style="color:var(--green);">0</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-k">📱 Versões em Uso</div>
+          <div id="kpiVersions" class="kpi-v" style="font-size:15px; color:var(--amber); margin-top:10px;">—</div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <input id="searchBox" placeholder="Filtrar por nome, e-mail, modelo do carro, placa ou versão..." oninput="renderUsers()" />
+        <select id="filterStatus" onchange="renderUsers()">
+          <option value="all">Todas as contas</option>
+          <option value="online">Somente online agora</option>
+        </select>
+        <button class="btn sm amber" onclick="exportCsv()">⬇ Exportar CSV</button>
+      </div>
+
+      <div id="usersList">
+        <div class="card"><p class="muted">Carregando contas registradas...</p></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="regiscar-cloud-config.js"></script>
+  <script>
+    const ADMIN_EMAILS = ['regisba@gmail.com', 'regisba2026@gmail.com'];
+    let fbAuth = null;
+    let fbDb = null;
+    let allUsersObj = {};
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    function formatDate(ts) {
+      if (!ts) return '—';
+      return new Date(ts).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', year:'2-digit', hour:'2-digit', minute:'2-digit' });
+    }
+
+    function isOnline(ts) {
+      return ts && (Date.now() - ts) < 300000; // 5 min
+    }
+
+    function initAdmin() {
+      const cfg = window.REGISCAR_FIREBASE_CONFIG;
+      if (!firebase.apps.length) firebase.initializeApp(cfg);
+      fbAuth = firebase.auth();
+      fbDb = firebase.database();
+
+      fbAuth.getRedirectResult().catch(() => {});
+
+      fbAuth.onAuthStateChanged(user => {
+        if (!user) {
+          document.getElementById('loginView').style.display = 'block';
+          document.getElementById('deniedView').style.display = 'none';
+          document.getElementById('adminApp').style.display = 'none';
+          document.getElementById('adminChip').style.display = 'none';
+          return;
+        }
+        const email = (user.email || '').trim().toLowerCase();
+        if (!ADMIN_EMAILS.includes(email)) {
+          document.getElementById('loginView').style.display = 'none';
+          document.getElementById('deniedView').style.display = 'block';
+          document.getElementById('adminApp').style.display = 'none';
+          document.getElementById('adminChip').style.display = 'none';
+          document.getElementById('deniedEmailTxt').textContent =
+            'A conta ' + email + ' não possui permissão de administrador. Apenas os administradores autorizados podem acessar este painel.';
+          return;
+        }
+        document.getElementById('loginView').style.display = 'none';
+        document.getElementById('deniedView').style.display = 'none';
+        document.getElementById('adminApp').style.display = 'block';
+        document.getElementById('adminChip').style.display = 'flex';
+        document.getElementById('adminEmailLbl').textContent = email;
+        if (user.photoURL) {
+          const img = document.getElementById('adminPhoto');
+          img.src = user.photoURL; img.style.display = 'block';
+        }
+        subscribeAllUsers();
+      });
+    }
+
+    async function signInAdmin() {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      try {
+        await fbAuth.signInWithPopup(provider);
+      } catch (e) {
+        if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) {
+          fbAuth.signInWithRedirect(provider);
+        }
+      }
+    }
+
+    function signOutAdmin() {
+      if (fbAuth) fbAuth.signOut();
+    }
+
+    function subscribeAllUsers() {
+      fbDb.ref('users').on('value', snap => {
+        document.getElementById('permAlert').style.display = 'none';
+        allUsersObj = snap.val() || {};
+        renderUsers();
+      }, err => {
+        document.getElementById('permAlert').style.display = 'block';
+        document.getElementById('usersList').innerHTML =
+          '<div class="card"><p class="muted" style="color:var(--amber);">Aguardando atualização das Regras no Firebase Console (instrução acima).</p></div>';
+      });
+    }
+
+    function renderUsers() {
+      const q = (document.getElementById('searchBox').value || '').trim().toLowerCase();
+      const statusFilter = document.getElementById('filterStatus').value;
+      const uids = Object.keys(allUsersObj);
+
+      let totalUsers = uids.length;
+      let totalVehicles = 0;
+      let onlineVehicles = 0;
+      const verCounts = {};
+
+      const cards = [];
+
+      uids.forEach(uid => {
+        const u = allUsersObj[uid] || {};
+        const prof = u.profile || {};
+        const vehs = u.vehicles || {};
+        const vIds = Object.keys(vehs);
+        let userHasOnline = false;
+
+        vIds.forEach(vid => {
+          totalVehicles++;
+          const v = vehs[vid] || {};
+          if (isOnline(v.lastSeen)) { onlineVehicles++; userHasOnline = true; }
+          const ver = 'v' + (v.appVersion || '?');
+          verCounts[ver] = (verCounts[ver] || 0) + 1;
+        });
+
+        if (statusFilter === 'online' && !userHasOnline) return;
+
+        // Text search across user & all vehicles
+        const blob = [
+          prof.name, prof.email, uid,
+          ...vIds.map(vid => {
+            const v = vehs[vid] || {};
+            const vh = v.vehicle || {};
+            return [vid, vh.model, vh.plate, v.appVersion, v.deviceModel, (v.driver || {}).activeName].join(' ');
+          })
+        ].join(' ').toLowerCase();
+        if (q && !blob.includes(q)) return;
+
+        let vehRowsHtml = '';
+        if (!vIds.length) {
+          vehRowsHtml = '<div class="muted" style="font-size:12px;">Nenhuma central vinculada ainda.</div>';
+        } else {
+          vehRowsHtml = vIds.map(vid => {
+            const v = vehs[vid] || {};
+            const vh = v.vehicle || {};
+            const dr = v.driver || {};
+            const tel = v.telemetry || {};
+            const bd = (v.board || {}).summary || {};
+            const on = isOnline(v.lastSeen);
+            const gps = v.gps_live || {};
+            const hasGps = gps.lat && gps.lon && (Math.abs(gps.lat) > 0.0001 || Math.abs(gps.lon) > 0.0001);
+            return '<div class="veh-row">'
+              + '<div><b>🚗 ' + esc(vh.model || vh.garageCarName || 'Veículo') + (vh.year ? ' (' + esc(vh.year) + ')' : '') + '</b>'
+              + '<div class="muted" style="font-size:12px;">Placa: <b style="color:var(--accent);">' + esc(vh.plate || '—') + '</b> • Motorista: ' + esc(dr.activeName || '—') + '</div></div>'
+              + '<div><span class="badge ' + (on ? 'on' : 'off') + '">' + (on ? '● ONLINE' : '○ OFFLINE') + '</span> '
+              + '<span class="badge ver">v' + esc(v.appVersion || '?') + '</span>'
+              + '<div class="muted" style="font-size:11px; margin-top:4px;">Visto: ' + formatDate(v.lastSeen) + '</div></div>'
+              + '<div><div class="muted" style="font-size:12px;">RAM: <b>' + (tel.sysRamUsedPct != null ? tel.sysRamUsedPct + '%' : '—') + '</b> • CPU: <b>' + (tel.sysCpuPct != null ? tel.sysCpuPct + '%' : '—') + '</b> • Temp: <b>' + (tel.cpuTempC != null ? tel.cpuTempC + '°C' : '—') + '</b></div>'
+              + '<div class="muted" style="font-size:11px;">' + esc(v.deviceModel || vid) + '</div></div>'
+              + '<div><div class="muted" style="font-size:12px;">⛽ ' + (bd.fuelCount || 0) + ' abast. • 🛣 ' + (bd.tripCount || 0) + ' viagens</div>'
+              + '<div class="muted" style="font-size:11px;">GPS: ' + (hasGps ? (gps.lat.toFixed(4) + ', ' + gps.lon.toFixed(4)) : 'Sem fix') + '</div></div>'
+              + '</div>';
+          }).join('');
+        }
+
+        cards.push(
+          '<div class="user-card">'
+          + '<div class="user-head">'
+          + '<div><b style="font-size:16px;">👤 ' + esc(prof.name || 'Sem nome') + '</b> '
+          + (ADMIN_EMAILS.includes((prof.email || '').toLowerCase()) ? '<span class="badge adm">ADMIN</span>' : '')
+          + '<div class="muted">' + esc(prof.email || uid) + '</div></div>'
+          + '<div class="muted" style="font-size:12px;">' + vIds.length + ' veículo(s) • Último acesso: ' + formatDate(prof.lastSeen) + '</div>'
+          + '</div>'
+          + vehRowsHtml
+          + '</div>'
+        );
+      });
+
+      document.getElementById('kpiUsers').textContent = totalUsers;
+      document.getElementById('kpiVehicles').textContent = totalVehicles;
+      document.getElementById('kpiOnline').textContent = onlineVehicles;
+      const verStr = Object.keys(verCounts).sort().reverse().map(k => k + ': ' + verCounts[k]).join('  •  ');
+      document.getElementById('kpiVersions').textContent = verStr || '—';
+
+      document.getElementById('usersList').innerHTML = cards.length
+        ? cards.join('')
+        : '<div class="card"><p class="muted">Nenhuma conta encontrada para o filtro atual.</p></div>';
+    }
+
+    function exportCsv() {
+      const rows = [['Usuario', 'Email', 'Central_ID', 'Modelo_Carro', 'Ano', 'Placa', 'Motorista', 'Versao_Launcher', 'Online', 'Ultimo_Acesso', 'Abastecimentos', 'Viagens']];
+      Object.keys(allUsersObj).forEach(uid => {
+        const u = allUsersObj[uid] || {};
+        const p = u.profile || {};
+        const vehs = u.vehicles || {};
+        const vIds = Object.keys(vehs);
+        if (!vIds.length) {
+          rows.push([p.name || '', p.email || '', '', '', '', '', '', '', '', formatDate(p.lastSeen), 0, 0]);
+        } else {
+          vIds.forEach(vid => {
+            const v = vehs[vid] || {};
+            const vh = v.vehicle || {};
+            const dr = v.driver || {};
+            const bd = (v.board || {}).summary || {};
+            rows.push([
+              p.name || '', p.email || '', vid, vh.model || '', vh.year || '', vh.plate || '',
+              dr.activeName || '', v.appVersion || '', isOnline(v.lastSeen) ? 'SIM' : 'NAO',
+              formatDate(v.lastSeen), bd.fuelCount || 0, bd.tripCount || 0
+            ]);
+          });
+        }
+      });
+      const csv = rows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(';')).join('\n');
+      const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'regiscar_contas_registradas.csv';
+      a.click();
+    }
+
+    window.addEventListener('DOMContentLoaded', initAdmin);
+  </script>
+</body>
+</html>
