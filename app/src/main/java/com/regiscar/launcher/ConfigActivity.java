@@ -76,6 +76,7 @@ public class ConfigActivity extends Activity {
     private RadarManager radarManager;
     private VehicleTrackerManager trackerManager;
     private CommunityManager communityManager;
+    private ValetModeManager valetManager;
 
     private int activeTab = TAB_GARAGE;
     private LinearLayout sidebarMenu;
@@ -110,6 +111,11 @@ public class ConfigActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (ValetModeManager.isValetActive(this)) {
+            Toast.makeText(this, "Modo Manobrista ativo: acesso bloqueado.", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -126,6 +132,7 @@ public class ConfigActivity extends Activity {
         radarManager = RadarManager.getInstance(this);
         trackerManager = VehicleTrackerManager.getInstance(this);
         communityManager = new CommunityManager(this);
+        valetManager = new ValetModeManager(this);
 
         if (getIntent() != null) {
             activeTab = getIntent().getIntExtra(EXTRA_INITIAL_TAB, TAB_GARAGE);
@@ -2210,6 +2217,110 @@ public class ConfigActivity extends Activity {
         layRow.addView(bLay3);
         layRow.addView(bLay2);
         body.addView(layRow);
+
+        // VALET MODE (MODO MANOBRISTA) SECTION
+        TextView tVal = new TextView(this);
+        tVal.setText("MODO MANOBRISTA (BLOQUEIO POR SENHA PIN)");
+        tVal.setTextColor(Color.parseColor("#FF9F1C"));
+        tVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tVal.setTypeface(null, Typeface.BOLD);
+        tVal.setPadding(0, dp(14), 0, dp(8));
+        body.addView(tVal);
+
+        LinearLayout valCard = new LinearLayout(this);
+        valCard.setOrientation(LinearLayout.VERTICAL);
+        valCard.setPadding(dp(12), dp(10), dp(12), dp(12));
+        valCard.setBackground(makeRounded(palette.bg, Color.parseColor("#FF9F1C"), 12, 1));
+
+        boolean hasValetPin = valetManager != null && valetManager.hasPin();
+        TextView tvValStatus = new TextView(this);
+        tvValStatus.setText(hasValetPin
+                ? "Senha de Manobrista configurada! Quando ativado, bloqueia apps, rádio, música, volume e configurações — liberando no máximo a Câmera de Ré / 360."
+                : "Nenhuma senha definida ainda. Cadastre um PIN numérico (4 a 8 dígitos) para ativar o Modo Manobrista sempre que entregar o carro.");
+        tvValStatus.setTextColor(palette.textPrimary);
+        tvValStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        valCard.addView(tvValStatus);
+
+        String lastValRep = valetManager != null ? valetManager.getLastReportSummary() : "";
+        if (!TextUtils.isEmpty(lastValRep)) {
+            TextView tvValLast = new TextView(this);
+            tvValLast.setText("Última sessão: " + lastValRep);
+            tvValLast.setTextColor(palette.accent);
+            tvValLast.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tvValLast.setPadding(0, dp(4), 0, 0);
+            valCard.addView(tvValLast);
+        }
+
+        final CheckBox cbValMute = new CheckBox(this);
+        cbValMute.setText("Silenciar rádio e mídia automaticamente ao ativar o Modo Manobrista");
+        cbValMute.setTextColor(palette.textPrimary);
+        cbValMute.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbValMute.setChecked(valetManager == null || valetManager.isMuteAudioEnabled());
+        cbValMute.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (valetManager != null) valetManager.setMuteAudioEnabled(cbValMute.isChecked());
+            }
+        });
+        valCard.addView(cbValMute);
+
+        final CheckBox cbValRev = new CheckBox(this);
+        cbValRev.setText("Permitir Câmera de Ré / 360 durante o Modo Manobrista (recomendado)");
+        cbValRev.setTextColor(palette.textPrimary);
+        cbValRev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbValRev.setChecked(valetManager == null || valetManager.isAllowReverseCamEnabled());
+        cbValRev.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (valetManager != null) valetManager.setAllowReverseCamEnabled(cbValRev.isChecked());
+            }
+        });
+        valCard.addView(cbValRev);
+
+        LinearLayout valBtns = new LinearLayout(this);
+        valBtns.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams vblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        vblp.topMargin = dp(8);
+        valBtns.setLayoutParams(vblp);
+
+        Button bSetValPin = makeBtn(hasValetPin ? "Alterar Senha PIN" : "Definir Senha de Manobrista",
+                palette.btnBg, palette.accent);
+        bSetValPin.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        bSetValPin.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bSetValPin.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showValetPinSetupDialog(false); }
+        });
+        valBtns.addView(bSetValPin);
+
+        Button bActivateValet = makeBtn("Ativar Modo Manobrista Agora",
+                Color.parseColor("#FF9F1C"), Color.parseColor("#0A0E14"));
+        bActivateValet.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams avl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.2f);
+        avl.leftMargin = dp(8);
+        bActivateValet.setLayoutParams(avl);
+        bActivateValet.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (valetManager == null || !valetManager.hasPin()) {
+                    showValetPinSetupDialog(true);
+                } else {
+                    confirmAndActivateValetFromConfig();
+                }
+            }
+        });
+        valBtns.addView(bActivateValet);
+
+        if (hasValetPin) {
+            Button bRemovePin = makeBtn("Remover Senha", Color.parseColor("#2A1519"), Color.parseColor("#FF6B6B"));
+            bRemovePin.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams rpl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.8f);
+            rpl.leftMargin = dp(8);
+            bRemovePin.setLayoutParams(rpl);
+            bRemovePin.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showRemoveValetPinDialog(); }
+            });
+            valBtns.addView(bRemovePin);
+        }
+        valCard.addView(valBtns);
+        body.addView(valCard);
 
         // SPEED CAMERA (RADAR) & ROAD SPEED LIMIT ALERTS SECTION
         TextView tRad = new TextView(this);
@@ -4651,6 +4762,106 @@ public class ConfigActivity extends Activity {
         } catch (Exception e) {
             return def;
         }
+    }
+
+    private void showValetPinSetupDialog(final boolean activateAfterSave) {
+        final boolean hasExisting = valetManager != null && valetManager.hasPin();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(12), dp(20), dp(8));
+
+        final EditText etCur = new EditText(this);
+        if (hasExisting) {
+            etCur.setHint("Senha atual de manobrista");
+            etCur.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+            box.addView(etCur);
+        }
+
+        final EditText etNew = new EditText(this);
+        etNew.setHint("Nova senha numérica (4 a 8 dígitos)");
+        etNew.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        box.addView(etNew);
+
+        final EditText etConf = new EditText(this);
+        etConf.setHint("Confirmar nova senha");
+        etConf.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        box.addView(etConf);
+
+        new AlertDialog.Builder(this)
+                .setTitle(hasExisting ? "Alterar Senha de Manobrista" : "Definir Senha de Manobrista")
+                .setMessage("Escolha uma senha numérica fácil para você lembrar. Ela será exigida para desbloquear a central.")
+                .setView(box)
+                .setPositiveButton("Salvar Senha", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (valetManager == null) return;
+                        if (hasExisting && !valetManager.verifyPin(etCur.getText().toString())) {
+                            Toast.makeText(ConfigActivity.this, "Senha atual incorreta!", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        String p1 = ValetModeManager.sanitizePin(etNew.getText().toString());
+                        String p2 = ValetModeManager.sanitizePin(etConf.getText().toString());
+                        if (p1.length() < 4 || p1.length() > 8) {
+                            Toast.makeText(ConfigActivity.this, "A senha deve ter entre 4 e 8 números.", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        if (!p1.equals(p2)) {
+                            Toast.makeText(ConfigActivity.this, "As senhas não conferem. Tente novamente.", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        valetManager.setPin(p1);
+                        Toast.makeText(ConfigActivity.this, "Senha de Manobrista salva com sucesso!", Toast.LENGTH_SHORT).show();
+                        if (activateAfterSave) {
+                            confirmAndActivateValetFromConfig();
+                        } else {
+                            selectTab(TAB_SYSTEM);
+                        }
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void showRemoveValetPinDialog() {
+        final EditText etCur = new EditText(this);
+        etCur.setHint("Digite a senha atual para remover");
+        etCur.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setPadding(dp(20), dp(12), dp(20), dp(8));
+        wrap.addView(etCur, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(this)
+                .setTitle("Remover Senha de Manobrista")
+                .setView(wrap)
+                .setPositiveButton("Remover", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (valetManager == null) return;
+                        if (!valetManager.verifyPin(etCur.getText().toString())) {
+                            Toast.makeText(ConfigActivity.this, "Senha atual incorreta!", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        valetManager.clearPin();
+                        Toast.makeText(ConfigActivity.this, "Senha de Manobrista removida.", Toast.LENGTH_SHORT).show();
+                        selectTab(TAB_SYSTEM);
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void confirmAndActivateValetFromConfig() {
+        new AlertDialog.Builder(this)
+                .setTitle("Ativar Modo Manobrista?")
+                .setMessage("A central será bloqueada imediatamente.\n\n• Apps, rádio, música, volume e configurações ficam bloqueados.\n• Apenas a Câmera de Ré / 360 continua permitida para manobras.\n• Somente sua senha PIN libera a central novamente.")
+                .setPositiveButton("BLOQUEAR AGORA", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (valetManager != null && valetManager.activate()) {
+                            Toast.makeText(ConfigActivity.this, "Modo Manobrista ATIVADO!", Toast.LENGTH_SHORT).show();
+                            finish();
+                        }
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     private int dp(int v) {

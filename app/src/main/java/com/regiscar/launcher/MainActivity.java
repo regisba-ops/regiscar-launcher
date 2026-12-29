@@ -169,7 +169,21 @@ public class MainActivity extends Activity {
     private LinearLayout rootLayout;
     private LinearLayout tripBannerRow;
     private TextView tvTripBannerText, tvBordoPill;
-    private TextView tvClock, tvDate, tvWeather, tvThemeBtn, tvConfigBtn, tvQrBtn;
+    private TextView tvClock, tvDate, tvWeather, tvThemeBtn, tvConfigBtn, tvQrBtn, tvValetBtn;
+    private ValetModeManager valetManager;
+    private FrameLayout valetOverlay;
+    private TextView tvValetClock, tvValetCarMeta, tvValetPinDots, tvValetFeedback, tvValetLiveStats;
+    private TextView btnValetRevCam;
+    private final StringBuilder valetPinBuffer = new StringBuilder();
+    private boolean valetReturningFromCamera = false;
+    private boolean valetMutedByLock = false;
+    private final Runnable valetReassertLockTask = new Runnable() {
+        @Override public void run() {
+            if (valetManager != null && valetManager.isActive() && !nwdReverseActive && !valetReturningFromCamera) {
+                bringLauncherToFrontAfterReverse();
+            }
+        }
+    };
     private TextView tvLeftHeaderTitle, tvLeftHeaderBtn;
     private LinearLayout leftTabsRow, leftActionRow;
     private FrameLayout leftContentFrame;
@@ -289,6 +303,10 @@ public class MainActivity extends Activity {
                         loc.getBearing(),
                         tripTracker != null ? tripTracker.getCurrentDistanceKm() : 0.0,
                         tripTracker != null ? tripTracker.getCurrentDurationSec() : 0L);
+            }
+            if (valetManager != null && valetManager.isActive()) {
+                valetManager.recordGpsUpdate(lastGpsLat, lastGpsLon, curSpeedKmh);
+                refreshValetStatsText();
             }
         }
         @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
@@ -437,6 +455,7 @@ public class MainActivity extends Activity {
         radarManager = RadarManager.getInstance(this);
         vehicleTracker = VehicleTrackerManager.getInstance(this);
         automationManager = new AutomationManager(this);
+        valetManager = new ValetModeManager(this);
         initRemoteControlServer();
         tripTracker = new TripTracker(tripStore);
         tripTracker.setListener(new TripTracker.Listener() {
@@ -558,6 +577,10 @@ public class MainActivity extends Activity {
                 radarOverlay.updateAlert(null, radarManager.getAlertDistanceMeters());
             }
         }
+        valetReturningFromCamera = false;
+        uiHandler.removeCallbacks(valetReassertLockTask);
+        refreshValetTopPill();
+        syncValetLockOverlay();
     }
 
     @Override
@@ -574,10 +597,19 @@ public class MainActivity extends Activity {
         if (navWebView != null) {
             try { navWebView.onPause(); } catch (Exception ignored) {}
         }
+        if (valetManager != null && valetManager.isActive() && !nwdReverseActive && !valetReturningFromCamera) {
+            uiHandler.removeCallbacks(valetReassertLockTask);
+            uiHandler.postDelayed(valetReassertLockTask, 450);
+            uiHandler.postDelayed(valetReassertLockTask, 1200);
+        }
     }
 
     @Override
     public void onBackPressed() {
+        if (valetManager != null && valetManager.isActive()) {
+            Toast.makeText(this, "Modo Manobrista ativo: digite a senha PIN para sair.", Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (miniWebView != null && miniWebView.canGoBack()) {
             miniWebView.goBack();
         }
@@ -585,6 +617,32 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (valetManager != null && valetManager.isActive()) {
+            if (keyCode == KeyEvent.KEYCODE_BACK
+                    || keyCode == KeyEvent.KEYCODE_MENU
+                    || keyCode == KeyEvent.KEYCODE_APP_SWITCH
+                    || keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                    || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+                    || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
+                    || keyCode == KeyEvent.KEYCODE_MUTE
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_NEXT
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_STOP
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                    || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND
+                    || keyCode == KeyEvent.KEYCODE_CHANNEL_UP
+                    || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN
+                    || keyCode == KeyEvent.KEYCODE_HEADSETHOOK
+                    || keyCode == KeyEvent.KEYCODE_CALL
+                    || keyCode == KeyEvent.KEYCODE_VOICE_ASSIST
+                    || keyCode == KeyEvent.KEYCODE_ASSIST) {
+                Toast.makeText(this, "Bloqueado pelo Modo Manobrista", Toast.LENGTH_SHORT).show();
+                return true;
+            }
+        }
         if (automationManager != null && automationManager.isSwcEnabled()) {
             if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT
                     || keyCode == KeyEvent.KEYCODE_CHANNEL_UP
@@ -619,6 +677,7 @@ public class MainActivity extends Activity {
     private final BroadcastReceiver swcBroadcastReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            if (valetManager != null && valetManager.isActive()) return;
             if (intent == null || automationManager == null || !automationManager.isSwcEnabled()) return;
             String act = intent.getAction();
             if ("com.regiscar.action.SWC_COMMAND".equals(act)) {
@@ -890,6 +949,9 @@ public class MainActivity extends Activity {
         uiHandler.removeCallbacks(reverseReassertTask);
         uiHandler.removeCallbacks(returnHomeAfterReverseTask);
         nwdReverseActive = engaged;
+        if (valetManager != null && valetManager.isActive() && !valetManager.isAllowReverseCamEnabled()) {
+            return;
+        }
         if (automationManager == null || !automationManager.isReverse360Enabled()) return;
         if (appRegistry == null || !appRegistry.isInstalled("com.regiscar.cam360")) return;
 
@@ -990,6 +1052,10 @@ public class MainActivity extends Activity {
         if (tvDate != null) tvDate.setText(dt);
         if (tvCenterClock != null) tvCenterClock.setText(hms);
         if (tvCenterDate != null) tvCenterDate.setText(dt);
+        if (tvValetClock != null) tvValetClock.setText(hm + " • " + dt);
+        if (valetManager != null && valetManager.isActive()) {
+            refreshValetLockoutFeedback();
+        }
     }
 
     private void updateVolumeLabel() {
@@ -1376,6 +1442,14 @@ public class MainActivity extends Activity {
         });
         refreshQrTopPill();
         topBar.addView(tvQrBtn);
+
+        tvValetBtn = makeTopPill("Manob.", palette.cardBg, Color.parseColor("#FF9F1C"));
+        addMarginStart(tvValetBtn, 6);
+        tvValetBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onValetTopButtonClicked(); }
+        });
+        refreshValetTopPill();
+        topBar.addView(tvValetBtn);
 
         View sp1 = new View(this);
         sp1.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
@@ -2033,7 +2107,12 @@ public class MainActivity extends Activity {
         });
         homeFrame.addView(radarOverlay);
 
+        valetOverlay = buildValetOverlay();
+        valetOverlay.setVisibility(View.GONE);
+        homeFrame.addView(valetOverlay);
+
         setContentView(homeFrame);
+        syncValetLockOverlay();
         if (radarManager != null) {
             RadarManager.AlertState demo = radarManager.getActiveDemoAlert();
             if (demo != null) {
@@ -4606,6 +4685,10 @@ public class MainActivity extends Activity {
 
     private void executeRemoteCommand(String cmd, String arg) {
         if (cmd == null) return;
+        if (valetManager != null && valetManager.isActive()) {
+            Toast.makeText(this, "Comando remoto bloqueado pelo Modo Manobrista", Toast.LENGTH_SHORT).show();
+            return;
+        }
         if ("prev".equals(cmd)) {
             handleAudioPrev();
         } else if ("play_pause".equals(cmd)) {
@@ -4959,6 +5042,441 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = dp(dpVal);
         v.setLayoutParams(lp);
+    }
+
+    // =========================================================================
+    // VALET MODE (MODO MANOBRISTA — FULLSCREEN PIN LOCK & CAMERA-ONLY ACCESS)
+    // =========================================================================
+    private void refreshValetTopPill() {
+        if (tvValetBtn == null || valetManager == null) return;
+        if (valetManager.hasPin()) {
+            tvValetBtn.setText("Manob.");
+            tvValetBtn.setTextColor(palette.isLight ? Color.parseColor("#B45309") : Color.parseColor("#FF9F1C"));
+            tvValetBtn.setBackground(makeRounded(
+                    palette.isLight ? Color.parseColor("#FEF3C7") : Color.parseColor("#2A2110"),
+                    Color.parseColor("#FF9F1C"), 14, 1));
+        } else {
+            tvValetBtn.setText("Manob.");
+            tvValetBtn.setTextColor(palette.textSecondary);
+            tvValetBtn.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 14, 1));
+        }
+    }
+
+    private void onValetTopButtonClicked() {
+        if (valetManager == null) return;
+        if (!valetManager.hasPin()) {
+            Toast.makeText(this, "Defina primeiro sua senha PIN de Manobrista em Sistema & Temas.", Toast.LENGTH_LONG).show();
+            openConfigScreen(ConfigActivity.TAB_SYSTEM);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Ativar Modo Manobrista?")
+                .setMessage("Bloquear a central agora com sua senha PIN?\n\n• Apps, rádio, música, volume e configurações ficam bloqueados.\n• Apenas a Câmera de Ré / 360 continua permitida para estacionar.")
+                .setPositiveButton("BLOQUEAR AGORA", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        activateValetModeNow();
+                    }
+                })
+                .setNegativeButton("Configurar Senha", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        openConfigScreen(ConfigActivity.TAB_SYSTEM);
+                    }
+                })
+                .setNeutralButton("Cancelar", null)
+                .show();
+    }
+
+    private void activateValetModeNow() {
+        if (valetManager == null || !valetManager.activate()) return;
+        valetPinBuffer.setLength(0);
+        if (valetManager.isMuteAudioEnabled()) {
+            enforceValetMute(true);
+        }
+        syncValetLockOverlay();
+        Toast.makeText(this, "Modo Manobrista ATIVADO", Toast.LENGTH_SHORT).show();
+    }
+
+    private void enforceValetMute(boolean mute) {
+        if (mute) {
+            valetMutedByLock = true;
+            nwdIsMuted = true;
+            // Pause any active media player
+            try {
+                MediaMonitorService.sendMediaCommand(this, mediaSlots != null ? mediaSlots.getPreferredAudioPackage() : "", KeyEvent.KEYCODE_MEDIA_PAUSE);
+            } catch (Exception ignored) {}
+            try {
+                sendRegisCarPlayerCommand("com.regiscar.player.ACTION_PAUSE");
+            } catch (Exception ignored) {}
+        } else {
+            if (!valetMutedByLock) return;
+            valetMutedByLock = false;
+            nwdIsMuted = false;
+        }
+        try {
+            Intent nwd = new Intent("com.nwd.action.ACTION_SET_MUTE");
+            nwd.putExtra("extra_mute", mute);
+            sendBroadcast(nwd);
+        } catch (Exception ignored) {}
+        if (audioManager != null) {
+            try {
+                if (Build.VERSION.SDK_INT >= 23) {
+                    audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                            mute ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE, 0);
+                } else {
+                    audioManager.setStreamMute(AudioManager.STREAM_MUSIC, mute);
+                }
+            } catch (Exception ignored) {}
+        }
+        updateVolumeLabel();
+    }
+
+    private FrameLayout buildValetOverlay() {
+        FrameLayout ov = new FrameLayout(this);
+        ov.setBackgroundColor(Color.parseColor("#FA070B12"));
+        ov.setClickable(true);
+        ov.setFocusable(true);
+        ov.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(28), dp(22), dp(28), dp(22));
+        row.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // ---- LEFT PANEL (54%): Status + Vehicle + Reverse Camera Button ----
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setGravity(Gravity.CENTER_VERTICAL);
+        left.setBackground(makeRounded(Color.parseColor("#111824"), Color.parseColor("#FF9F1C"), 18, 2));
+        left.setPadding(dp(26), dp(24), dp(26), dp(24));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 54f);
+        llp.rightMargin = dp(18);
+        left.setLayoutParams(llp);
+
+        TextView badge = new TextView(this);
+        badge.setText("PROTEÇÃO ATIVA  •  VALET MODE");
+        badge.setTextColor(Color.parseColor("#0A0E14"));
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        badge.setTypeface(null, Typeface.BOLD);
+        badge.setPadding(dp(12), dp(5), dp(12), dp(5));
+        badge.setBackground(makeRounded(Color.parseColor("#FF9F1C"), Color.parseColor("#FF9F1C"), 14, 0));
+        LinearLayout.LayoutParams bdgLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bdgLp.bottomMargin = dp(12);
+        badge.setLayoutParams(bdgLp);
+        left.addView(badge);
+
+        TextView title = new TextView(this);
+        title.setText("MODO MANOBRISTA ATIVO");
+        title.setTextColor(Color.parseColor("#F2F7FF"));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        title.setTypeface(null, Typeface.BOLD);
+        left.addView(title);
+
+        tvValetCarMeta = new TextView(this);
+        tvValetCarMeta.setTextColor(Color.parseColor("#00D4FF"));
+        tvValetCarMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tvValetCarMeta.setTypeface(null, Typeface.BOLD);
+        tvValetCarMeta.setPadding(0, dp(6), 0, dp(4));
+        left.addView(tvValetCarMeta);
+
+        tvValetClock = new TextView(this);
+        tvValetClock.setTextColor(Color.parseColor("#8CA0B8"));
+        tvValetClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tvValetClock.setPadding(0, 0, 0, dp(16));
+        left.addView(tvValetClock);
+
+        TextView rules = new TextView(this);
+        rules.setText(
+                "Central multimídia bloqueada pelo proprietário:\n"
+                        + "• Aplicativos, rádio, músicas, volume e configurações desativados.\n"
+                        + "• Comandos de volante e controle remoto QR bloqueados.\n"
+                        + "• Apenas a Câmera de Ré / 360 permanece disponível para manobras.");
+        rules.setTextColor(Color.parseColor("#CBD5E1"));
+        rules.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        rules.setLineSpacing(dp(5), 1f);
+        rules.setBackground(makeRounded(Color.parseColor("#0B1019"), Color.parseColor("#243347"), 12, 1));
+        rules.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.bottomMargin = dp(14);
+        rules.setLayoutParams(rlp);
+        left.addView(rules);
+
+        tvValetLiveStats = new TextView(this);
+        tvValetLiveStats.setTextColor(Color.parseColor("#8CA0B8"));
+        tvValetLiveStats.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvValetLiveStats.setPadding(dp(4), 0, 0, dp(14));
+        left.addView(tvValetLiveStats);
+
+        btnValetRevCam = new TextView(this);
+        btnValetRevCam.setText("ABRIR CÂMERA DE RÉ / 360");
+        btnValetRevCam.setTextColor(Color.parseColor("#06202A"));
+        btnValetRevCam.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        btnValetRevCam.setTypeface(null, Typeface.BOLD);
+        btnValetRevCam.setGravity(Gravity.CENTER);
+        btnValetRevCam.setBackground(makeRounded(Color.parseColor("#00D4FF"), Color.parseColor("#00D4FF"), 12, 0));
+        btnValetRevCam.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+        btnValetRevCam.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openReverseCameraDuringValet(); }
+        });
+        left.addView(btnValetRevCam);
+        row.addView(left);
+
+        // ---- RIGHT PANEL (46%): PIN Unlock Keypad ----
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setBackground(makeRounded(Color.parseColor("#111824"), Color.parseColor("#243347"), 18, 1));
+        right.setPadding(dp(22), dp(18), dp(22), dp(18));
+        right.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 46f));
+
+        TextView pinHdr = new TextView(this);
+        pinHdr.setText("Desbloquear Central (Senha PIN)");
+        pinHdr.setTextColor(Color.parseColor("#F2F7FF"));
+        pinHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        pinHdr.setTypeface(null, Typeface.BOLD);
+        pinHdr.setGravity(Gravity.CENTER);
+        right.addView(pinHdr);
+
+        tvValetPinDots = new TextView(this);
+        tvValetPinDots.setText("Digite sua senha PIN");
+        tvValetPinDots.setTextColor(Color.parseColor("#8CA0B8"));
+        tvValetPinDots.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        tvValetPinDots.setTypeface(null, Typeface.BOLD);
+        tvValetPinDots.setGravity(Gravity.CENTER);
+        tvValetPinDots.setBackground(makeRounded(Color.parseColor("#090D14"), Color.parseColor("#243347"), 12, 1));
+        LinearLayout.LayoutParams pdLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(58));
+        pdLp.topMargin = dp(10);
+        pdLp.bottomMargin = dp(6);
+        tvValetPinDots.setLayoutParams(pdLp);
+        right.addView(tvValetPinDots);
+
+        tvValetFeedback = new TextView(this);
+        tvValetFeedback.setText("Somente o proprietário pode liberar o acesso");
+        tvValetFeedback.setTextColor(Color.parseColor("#8CA0B8"));
+        tvValetFeedback.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvValetFeedback.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams fbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fbLp.bottomMargin = dp(10);
+        tvValetFeedback.setLayoutParams(fbLp);
+        right.addView(tvValetFeedback);
+
+        String[][] keys = new String[][]{
+                {"1", "2", "3"},
+                {"4", "5", "6"},
+                {"7", "8", "9"},
+                {"Limpar", "0", "⌫"}
+        };
+        LinearLayout padBox = new LinearLayout(this);
+        padBox.setOrientation(LinearLayout.VERTICAL);
+        padBox.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        for (int r = 0; r < 4; r++) {
+            LinearLayout kr = new LinearLayout(this);
+            kr.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+            if (r < 3) klp.bottomMargin = dp(8);
+            kr.setLayoutParams(klp);
+            for (int c = 0; c < 3; c++) {
+                final String k = keys[r][c];
+                TextView btn = new TextView(this);
+                btn.setText(k);
+                btn.setTextColor("Limpar".equals(k) ? Color.parseColor("#FF9F1C") : Color.parseColor("#F2F7FF"));
+                btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, "Limpar".equals(k) ? 14 : 22);
+                btn.setTypeface(null, Typeface.BOLD);
+                btn.setGravity(Gravity.CENTER);
+                btn.setBackground(makeRounded(Color.parseColor("#1B2635"), Color.parseColor("#2A3B52"), 12, 1));
+                LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (c < 2) kp.rightMargin = dp(8);
+                btn.setLayoutParams(kp);
+                btn.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { onValetKeyPressed(k); }
+                });
+                kr.addView(btn);
+            }
+            padBox.addView(kr);
+        }
+        right.addView(padBox);
+
+        TextView btnUnlock = new TextView(this);
+        btnUnlock.setText("DESBLOQUEAR CENTRAL");
+        btnUnlock.setTextColor(Color.parseColor("#062619"));
+        btnUnlock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        btnUnlock.setTypeface(null, Typeface.BOLD);
+        btnUnlock.setGravity(Gravity.CENTER);
+        btnUnlock.setBackground(makeRounded(Color.parseColor("#2EE59D"), Color.parseColor("#2EE59D"), 12, 0));
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
+        ulp.topMargin = dp(10);
+        btnUnlock.setLayoutParams(ulp);
+        btnUnlock.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { attemptValetUnlock(); }
+        });
+        right.addView(btnUnlock);
+
+        row.addView(right);
+        ov.addView(row);
+        return ov;
+    }
+
+    private void syncValetLockOverlay() {
+        if (valetOverlay == null || valetManager == null) return;
+        boolean active = valetManager.isActive();
+        valetOverlay.setVisibility(active ? View.VISIBLE : View.GONE);
+        if (!active) return;
+
+        if (valetManager.isMuteAudioEnabled() && !nwdIsMuted) {
+            enforceValetMute(true);
+        }
+        if (tvValetCarMeta != null && tripStore != null) {
+            TripComputerStore.VehicleProfile vp = tripStore.loadVehicle();
+            String model = TextUtils.isEmpty(vp.model) ? "Veículo Protegido" : vp.model;
+            String plate = TextUtils.isEmpty(vp.plate) ? "" : ("  •  Placa " + vp.plate.toUpperCase(Locale.US));
+            tvValetCarMeta.setText(model + plate);
+        }
+        if (btnValetRevCam != null) {
+            btnValetRevCam.setVisibility(valetManager.isAllowReverseCamEnabled() ? View.VISIBLE : View.GONE);
+        }
+        refreshValetPinDisplay();
+        refreshValetStatsText();
+        refreshValetLockoutFeedback();
+    }
+
+    private void refreshValetStatsText() {
+        if (tvValetLiveStats == null || valetManager == null || !valetManager.isActive()) return;
+        String startStr = new SimpleDateFormat("HH:mm", new Locale("pt", "BR"))
+                .format(new Date(valetManager.getSessionStartMs()));
+        tvValetLiveStats.setText(String.format(new Locale("pt", "BR"),
+                "Ativado às %s  •  Distância: %.2f km  •  Vel. máx: %d km/h  •  Tentativas erradas: %d",
+                startStr, valetManager.getSessionDistanceKm(), valetManager.getSessionMaxSpeedKmh(),
+                valetManager.getFailedAttemptsTotal()));
+    }
+
+    private void refreshValetLockoutFeedback() {
+        if (tvValetFeedback == null || valetManager == null) return;
+        int rem = valetManager.getLockoutRemainingSec();
+        if (rem > 0) {
+            tvValetFeedback.setText("Muitas tentativas incorretas! Aguarde " + rem + "s...");
+            tvValetFeedback.setTextColor(Color.parseColor("#FF5252"));
+        }
+    }
+
+    private void refreshValetPinDisplay() {
+        if (tvValetPinDots == null) return;
+        if (valetPinBuffer.length() == 0) {
+            tvValetPinDots.setText("Digite sua senha PIN");
+            tvValetPinDots.setTextColor(Color.parseColor("#64748B"));
+        } else {
+            StringBuilder dots = new StringBuilder();
+            for (int i = 0; i < valetPinBuffer.length(); i++) {
+                if (i > 0) dots.append("  ");
+                dots.append("●");
+            }
+            tvValetPinDots.setText(dots.toString());
+            tvValetPinDots.setTextColor(Color.parseColor("#00D4FF"));
+        }
+    }
+
+    private void onValetKeyPressed(String key) {
+        if (valetManager == null) return;
+        int rem = valetManager.getLockoutRemainingSec();
+        if (rem > 0) {
+            refreshValetLockoutFeedback();
+            return;
+        }
+        if ("Limpar".equals(key)) {
+            valetPinBuffer.setLength(0);
+        } else if ("⌫".equals(key)) {
+            if (valetPinBuffer.length() > 0) valetPinBuffer.deleteCharAt(valetPinBuffer.length() - 1);
+        } else if (valetPinBuffer.length() < 8) {
+            valetPinBuffer.append(key);
+        }
+        refreshValetPinDisplay();
+        if (tvValetFeedback != null) {
+            tvValetFeedback.setText("Toque em DESBLOQUEAR CENTRAL para confirmar");
+            tvValetFeedback.setTextColor(Color.parseColor("#8CA0B8"));
+        }
+    }
+
+    private void attemptValetUnlock() {
+        if (valetManager == null) return;
+        int rem = valetManager.getLockoutRemainingSec();
+        if (rem > 0) {
+            refreshValetLockoutFeedback();
+            return;
+        }
+        String typed = valetPinBuffer.toString();
+        if (typed.length() < 4) {
+            if (tvValetFeedback != null) {
+                tvValetFeedback.setText("Digite pelo menos 4 dígitos da senha PIN");
+                tvValetFeedback.setTextColor(Color.parseColor("#FF9F1C"));
+            }
+            return;
+        }
+        if (valetManager.verifyPin(typed)) {
+            valetPinBuffer.setLength(0);
+            ValetModeManager.SessionReport rep = valetManager.deactivateWithReport();
+            enforceValetMute(false);
+            if (valetOverlay != null) valetOverlay.setVisibility(View.GONE);
+            refreshValetTopPill();
+            showValetUnlockReportDialog(rep);
+        } else {
+            valetPinBuffer.setLength(0);
+            refreshValetPinDisplay();
+            int totalErr = valetManager.recordFailedAttempt();
+            refreshValetStatsText();
+            int lockRem = valetManager.getLockoutRemainingSec();
+            if (tvValetFeedback != null) {
+                if (lockRem > 0) {
+                    tvValetFeedback.setText("Senha incorreta! Bloqueio temporário por " + lockRem + "s.");
+                } else {
+                    tvValetFeedback.setText("Senha incorreta! Tentativa #" + totalErr + " registrada.");
+                }
+                tvValetFeedback.setTextColor(Color.parseColor("#FF5252"));
+            }
+        }
+    }
+
+    private void showValetUnlockReportDialog(ValetModeManager.SessionReport rep) {
+        if (rep == null) return;
+        boolean alert = rep.maxSpeedKmh >= ValetModeManager.SPEED_WARNING_KMH || rep.failedAttempts > 0;
+        StringBuilder msg = new StringBuilder();
+        msg.append("Central desbloqueada com sucesso!\n\n");
+        msg.append("• Duração do bloqueio: ").append(ValetModeManager.formatDuration(rep.durationSec)).append("\n");
+        msg.append("• Distância percorrida: ").append(String.format(new Locale("pt", "BR"), "%.2f km", rep.distanceKm)).append("\n");
+        msg.append("• Velocidade máxima: ").append(rep.maxSpeedKmh).append(" km/h");
+        if (rep.maxSpeedKmh >= ValetModeManager.SPEED_WARNING_KMH) {
+            msg.append("  ⚠ ACIMA DE ").append(ValetModeManager.SPEED_WARNING_KMH).append(" KM/H!");
+        }
+        msg.append("\n• Tentativas de senha erradas: ").append(rep.failedAttempts);
+        new AlertDialog.Builder(this)
+                .setTitle(alert ? "⚠ Relatório do Modo Manobrista" : "✓ Modo Manobrista Encerrado")
+                .setMessage(msg.toString())
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    private void openReverseCameraDuringValet() {
+        if (valetManager == null || !valetManager.isAllowReverseCamEnabled()) return;
+        valetReturningFromCamera = true;
+        boolean launched = false;
+        if (appRegistry != null && appRegistry.isInstalled("com.regiscar.cam360")) {
+            launchRegisCar360ForReverse();
+            launched = true;
+        } else if (appRegistry != null) {
+            launched = appRegistry.launchPackage("com.ivicar.avm", "com.nwd.avm", "com.nwd.backcar");
+        }
+        if (!launched) {
+            try {
+                sendBroadcast(new Intent("com.nwd.action.360.activity.in"));
+                Toast.makeText(this, "Engate a marcha ré ou verifique o app de câmera 360.", Toast.LENGTH_SHORT).show();
+            } catch (Exception ignored) {}
+            valetReturningFromCamera = false;
+        }
     }
 
     private int dp(int val) { return Math.round(val * getResources().getDisplayMetrics().density); }
