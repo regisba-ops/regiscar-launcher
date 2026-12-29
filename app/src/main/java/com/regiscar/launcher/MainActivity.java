@@ -616,6 +616,15 @@ public class MainActivity extends Activity {
         uiHandler.postDelayed(new Runnable() {
             @Override public void run() {
                 syncInstallationOnStartupAsync();
+                // Pre-warm RegisCar 360 process & Camera2 metadata in background for instant reverse-gear launch!
+                if (automationManager != null && automationManager.isReverse360Enabled()
+                        && appRegistry != null && appRegistry.isInstalled("com.regiscar.cam360")) {
+                    try {
+                        Intent w = new Intent("com.regiscar.cam360.ACTION_WARMUP");
+                        w.setPackage("com.regiscar.cam360");
+                        sendBroadcast(w);
+                    } catch (Exception ignored) {}
+                }
             }
         }, 3500);
     }
@@ -1158,9 +1167,11 @@ public class MainActivity extends Activity {
             i.setComponent(new ComponentName("com.regiscar.cam360", "com.regiscar.cam360.MainActivity"));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    | Intent.FLAG_ACTIVITY_NO_ANIMATION);
             i.putExtra("extra_reverse_trigger", true);
             startActivity(i);
+            overridePendingTransition(0, 0);
         } catch (Exception ignored) {}
     }
 
@@ -4900,28 +4911,49 @@ public class MainActivity extends Activity {
 
         if (launchComponentIfPresent("com.nwd.screenoff", "com.nwd.screenoff.ScreenOffActivity")) return;
 
-        // 2. Clean built-in pitch-black fullscreen overlay (tap anywhere to wake back up)
+        // 2. True 100% fullscreen pitch-black overlay — tap ANYWHERE on the entire screen to wake back up!
         final WindowManager.LayoutParams origLp = getWindow().getAttributes();
         final float origBright = origLp.screenBrightness;
         origLp.screenBrightness = 0.01f;
         getWindow().setAttributes(origLp);
 
-        FrameLayout black = new FrameLayout(this);
+        LinearLayout black = new LinearLayout(this);
+        black.setOrientation(LinearLayout.VERTICAL);
+        black.setGravity(Gravity.CENTER);
         black.setBackgroundColor(Color.BLACK);
-        TextView hint = new TextView(this);
-        hint.setText("Tela apagada • Toque em qualquer lugar para acender");
-        hint.setTextColor(Color.parseColor("#2A2A2A"));
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        hint.setGravity(Gravity.CENTER);
-        black.addView(hint, new FrameLayout.LayoutParams(
+        black.setClickable(true);
+        black.setFocusable(true);
+        black.setPadding(dp(32), dp(32), dp(32), dp(32));
+        black.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        final AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-                .setView(black)
-                .setCancelable(true)
-                .create();
-        View.OnClickListener wake = new View.OnClickListener() {
-            @Override public void onClick(View v) {
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText("🌙  TELA APAGADA");
+        tvTitle.setTextColor(Color.WHITE);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        tvTitle.setGravity(Gravity.CENTER);
+        black.addView(tvTitle);
+
+        TextView hint = new TextView(this);
+        hint.setText("Toque em qualquer lugar da tela para acender");
+        hint.setTextColor(Color.parseColor("#E6EDF3"));
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(14), 0, 0);
+        black.addView(hint);
+
+        final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setContentView(black, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        dlg.setCancelable(true);
+
+        final Runnable restoreScreen = new Runnable() {
+            private boolean done = false;
+            @Override public void run() {
+                if (done) return;
+                done = true;
                 try {
                     Intent blOn = new Intent("com.nwd.action.ACTION_SET_BACKLIGHT_SWITCH");
                     blOn.putExtra("extra_backlight_switch", true);
@@ -4930,18 +4962,51 @@ public class MainActivity extends Activity {
                 WindowManager.LayoutParams lp = getWindow().getAttributes();
                 lp.screenBrightness = origBright;
                 getWindow().setAttributes(lp);
-                dlg.dismiss();
+                try { if (dlg.isShowing()) dlg.dismiss(); } catch (Exception ignored) {}
             }
         };
-        black.setOnClickListener(wake);
+
+        View.OnClickListener wakeClick = new View.OnClickListener() {
+            @Override public void onClick(View v) { restoreScreen.run(); }
+        };
+        View.OnTouchListener wakeTouch = new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, android.view.MotionEvent ev) {
+                if (ev != null && ev.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                    restoreScreen.run();
+                    return true;
+                }
+                return false;
+            }
+        };
+        black.setOnClickListener(wakeClick);
+        black.setOnTouchListener(wakeTouch);
+        tvTitle.setOnClickListener(wakeClick);
+        hint.setOnClickListener(wakeClick);
+
         dlg.setOnCancelListener(new DialogInterface.OnCancelListener() {
             @Override public void onCancel(DialogInterface d) {
-                WindowManager.LayoutParams lp = getWindow().getAttributes();
-                lp.screenBrightness = origBright;
-                getWindow().setAttributes(lp);
+                restoreScreen.run();
             }
         });
         dlg.show();
+
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.BLACK));
+            w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
+            WindowManager.LayoutParams dlp = w.getAttributes();
+            dlp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            dlp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            dlp.screenBrightness = 0.01f;
+            w.setAttributes(dlp);
+            w.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
     }
 
     private void triggerClearMemoryAndCache() {
