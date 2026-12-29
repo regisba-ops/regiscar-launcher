@@ -87,7 +87,8 @@ public class RegisCarCloudManager {
         public String lastSyncMsg = "";
 
         public boolean isRegistered() {
-            return !TextUtils.isEmpty(userEmail) && !TextUtils.isEmpty(uid);
+            return !TextUtils.isEmpty(userEmail) && !TextUtils.isEmpty(uid) && !uid.startsWith("local_")
+                    && (!TextUtils.isEmpty(idToken) || !TextUtils.isEmpty(refreshToken));
         }
 
         public boolean hasCloudBackend() {
@@ -111,6 +112,12 @@ public class RegisCarCloudManager {
     private volatile String streamChannel = "all"; // front, rear, left, right, all
     private volatile long streamExpiresAtMs = 0L;
     private Thread streamWorkerThread = null;
+
+    // Persistent background pairing watcher (keeps running even while Chrome is open in foreground!)
+    private volatile boolean pairingWatchRunning = false;
+    private volatile String pairingWatchCode = "";
+    private Thread pairingWatchThread = null;
+    private volatile int lastHttpCode = 0;
 
     public static synchronized RegisCarCloudManager getInstance(Context ctx) {
         if (instance == null) {
@@ -228,10 +235,14 @@ public class RegisCarCloudManager {
      * so the car stays connected permanently without ever asking the driver to log in again!
      */
     private void ensureFreshIdTokenSync() {
+        ensureFreshIdTokenSync(false);
+    }
+
+    private void ensureFreshIdTokenSync(boolean force) {
         String rt = prefs.getString(KEY_REFRESH_TOKEN, "");
         if (TextUtils.isEmpty(rt)) return;
         long ageMs = System.currentTimeMillis() - prefs.getLong(KEY_TOKEN_OBTAINED_MS, 0L);
-        if (ageMs < 45L * 60L * 1000L && !TextUtils.isEmpty(prefs.getString(KEY_ID_TOKEN, ""))) return;
+        if (!force && ageMs < 45L * 60L * 1000L && !TextUtils.isEmpty(prefs.getString(KEY_ID_TOKEN, ""))) return;
         HttpURLConnection c = null;
         try {
             URL u = new URL("https://securetoken.googleapis.com/v1/token?key=" + DEFAULT_FIREBASE_API_KEY);
@@ -327,6 +338,54 @@ public class RegisCarCloudManager {
     }
 
     /**
+     * Starts a persistent background pairing watcher that publishes /pairing/<code> and keeps polling
+     * every 2 seconds for up to 5 minutes — EVEN while Chrome is open in the foreground on the head unit!
+     */
+    public synchronized void startPairingWatcher(final String pairCode, final Runnable onPairedCallback) {
+        if (TextUtils.isEmpty(pairCode)) return;
+        if (pairingWatchRunning && pairCode.equals(pairingWatchCode)
+                && pairingWatchThread != null && pairingWatchThread.isAlive()) {
+            // Re-publish ticket quickly to ensure fresh car/plate metadata
+            new Thread(new Runnable() {
+                @Override public void run() { publishPairingTicketSync(pairCode); }
+            }).start();
+            return;
+        }
+        stopPairingWatcher();
+        pairingWatchRunning = true;
+        pairingWatchCode = pairCode;
+        pairingWatchThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                publishPairingTicketSync(pairCode);
+                long deadline = System.currentTimeMillis() + (5L * 60L * 1000L);
+                while (pairingWatchRunning && System.currentTimeMillis() < deadline) {
+                    try {
+                        if (checkPairingCompletedSync(pairCode)) {
+                            pairingWatchRunning = false;
+                            if (onPairedCallback != null) {
+                                try { onPairedCallback.run(); } catch (Throwable ignored) {}
+                            }
+                            return;
+                        }
+                    } catch (Throwable ignored) {}
+                    try { Thread.sleep(2000L); } catch (InterruptedException ie) { break; }
+                }
+                pairingWatchRunning = false;
+            }
+        }, "RegisCarPairWatcher");
+        pairingWatchThread.start();
+    }
+
+    public synchronized void stopPairingWatcher() {
+        pairingWatchRunning = false;
+        if (pairingWatchThread != null) {
+            pairingWatchThread.interrupt();
+            pairingWatchThread = null;
+        }
+    }
+
+    /**
      * Polls Firebase RTDB pairing ticket to detect when user authorized this head unit with Google Sign-In on the Portal!
      */
     public boolean checkPairingCompletedSync(String pairCode) {
@@ -367,7 +426,9 @@ public class RegisCarCloudManager {
         CloudAccount acc = getAccount();
         exportAccountSnapshotToDisk();
         if (!acc.isRegistered()) {
-            return "Conta REGISCAR ainda não vinculada.";
+            String msg = "Toque em 'Entrar com Google' para autenticar esta central na nuvem.";
+            recordSyncStatus(msg);
+            return msg;
         }
         if (!acc.hasCloudBackend()) {
             String msg = "Cadastro salvo localmente (" + acc.userEmail + "). Configure a URL do Firebase Spark para sincronizar com o Portal Web.";
@@ -396,7 +457,7 @@ public class RegisCarCloudManager {
             JSONObject dev = new JSONObject();
             dev.put("deviceId", acc.deviceId);
             dev.put("deviceModel", Build.MANUFACTURER + " " + Build.MODEL);
-            dev.put("appVersion", "4.2.0");
+            dev.put("appVersion", "4.2.1");
             dev.put("online", true);
             dev.put("lastSeen", System.currentTimeMillis());
             dev.put("lastSeenIso", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(new Date()));
@@ -532,12 +593,18 @@ public class RegisCarCloudManager {
             }
 
             String res = httpPatchJson(buildVehiclePath(acc, ""), dev.toString());
+            if (res == null && lastHttpCode == 401 && !TextUtils.isEmpty(acc.refreshToken)) {
+                ensureFreshIdTokenSync(true);
+                acc = getAccount();
+                httpPatchJson(buildUserPath(acc, "profile"), profileJson.toString());
+                res = httpPatchJson(buildVehiclePath(acc, ""), dev.toString());
+            }
             if (res != null) {
                 String msg = "Sincronizado com o Portal às " + new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
                 recordSyncStatus(msg);
                 return msg;
             }
-            String err = "Falha de conexão com Firebase RTDB (verifique URL e regras).";
+            String err = "Falha ao sincronizar (HTTP " + lastHttpCode + "). Toque em 'Entrar com Google' para reconectar.";
             recordSyncStatus(err);
             return err;
         } catch (Throwable t) {
@@ -1101,15 +1168,15 @@ public class RegisCarCloudManager {
         return null;
     }
 
-    private static String httpPutJson(String urlStr, String json) {
+    private String httpPutJson(String urlStr, String json) {
         return httpWriteJson("PUT", urlStr, json);
     }
 
-    private static String httpPatchJson(String urlStr, String json) {
+    private String httpPatchJson(String urlStr, String json) {
         return httpWriteJson("PATCH", urlStr, json);
     }
 
-    private static String httpWriteJson(String method, String urlStr, String json) {
+    private String httpWriteJson(String method, String urlStr, String json) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(urlStr).openConnection();
@@ -1128,10 +1195,13 @@ public class RegisCarCloudManager {
             os.write(data);
             os.flush();
             os.close();
-            if (c.getResponseCode() >= 200 && c.getResponseCode() < 300) {
+            int code = c.getResponseCode();
+            lastHttpCode = code;
+            if (code >= 200 && code < 300) {
                 return readStream(c.getInputStream());
             }
         } catch (Throwable ignored) {
+            lastHttpCode = -1;
         } finally {
             if (c != null) c.disconnect();
         }

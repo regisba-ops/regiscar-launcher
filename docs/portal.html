@@ -503,11 +503,17 @@
   <script>
     const params = new URLSearchParams(window.location.search);
     const urlPairCode = (params.get('pair') || '').trim().toUpperCase();
+    const urlDevId = (params.get('dev') || '').trim().toUpperCase();
     const urlCarName = (params.get('car') || '').trim();
     const urlPlate = (params.get('plate') || '').trim();
 
     if (urlPairCode) {
-      try { sessionStorage.setItem('rc_pending_pair', urlPairCode); } catch (e) {}
+      try {
+        sessionStorage.setItem('rc_pending_pair', urlPairCode);
+        if (urlDevId) sessionStorage.setItem('rc_pending_dev', urlDevId);
+        if (urlCarName) sessionStorage.setItem('rc_pending_car', urlCarName);
+        if (urlPlate) sessionStorage.setItem('rc_pending_plate', urlPlate);
+      } catch (e) {}
     }
 
     let fbAuth = null;
@@ -614,8 +620,26 @@
       catch (e) { return urlPairCode; }
     }
 
+    function getPendingMeta() {
+      try {
+        return {
+          code: (urlPairCode || sessionStorage.getItem('rc_pending_pair') || '').trim().toUpperCase(),
+          dev: (urlDevId || sessionStorage.getItem('rc_pending_dev') || '').trim().toUpperCase(),
+          car: (urlCarName || sessionStorage.getItem('rc_pending_car') || '').trim(),
+          plate: (urlPlate || sessionStorage.getItem('rc_pending_plate') || '').trim()
+        };
+      } catch (e) {
+        return { code: urlPairCode, dev: urlDevId, car: urlCarName, plate: urlPlate };
+      }
+    }
+
     function clearPendingPairCode() {
-      try { sessionStorage.removeItem('rc_pending_pair'); } catch (e) {}
+      try {
+        sessionStorage.removeItem('rc_pending_pair');
+        sessionStorage.removeItem('rc_pending_dev');
+        sessionStorage.removeItem('rc_pending_car');
+        sessionStorage.removeItem('rc_pending_plate');
+      } catch (e) {}
       if (window.history && window.history.replaceState && urlPairCode) {
         window.history.replaceState({}, document.title, window.location.pathname);
       }
@@ -670,8 +694,24 @@
       if (!currentUser || !fbDb || !code) return;
       try {
         showToast('Conectando à central ' + code + '...');
+        const meta = getPendingMeta();
+        // 1. Read pairing ticket published by head unit (gets exact deviceId, carModel, plate, driverName)
+        let ticket = {};
+        try {
+          const snap = await fbDb.ref('pairing/' + code).once('value');
+          ticket = snap.val() || {};
+        } catch (e) {}
+
+        const devId = (ticket.deviceId || (meta.code === code ? meta.dev : '') || ('RC-' + code.replace(/^RC-/, ''))).toUpperCase();
+        const carModel = ticket.carModel || (meta.code === code ? meta.car : '') || 'Meu Carro REGISCAR';
+        const plate = ticket.plate || (meta.code === code ? meta.plate : '') || '';
+        const driverName = ticket.driverName || currentUser.displayName || 'Motorista';
+        const deviceModel = ticket.deviceModel || 'Central Multimídia REGISCAR';
+
         const idToken = await currentUser.getIdToken(true);
         const cfg = window.REGISCAR_FIREBASE_CONFIG;
+
+        // 2. Authorize the pairing ticket so the head unit claims it in background within 2 seconds!
         await fbDb.ref('pairing/' + code).update({
           status: 'paired',
           uid: currentUser.uid,
@@ -683,7 +723,35 @@
           firebaseDbUrl: cfg.databaseURL,
           pairedAt: Date.now()
         });
-        showToast('✓ Carro conectado! Sincronizando dados da central...');
+
+        // 3. IMMEDIATELY register profile + vehicle under /users/<uid>/ so the car appears on screen in <0.5s!
+        await fbDb.ref('users/' + currentUser.uid + '/profile').update({
+          name: currentUser.displayName || currentUser.email,
+          email: currentUser.email,
+          lastSeen: Date.now()
+        });
+
+        const vehRef = fbDb.ref('users/' + currentUser.uid + '/vehicles/' + devId);
+        const existingSnap = await vehRef.once('value');
+        const existing = existingSnap.val() || {};
+        await vehRef.update({
+          deviceId: devId,
+          deviceModel: existing.deviceModel || deviceModel,
+          appVersion: existing.appVersion || '4.2.1',
+          online: true,
+          lastSeen: Date.now(),
+          vehicle: Object.assign({
+            model: carModel,
+            plate: plate,
+            garageCarName: carModel
+          }, existing.vehicle || {}),
+          driver: Object.assign({
+            activeName: driverName
+          }, existing.driver || {})
+        });
+
+        selectedDeviceId = devId;
+        showToast('✓ ' + carModel + (plate ? ' (' + plate + ')' : '') + ' conectado com sucesso!');
       } catch (e) {
         showToast('Erro ao conectar carro: ' + (e.message || e));
       }

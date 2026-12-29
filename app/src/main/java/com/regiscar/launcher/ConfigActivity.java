@@ -2961,15 +2961,20 @@ public class ConfigActivity extends Activity {
         statusCard.addView(stBtns);
         body.addView(statusCard);
 
-        // 2. QR CODE PAIRING CARD (SCAN ON PHONE -> SIGN IN WITH GOOGLE ON PORTAL!)
+        // 2. QR CODE & ON-DEVICE LOGIN CARD (PERSISTENT BACKGROUND WATCHER EVEN WHILE CHROME IS OPEN!)
         activeCloudPairCode = cloudManager.getOrCreatePairingCode();
         final String pairUrl = cloudManager.buildPortalPairingUrl(activeCloudPairCode);
         if (acc.hasCloudBackend() && !acc.isRegistered()) {
-            bg.execute(new Runnable() {
-                @Override public void run() { cloudManager.publishPairingTicketSync(activeCloudPairCode); }
+            cloudManager.startPairingWatcher(activeCloudPairCode, new Runnable() {
+                @Override public void run() {
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            Toast.makeText(ConfigActivity.this, "☁ Conta Google vinculada e sincronizada!", Toast.LENGTH_LONG).show();
+                            if (activeTab == TAB_CLOUD) selectTab(TAB_CLOUD);
+                        }
+                    });
+                }
             });
-            uiHandler.removeCallbacks(cloudPairPollTask);
-            uiHandler.postDelayed(cloudPairPollTask, 3500L);
         }
 
         LinearLayout qrCard = new LinearLayout(this);
@@ -3035,16 +3040,22 @@ public class ConfigActivity extends Activity {
         bLoginHere.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.45f));
         bLoginHere.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                bg.execute(new Runnable() {
-                    @Override public void run() { cloudManager.publishPairingTicketSync(activeCloudPairCode); }
+                // Start persistent background watcher BEFORE opening Chrome so pairing completes even while Chrome is in foreground!
+                cloudManager.startPairingWatcher(activeCloudPairCode, new Runnable() {
+                    @Override public void run() {
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                Toast.makeText(ConfigActivity.this, "☁ Conta Google vinculada e carro sincronizado!", Toast.LENGTH_LONG).show();
+                                if (activeTab == TAB_CLOUD) selectTab(TAB_CLOUD);
+                            }
+                        });
+                    }
                 });
-                uiHandler.removeCallbacks(cloudPairPollTask);
-                uiHandler.postDelayed(cloudPairPollTask, 2500L);
                 try {
                     Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(pairUrl));
                     browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(browserIntent);
-                    Toast.makeText(ConfigActivity.this, "Faça login com sua Conta Google e volte para a Launcher!", Toast.LENGTH_LONG).show();
+                    Toast.makeText(ConfigActivity.this, "Entre com sua Conta Google — o carro será vinculado automaticamente!", Toast.LENGTH_LONG).show();
                 } catch (Exception e) {
                     Toast.makeText(ConfigActivity.this, "Navegador não encontrado na central — use o QR Code pelo celular.", Toast.LENGTH_LONG).show();
                 }
