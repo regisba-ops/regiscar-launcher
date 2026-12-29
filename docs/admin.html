@@ -159,13 +159,19 @@
     <!-- 3. DASHBOARD ADMINISTRATIVO -->
     <section id="adminApp" style="display:none;">
       <div id="permAlert" class="rule-alert">
-        <b style="color:var(--amber);">⚠ Permissão de Leitura Global pendente nas Regras do Firebase:</b><br/>
-        Para visualizar todas as contas cadastradas aqui, atualize as <b>Regras</b> do seu Realtime Database em
+        <b style="color:var(--amber);">⚠ Permissão de Administrador pendente nas Regras do Firebase:</b><br/>
+        Para visualizar todas as contas e promover administradores aqui, atualize as <b>Regras</b> do Realtime Database em
         <a href="https://console.firebase.google.com/project/regiscar-e09c4/database/regiscar-e09c4-default-rtdb/rules" target="_blank" rel="noopener" style="color:var(--accent);">Firebase Console → Regras</a> com o bloco abaixo e clique em <b>Publicar</b>:
         <pre>{
   "rules": {
+    "admins": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null &amp;&amp; auth.token.email == 'regisba@gmail.com'"
+      }
+    },
     "users": {
-      ".read": "auth != null &amp;&amp; (auth.token.email == 'regisba@gmail.com' || auth.token.email == 'regisba2026@gmail.com')",
+      ".read": "auth != null &amp;&amp; (auth.token.email == 'regisba@gmail.com' || root.child('admins').child(auth.uid).exists())",
       "$uid": {
         ".read": "auth != null &amp;&amp; auth.uid == $uid",
         ".write": "auth != null &amp;&amp; auth.uid == $uid"
@@ -202,6 +208,7 @@
         <select id="filterStatus" onchange="renderUsers()">
           <option value="all">Todas as contas</option>
           <option value="online">Somente online agora</option>
+          <option value="admins">Somente administradores</option>
         </select>
         <button class="btn sm amber" onclick="exportCsv()">⬇ Exportar CSV</button>
       </div>
@@ -217,10 +224,13 @@
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
   <script src="regiscar-cloud-config.js"></script>
   <script>
-    const ADMIN_EMAILS = ['regisba@gmail.com', 'regisba2026@gmail.com'];
+    const SUPER_ADMIN_EMAIL = 'regisba@gmail.com';
     let fbAuth = null;
     let fbDb = null;
+    let currentUser = null;
+    let isSuperAdmin = false;
     let allUsersObj = {};
+    let adminsMap = {};
 
     function esc(s) {
       return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
@@ -243,34 +253,50 @@
 
       fbAuth.getRedirectResult().catch(() => {});
 
-      fbAuth.onAuthStateChanged(user => {
+      fbAuth.onAuthStateChanged(async user => {
         if (!user) {
+          currentUser = null;
+          isSuperAdmin = false;
           document.getElementById('loginView').style.display = 'block';
           document.getElementById('deniedView').style.display = 'none';
           document.getElementById('adminApp').style.display = 'none';
           document.getElementById('adminChip').style.display = 'none';
           return;
         }
+        currentUser = user;
         const email = (user.email || '').trim().toLowerCase();
-        if (!ADMIN_EMAILS.includes(email)) {
+        isSuperAdmin = (email === SUPER_ADMIN_EMAIL);
+
+        let isDelegatedAdmin = false;
+        if (!isSuperAdmin) {
+          try {
+            const snap = await fbDb.ref('admins/' + user.uid).once('value');
+            isDelegatedAdmin = !!snap.val();
+          } catch (e) {
+            isDelegatedAdmin = false;
+          }
+        }
+
+        if (!isSuperAdmin && !isDelegatedAdmin) {
           document.getElementById('loginView').style.display = 'none';
           document.getElementById('deniedView').style.display = 'block';
           document.getElementById('adminApp').style.display = 'none';
           document.getElementById('adminChip').style.display = 'none';
           document.getElementById('deniedEmailTxt').textContent =
-            'A conta ' + email + ' não possui permissão de administrador. Apenas os administradores autorizados podem acessar este painel.';
+            'A conta ' + email + ' não possui perfil de administrador. Apenas o administrador principal (regisba@gmail.com) ou contas autorizadas por ele podem acessar este painel.';
           return;
         }
+
         document.getElementById('loginView').style.display = 'none';
         document.getElementById('deniedView').style.display = 'none';
         document.getElementById('adminApp').style.display = 'block';
         document.getElementById('adminChip').style.display = 'flex';
-        document.getElementById('adminEmailLbl').textContent = email;
+        document.getElementById('adminEmailLbl').textContent = (isSuperAdmin ? '👑 ' : '🛡 ') + email;
         if (user.photoURL) {
           const img = document.getElementById('adminPhoto');
           img.src = user.photoURL; img.style.display = 'block';
         }
-        subscribeAllUsers();
+        subscribeAdminData();
       });
     }
 
@@ -290,7 +316,12 @@
       if (fbAuth) fbAuth.signOut();
     }
 
-    function subscribeAllUsers() {
+    function subscribeAdminData() {
+      fbDb.ref('admins').on('value', snap => {
+        adminsMap = snap.val() || {};
+        renderUsers();
+      }, () => {});
+
       fbDb.ref('users').on('value', snap => {
         document.getElementById('permAlert').style.display = 'none';
         allUsersObj = snap.val() || {};
@@ -300,6 +331,25 @@
         document.getElementById('usersList').innerHTML =
           '<div class="card"><p class="muted" style="color:var(--amber);">Aguardando atualização das Regras no Firebase Console (instrução acima).</p></div>';
       });
+    }
+
+    async function toggleUserAdmin(uid, email, name, makeAdmin) {
+      if (!isSuperAdmin) return;
+      try {
+        if (makeAdmin) {
+          await fbDb.ref('admins/' + uid).set({
+            email: email || '',
+            name: name || '',
+            promotedBy: currentUser.email,
+            promotedAt: Date.now()
+          });
+        } else {
+          await fbDb.ref('admins/' + uid).remove();
+        }
+      } catch (e) {
+        document.getElementById('permAlert').style.display = 'block';
+        alert('Erro ao alterar perfil de administrador: ' + (e.message || e) + '\nVerifique se as Regras do Firebase acima foram publicadas.');
+      }
     }
 
     function renderUsers() {
@@ -321,6 +371,10 @@
         const vIds = Object.keys(vehs);
         let userHasOnline = false;
 
+        const userEmailLow = (prof.email || '').trim().toLowerCase();
+        const isTargetSuper = (userEmailLow === SUPER_ADMIN_EMAIL);
+        const isTargetAdmin = isTargetSuper || !!adminsMap[uid];
+
         vIds.forEach(vid => {
           totalVehicles++;
           const v = vehs[vid] || {};
@@ -330,6 +384,7 @@
         });
 
         if (statusFilter === 'online' && !userHasOnline) return;
+        if (statusFilter === 'admins' && !isTargetAdmin) return;
 
         // Text search across user & all vehicles
         const blob = [
@@ -369,13 +424,31 @@
           }).join('');
         }
 
+        let roleBadge = '';
+        if (isTargetSuper) roleBadge = '<span class="badge adm">👑 SUPER ADMIN</span>';
+        else if (isTargetAdmin) roleBadge = '<span class="badge adm">🛡 ADMIN</span>';
+
+        let adminActionBtn = '';
+        if (isSuperAdmin && !isTargetSuper) {
+          const safeUid = esc(uid).replace(/'/g, "\\'");
+          const safeEm = esc(prof.email || '').replace(/'/g, "\\'");
+          const safeNm = esc(prof.name || '').replace(/'/g, "\\'");
+          if (isTargetAdmin) {
+            adminActionBtn = '<button class="btn sm danger" onclick="toggleUserAdmin(\'' + safeUid + '\',\'' + safeEm + '\',\'' + safeNm + '\',false)">✕ Remover Admin</button>';
+          } else {
+            adminActionBtn = '<button class="btn sm amber" onclick="toggleUserAdmin(\'' + safeUid + '\',\'' + safeEm + '\',\'' + safeNm + '\',true)">🛡 Tornar Admin</button>';
+          }
+        }
+
         cards.push(
           '<div class="user-card">'
           + '<div class="user-head">'
-          + '<div><b style="font-size:16px;">👤 ' + esc(prof.name || 'Sem nome') + '</b> '
-          + (ADMIN_EMAILS.includes((prof.email || '').toLowerCase()) ? '<span class="badge adm">ADMIN</span>' : '')
+          + '<div><b style="font-size:16px;">👤 ' + esc(prof.name || 'Sem nome') + '</b> ' + roleBadge
           + '<div class="muted">' + esc(prof.email || uid) + '</div></div>'
-          + '<div class="muted" style="font-size:12px;">' + vIds.length + ' veículo(s) • Último acesso: ' + formatDate(prof.lastSeen) + '</div>'
+          + '<div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">'
+          + '<span class="muted" style="font-size:12px;">' + vIds.length + ' veículo(s) • Último acesso: ' + formatDate(prof.lastSeen) + '</span>'
+          + adminActionBtn
+          + '</div>'
           + '</div>'
           + vehRowsHtml
           + '</div>'

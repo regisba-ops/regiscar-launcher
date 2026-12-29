@@ -682,7 +682,18 @@
       document.getElementById('userName').textContent = (currentUser.displayName || currentUser.email || 'Motorista').split(' ')[0];
       const em = (currentUser.email || '').trim().toLowerCase();
       const admBtn = document.getElementById('btnAdminPortalLink');
-      if (admBtn) admBtn.style.display = (em === 'regisba@gmail.com' || em === 'regisba2026@gmail.com') ? 'inline-flex' : 'none';
+      if (admBtn) {
+        if (em === 'regisba@gmail.com') {
+          admBtn.style.display = 'inline-flex';
+        } else {
+          admBtn.style.display = 'none';
+          if (fbDb && currentUser.uid) {
+            fbDb.ref('admins/' + currentUser.uid).once('value').then(snap => {
+              if (snap && snap.val()) admBtn.style.display = 'inline-flex';
+            }).catch(() => {});
+          }
+        }
+      }
       if (currentUser.photoURL) {
         const img = document.getElementById('userPhoto');
         img.src = currentUser.photoURL;
