@@ -38,6 +38,7 @@ public class FontStyleManager {
     public static final String ROLE_INFO = "info";
     public static final String ROLE_ICON = "icon";
     public static final String ROLE_NO_COLOR = "no_color";
+    public static final String ROLE_TOPBAR = "topbar";
 
     // Font family IDs
     public static final String FONT_MODERN = "modern";
@@ -314,6 +315,11 @@ public class FontStyleManager {
         if (v != null) v.setTag(TAG_ROLE, ROLE_NO_COLOR);
     }
 
+    /** Marks a top-bar pill/label so its scale is responsively capped (max 118%) and never clips Config/Clock. */
+    public static void markAsTopBarItem(View v) {
+        if (v != null) v.setTag(TAG_ROLE, ROLE_TOPBAR);
+    }
+
     /**
      * Recursively applies font family, separate Information/Icon percentage scales, and safe text color
      * to every TextView / Button inside the given view hierarchy without ever compounding scale!
@@ -364,7 +370,14 @@ public class FontStyleManager {
             Object roleObj = tv.getTag(TAG_ROLE);
             String role = roleObj instanceof String ? (String) roleObj : ROLE_INFO;
 
-            float factor = ROLE_ICON.equals(role) ? iconFactor : infoFactor;
+            float factor;
+            if (ROLE_ICON.equals(role)) {
+                factor = iconFactor;
+            } else if (ROLE_TOPBAR.equals(role)) {
+                factor = Math.max(0.85f, Math.min(1.18f, infoFactor));
+            } else {
+                factor = infoFactor;
+            }
             tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, basePx * factor);
             tv.setTypeface(resolveTypeface(baseBold));
 

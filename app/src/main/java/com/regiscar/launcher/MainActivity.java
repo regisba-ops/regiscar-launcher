@@ -119,10 +119,14 @@ public class MainActivity extends Activity {
     };
     private String lastAppliedVisualKey = "";
     private String lastAppliedFontKey = "";
+    private String lastAppliedTopBarKey = "";
     private String availableUpdateTag = "";
     private FontStyleManager fontStyleManager;
     private DriverProfileManager driverProfileManager;
     private CommunityManager communityManager;
+    private TopBarConfig topBarConfig;
+    private TextView hudSpeedTv, hudClockTv, hudMediaTv, hudTripTv;
+    private AlertDialog nightHudDialog;
     private boolean suitePromptCheckedThisSession = false;
 
     // Live state from RegisCar Player (direct IPC without notification access)
@@ -510,7 +514,9 @@ public class MainActivity extends Activity {
         fontStyleManager = new FontStyleManager(this);
         driverProfileManager = new DriverProfileManager(this);
         communityManager = new CommunityManager(this);
+        topBarConfig = new TopBarConfig(this);
         lastAppliedFontKey = fontStyleManager.getStateSignature();
+        lastAppliedTopBarKey = topBarConfig.getStateSignature();
         audioVisualizerMode = getSharedPreferences("regis_launcher_prefs", MODE_PRIVATE)
                 .getBoolean("audio_visualizer_mode", false);
         if (automationManager.isBootKeepLauncherEnabled()) {
@@ -543,6 +549,9 @@ public class MainActivity extends Activity {
                 uiHandler.post(new Runnable() {
                     @Override public void run() { updateBordoPill(distanceKm, durationSec, active); }
                 });
+                if (active && voiceAssistant != null) {
+                    voiceAssistant.checkDrivingFatigue(durationSec);
+                }
             }
             @Override
             public void onTripFinished(final TripComputerStore.TripRecord savedTrip) {
@@ -629,10 +638,13 @@ public class MainActivity extends Activity {
         mainActivityInForeground = true;
         String curKey = themeConfig != null ? themeConfig.getEffectiveStateKey() : "";
         String curFontKey = fontStyleManager != null ? fontStyleManager.getStateSignature() : "";
+        String curTopKey = topBarConfig != null ? topBarConfig.getStateSignature() : "";
         if ((themeConfig != null && !curKey.equals(lastAppliedVisualKey))
-                || (fontStyleManager != null && !curFontKey.equals(lastAppliedFontKey))) {
+                || (fontStyleManager != null && !curFontKey.equals(lastAppliedFontKey))
+                || (topBarConfig != null && !curTopKey.equals(lastAppliedTopBarKey))) {
             lastAppliedVisualKey = curKey;
             lastAppliedFontKey = curFontKey;
+            lastAppliedTopBarKey = curTopKey;
             buildDashboard();
         } else {
             applySelectedCar();
@@ -1532,7 +1544,7 @@ public class MainActivity extends Activity {
         rootLayout.setPadding(dp(isPort ? 12 : 18), dp(10), dp(isPort ? 12 : 18), dp(10));
         applyCustomWallpaperIfPresent();
 
-        // 1. TOP STATUS BAR (1 row in Landscape; 2 clean non-clipping rows in Vertical/Tesla!)
+        // 1. TOP STATUS BAR (100% Responsive even at 150% font size: Config. & Clock ALWAYS pinned visible!)
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -1544,17 +1556,30 @@ public class MainActivity extends Activity {
         brand.setTextColor(palette.accent);
         brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         brand.setTypeface(null, Typeface.BOLD);
+        FontStyleManager.markAsTopBarItem(brand);
         topBar.addView(brand);
 
-        // Quick System Controls in Top Bar: Apagar Tela | Limpar RAM | Desligar | QR | Manob.
+        // Quick System Controls (each respects TopBarConfig visibility!)
+        TextView btnNightHud = makeTopPill("🌙 HUD", palette.cardBg, palette.accent);
+        FontStyleManager.markAsTopBarItem(btnNightHud);
+        btnNightHud.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openNightHudMode(); }
+        });
+
         TextView btnScreenOff = makeTopPill("Tela Off", palette.cardBg, palette.textPrimary);
-        addMarginStart(btnScreenOff, isPort ? 0 : 12);
+        FontStyleManager.markAsTopBarItem(btnScreenOff);
         btnScreenOff.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { triggerScreenOff(); }
         });
 
+        TextView btnBright = makeTopPill("☀ Brilho", palette.cardBg, Color.parseColor("#FFB74D"));
+        FontStyleManager.markAsTopBarItem(btnBright);
+        btnBright.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openQuickBrightnessDialog(); }
+        });
+
         TextView btnClearRam = makeTopPill("Limpar RAM", palette.cardBg, palette.accent);
-        addMarginStart(btnClearRam, 6);
+        FontStyleManager.markAsTopBarItem(btnClearRam);
         btnClearRam.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { triggerClearMemoryAndCache(); }
         });
@@ -1562,20 +1587,20 @@ public class MainActivity extends Activity {
         TextView btnPowerOff = makeTopPill("Desligar",
                 palette.isLight ? Color.parseColor("#FEE2E2") : Color.parseColor("#2A1218"),
                 palette.isLight ? Color.parseColor("#B91C1C") : Color.parseColor("#FF6B6B"));
-        addMarginStart(btnPowerOff, 6);
+        FontStyleManager.markAsTopBarItem(btnPowerOff);
         btnPowerOff.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { confirmPowerOffHeadUnit(); }
         });
 
         tvQrBtn = makeTopPill("QR", palette.cardBg, palette.accent);
-        addMarginStart(tvQrBtn, 6);
+        FontStyleManager.markAsTopBarItem(tvQrBtn);
         tvQrBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openRemoteQrDialog(); }
         });
         refreshQrTopPill();
 
         tvValetBtn = makeTopPill("Manob.", palette.cardBg, Color.parseColor("#FF9F1C"));
-        addMarginStart(tvValetBtn, 6);
+        FontStyleManager.markAsTopBarItem(tvValetBtn);
         tvValetBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { onValetTopButtonClicked(); }
         });
@@ -1586,14 +1611,13 @@ public class MainActivity extends Activity {
         driverProfilePill.setGravity(Gravity.CENTER_VERTICAL);
         driverProfilePill.setPadding(dp(8), dp(4), dp(10), dp(4));
         driverProfilePill.setBackground(makeRounded(palette.cardBg, Color.parseColor("#2EE59D"), 14, 1));
-        addMarginStart(driverProfilePill, 6);
         driverProfilePill.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openQuickDriverProfileDialog(); }
         });
         refreshDriverTopPill();
 
         tvWeather = makeTopPill(weatherDisplay, palette.cardBg, palette.textPrimary);
-        if (isPort) addMarginStart(tvWeather, 6);
+        FontStyleManager.markAsTopBarItem(tvWeather);
         tvWeather.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { refreshWeatherAsync(); Toast.makeText(MainActivity.this, "Atualizando clima...", Toast.LENGTH_SHORT).show(); }
         });
@@ -1601,7 +1625,7 @@ public class MainActivity extends Activity {
         tvThemeBtn = makeTopPill(themeConfig.getDayNightPillLabel(),
                 palette.isLight ? Color.parseColor("#FEF3C7") : palette.cardBg,
                 palette.isLight ? Color.parseColor("#B45309") : palette.accent);
-        addMarginStart(tvThemeBtn, 6);
+        FontStyleManager.markAsTopBarItem(tvThemeBtn);
         tvThemeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 String next = themeConfig.cycleDayNightMode();
@@ -1614,7 +1638,7 @@ public class MainActivity extends Activity {
         });
 
         tvBordoPill = makeTopPill("Bordo", palette.cardBg, palette.accent2);
-        addMarginStart(tvBordoPill, 6);
+        FontStyleManager.markAsTopBarItem(tvBordoPill);
         tvBordoPill.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 TripComputerStore.MaintenanceAlertSummary ma = tripStore != null ? tripStore.computeMaintenanceAlerts() : null;
@@ -1628,6 +1652,7 @@ public class MainActivity extends Activity {
         updateBordoPill(0, 0, false);
 
         tvUpdatesBtn = makeTopPill("Atualizar", palette.cardBg, palette.accent);
+        FontStyleManager.markAsTopBarItem(tvUpdatesBtn);
         addMarginStart(tvUpdatesBtn, 6);
         tvUpdatesBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1636,6 +1661,7 @@ public class MainActivity extends Activity {
         });
 
         tvConfigBtn = makeTopPill("Config.", palette.cardBg, palette.textPrimary);
+        FontStyleManager.markAsTopBarItem(tvConfigBtn);
         addMarginStart(tvConfigBtn, 6);
         tvConfigBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1647,63 +1673,85 @@ public class MainActivity extends Activity {
         tvDate = new TextView(this);
         tvDate.setTextColor(palette.textSecondary);
         tvDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 11 : 12);
-        tvDate.setPadding(dp(isPort ? 8 : 10), 0, dp(6), 0);
+        tvDate.setPadding(dp(8), 0, dp(6), 0);
+        FontStyleManager.markAsTopBarItem(tvDate);
 
         tvClock = new TextView(this);
         tvClock.setTextColor(palette.textPrimary);
-        tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 20 : 24);
+        tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 20 : 22);
         tvClock.setTypeface(null, Typeface.BOLD);
+        FontStyleManager.markAsTopBarItem(tvClock);
+
+        // Optional top-bar pills in the responsive scrollable strip
+        LinearLayout optPillsStrip = new LinearLayout(this);
+        optPillsStrip.setOrientation(LinearLayout.HORIZONTAL);
+        optPillsStrip.setGravity(Gravity.CENTER_VERTICAL);
+        Object[][] optDefs = new Object[][]{
+                {TopBarConfig.KEY_HUD_NIGHT, btnNightHud},
+                {TopBarConfig.KEY_SCREEN_OFF, btnScreenOff},
+                {TopBarConfig.KEY_BRIGHTNESS, btnBright},
+                {TopBarConfig.KEY_DRIVER, driverProfilePill},
+                {TopBarConfig.KEY_VALET, tvValetBtn},
+                {TopBarConfig.KEY_CLEAR_RAM, btnClearRam},
+                {TopBarConfig.KEY_POWER_OFF, btnPowerOff},
+                {TopBarConfig.KEY_QR, tvQrBtn},
+                {TopBarConfig.KEY_DAY_NIGHT, tvThemeBtn},
+                {TopBarConfig.KEY_BORDO, tvBordoPill},
+                {TopBarConfig.KEY_WEATHER, tvWeather}
+        };
+        int addedOpt = 0;
+        for (Object[] def : optDefs) {
+            String key = (String) def[0];
+            View pill = (View) def[1];
+            if (topBarConfig == null || topBarConfig.isVisible(key)) {
+                if (addedOpt > 0) addMarginStart(pill, 6);
+                optPillsStrip.addView(pill);
+                addedOpt++;
+            }
+        }
+
+        boolean showUpdates = (topBarConfig == null || topBarConfig.isVisible(TopBarConfig.KEY_UPDATES));
+        boolean showDate = (topBarConfig == null || topBarConfig.isVisible(TopBarConfig.KEY_DATE));
 
         if (!isPort) {
-            topBar.addView(btnScreenOff);
-            topBar.addView(btnClearRam);
-            topBar.addView(btnPowerOff);
-            topBar.addView(tvQrBtn);
-            topBar.addView(tvValetBtn);
-            topBar.addView(driverProfilePill);
-            View sp1 = new View(this);
-            sp1.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-            topBar.addView(sp1);
-            topBar.addView(tvWeather);
-            topBar.addView(tvThemeBtn);
-            topBar.addView(tvBordoPill);
-            topBar.addView(tvUpdatesBtn);
+            // Responsive Horizontal Top Bar:
+            // [REGISCAR] | <-- Scrollable Optional Shortcuts (weight=1) --> | [Atualizar] [Config.] [Data] [Relógio]
+            HorizontalScrollView centerScroll = new HorizontalScrollView(this);
+            centerScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            csLp.leftMargin = dp(10);
+            csLp.rightMargin = dp(6);
+            centerScroll.setLayoutParams(csLp);
+            centerScroll.addView(optPillsStrip);
+            topBar.addView(centerScroll);
+
+            if (showUpdates) topBar.addView(tvUpdatesBtn);
             topBar.addView(tvConfigBtn);
-            topBar.addView(tvDate);
+            if (showDate) topBar.addView(tvDate);
             topBar.addView(tvClock);
             rootLayout.addView(topBar);
         } else {
-            // Vertical (Tesla) Row 1: Brand + Manob. + Atualizar + Config. + Date + Clock
+            // Vertical (Tesla) Row 1 (ALWAYS pinned): Brand + Atualizar + Config. + Date + Clock
             View sp1 = new View(this);
             sp1.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
             topBar.addView(sp1);
-            topBar.addView(tvValetBtn);
-            topBar.addView(tvUpdatesBtn);
+            if (showUpdates) topBar.addView(tvUpdatesBtn);
             topBar.addView(tvConfigBtn);
-            topBar.addView(tvDate);
+            if (showDate) topBar.addView(tvDate);
             topBar.addView(tvClock);
             rootLayout.addView(topBar);
 
-            // Vertical (Tesla) Row 2: All Top System Controls visible & scrollable (zero clipping!)
-            HorizontalScrollView topPillsScroll = new HorizontalScrollView(this);
-            topPillsScroll.setHorizontalScrollBarEnabled(false);
-            LinearLayout.LayoutParams tpsLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tpsLp.topMargin = dp(6);
-            topPillsScroll.setLayoutParams(tpsLp);
-            LinearLayout topRow2 = new LinearLayout(this);
-            topRow2.setOrientation(LinearLayout.HORIZONTAL);
-            topRow2.setGravity(Gravity.CENTER_VERTICAL);
-            topRow2.addView(btnScreenOff);
-            topRow2.addView(driverProfilePill);
-            topRow2.addView(btnClearRam);
-            topRow2.addView(btnPowerOff);
-            topRow2.addView(tvQrBtn);
-            topRow2.addView(tvThemeBtn);
-            topRow2.addView(tvBordoPill);
-            topRow2.addView(tvWeather);
-            topPillsScroll.addView(topRow2);
-            rootLayout.addView(topPillsScroll);
+            // Vertical (Tesla) Row 2: Enabled Optional Shortcuts (smooth horizontal scroll)
+            if (addedOpt > 0) {
+                HorizontalScrollView topPillsScroll = new HorizontalScrollView(this);
+                topPillsScroll.setHorizontalScrollBarEnabled(false);
+                LinearLayout.LayoutParams tpsLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                tpsLp.topMargin = dp(6);
+                topPillsScroll.setLayoutParams(tpsLp);
+                topPillsScroll.addView(optPillsStrip);
+                rootLayout.addView(topPillsScroll);
+            }
         }
 
         // 1.5 LAST-TRIP BANNER (shown automatically when starting a new trip or on boot if a trip exists)
@@ -4545,6 +4593,240 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    // ---- NIGHT HUD MODE (OLED MINIMAL SPEED + CLOCK + MUSIC + DIMMER) ----
+    private void openNightHudMode() {
+        final WindowManager.LayoutParams origLp = getWindow().getAttributes();
+        final float origBright = origLp.screenBrightness;
+        final float[] hudBright = new float[]{0.14f};
+        origLp.screenBrightness = hudBright[0];
+        getWindow().setAttributes(origLp);
+
+        LinearLayout hudRoot = new LinearLayout(this);
+        hudRoot.setOrientation(LinearLayout.VERTICAL);
+        hudRoot.setGravity(Gravity.CENTER);
+        hudRoot.setBackgroundColor(Color.BLACK);
+        hudRoot.setPadding(dp(24), dp(20), dp(24), dp(20));
+
+        hudClockTv = new TextView(this);
+        hudClockTv.setText(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date()));
+        hudClockTv.setTextColor(Color.parseColor("#546E7A"));
+        hudClockTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        hudClockTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        hudClockTv.setGravity(Gravity.CENTER);
+        hudRoot.addView(hudClockTv);
+
+        hudSpeedTv = new TextView(this);
+        hudSpeedTv.setText(String.valueOf(curSpeedKmh));
+        hudSpeedTv.setTextColor(Color.parseColor("#00B8D4"));
+        hudSpeedTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 118);
+        hudSpeedTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        hudSpeedTv.setGravity(Gravity.CENTER);
+        hudRoot.addView(hudSpeedTv);
+
+        TextView unit = new TextView(this);
+        unit.setText("KM/H  •  MODO HUD NOTURNO");
+        unit.setTextColor(Color.parseColor("#37474F"));
+        unit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        unit.setTypeface(null, Typeface.BOLD);
+        unit.setGravity(Gravity.CENTER);
+        hudRoot.addView(unit);
+
+        hudMediaTv = new TextView(this);
+        hudMediaTv.setText(remoteAudioTitle + (TextUtils.isEmpty(remoteAudioSub) ? "" : ("  •  " + remoteAudioSub)));
+        hudMediaTv.setTextColor(Color.parseColor("#78909C"));
+        hudMediaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        hudMediaTv.setGravity(Gravity.CENTER);
+        hudMediaTv.setPadding(0, dp(18), 0, dp(6));
+        hudRoot.addView(hudMediaTv);
+
+        hudTripTv = new TextView(this);
+        hudTripTv.setTextColor(Color.parseColor("#455A64"));
+        hudTripTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        hudTripTv.setGravity(Gravity.CENTER);
+        hudRoot.addView(hudTripTv);
+
+        LinearLayout ctrlRow = new LinearLayout(this);
+        ctrlRow.setOrientation(LinearLayout.HORIZONTAL);
+        ctrlRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        crLp.topMargin = dp(22);
+        ctrlRow.setLayoutParams(crLp);
+
+        TextView bDim = makeTopPill("Brilho -", Color.parseColor("#10161D"), Color.parseColor("#78909C"));
+        bDim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                hudBright[0] = Math.max(0.02f, hudBright[0] - 0.08f);
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.screenBrightness = hudBright[0];
+                getWindow().setAttributes(lp);
+            }
+        });
+        TextView bUp = makeTopPill("Brilho +", Color.parseColor("#10161D"), Color.parseColor("#78909C"));
+        addMarginStart(bUp, 12);
+        bUp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                hudBright[0] = Math.min(0.85f, hudBright[0] + 0.12f);
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.screenBrightness = hudBright[0];
+                getWindow().setAttributes(lp);
+            }
+        });
+        TextView bExit = makeTopPill("Sair do HUD", Color.parseColor("#10161D"), Color.parseColor("#00B8D4"));
+        addMarginStart(bExit, 12);
+        ctrlRow.addView(bDim);
+        ctrlRow.addView(bUp);
+        ctrlRow.addView(bExit);
+        hudRoot.addView(ctrlRow);
+
+        TextView tip = new TextView(this);
+        tip.setText("Toque na tela para voltar ao painel completo");
+        tip.setTextColor(Color.parseColor("#263238"));
+        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tip.setPadding(0, dp(10), 0, 0);
+        tip.setGravity(Gravity.CENTER);
+        hudRoot.addView(tip);
+
+        final Runnable hudRefresh = new Runnable() {
+            @Override public void run() {
+                if (nightHudDialog == null || !nightHudDialog.isShowing()) return;
+                if (hudClockTv != null) hudClockTv.setText(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date()));
+                if (hudSpeedTv != null) hudSpeedTv.setText(String.valueOf(curSpeedKmh));
+                if (hudMediaTv != null) {
+                    hudMediaTv.setText(remoteAudioTitle + (TextUtils.isEmpty(remoteAudioSub) ? "" : ("  •  " + remoteAudioSub)));
+                }
+                if (hudTripTv != null) {
+                    if (tripTracker != null && tripTracker.isActive()) {
+                        hudTripTv.setText(String.format(new Locale("pt", "BR"),
+                                "Trajeto: %.1f km  •  %s",
+                                tripTracker.getCurrentDistanceKm(),
+                                TripComputerStore.formatDuration(tripTracker.getCurrentDurationSec())));
+                    } else {
+                        hudTripTv.setText(weatherDisplay);
+                    }
+                }
+                uiHandler.postDelayed(this, 1000);
+            }
+        };
+
+        nightHudDialog = new AlertDialog.Builder(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+                .setView(hudRoot)
+                .setCancelable(true)
+                .create();
+        View.OnClickListener closeHud = new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                uiHandler.removeCallbacks(hudRefresh);
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.screenBrightness = origBright;
+                getWindow().setAttributes(lp);
+                if (nightHudDialog != null) nightHudDialog.dismiss();
+            }
+        };
+        hudRoot.setOnClickListener(closeHud);
+        bExit.setOnClickListener(closeHud);
+        nightHudDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface d) {
+                uiHandler.removeCallbacks(hudRefresh);
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.screenBrightness = origBright;
+                getWindow().setAttributes(lp);
+                nightHudDialog = null;
+            }
+        });
+        nightHudDialog.show();
+        uiHandler.post(hudRefresh);
+    }
+
+    // ---- QUICK SCREEN BRIGHTNESS CONTROL (WINDOW + SYSTEM + K4811 BACKLIGHT) ----
+    private void openQuickBrightnessDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(14), dp(18), dp(10));
+        box.setBackgroundColor(palette.cardBg);
+
+        final TextView tvVal = new TextView(this);
+        float curB = getWindow().getAttributes().screenBrightness;
+        int curPct = curB < 0 ? 75 : Math.max(5, Math.min(100, Math.round(curB * 100f)));
+        tvVal.setText("Brilho da Tela: " + (curB < 0 ? "Automático" : (curPct + "%")));
+        tvVal.setTextColor(palette.accent);
+        tvVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tvVal.setTypeface(null, Typeface.BOLD);
+        box.addView(tvVal);
+
+        final android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        sb.setMax(95);
+        sb.setProgress(Math.max(0, curPct - 5));
+        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sblp.topMargin = dp(10);
+        sblp.bottomMargin = dp(12);
+        sb.setLayoutParams(sblp);
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seekBar, int progress, boolean fromUser) {
+                int pct = progress + 5;
+                tvVal.setText("Brilho da Tela: " + pct + "%");
+                if (fromUser) applyScreenBrightnessPct(pct);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seekBar) {}
+        });
+        box.addView(sb);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        int[] presets = new int[]{15, 40, 70, 100, -1};
+        String[] labels = new String[]{"15% Noite", "40%", "70%", "100% Sol", "Auto"};
+        for (int i = 0; i < presets.length; i++) {
+            final int p = presets[i];
+            Button b = new Button(this);
+            b.setText(labels[i]);
+            b.setAllCaps(false);
+            b.setTextColor(palette.textPrimary);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            b.setTypeface(null, Typeface.BOLD);
+            b.setBackground(makeRounded(palette.btnBg, palette.cardStroke, 10, 1));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    applyScreenBrightnessPct(p);
+                    if (p < 0) {
+                        tvVal.setText("Brilho da Tela: Automático");
+                    } else {
+                        sb.setProgress(Math.max(0, p - 5));
+                        tvVal.setText("Brilho da Tela: " + p + "%");
+                    }
+                }
+            });
+            row.addView(b);
+        }
+        box.addView(row);
+
+        new AlertDialog.Builder(this)
+                .setTitle("☀ Controle Rápido de Brilho")
+                .setView(box)
+                .setPositiveButton("Fechar", null)
+                .show();
+    }
+
+    private void applyScreenBrightnessPct(int pct) {
+        try {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.screenBrightness = pct < 0 ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : Math.max(0.05f, Math.min(1.0f, pct / 100f));
+            getWindow().setAttributes(lp);
+            if (pct >= 0) {
+                int sysVal = Math.max(12, Math.min(255, Math.round(pct * 2.55f)));
+                try { Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, sysVal); } catch (Exception ignored) {}
+                try {
+                    Intent bl = new Intent("com.nwd.action.ACTION_SET_BACKLIGHT");
+                    bl.putExtra("extra_backlight", sysVal);
+                    sendBroadcast(bl);
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception ignored) {}
+    }
+
     // ---- TOP BAR SYSTEM CONTROLS (K4811 NWD HARDWARE + FALLBACKS) ----
     private void triggerScreenOff() {
         // 1. Try native NWD K4811 ScreenOffActivity / Backlight switch
@@ -5881,6 +6163,7 @@ public class MainActivity extends Activity {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         tv.setTypeface(null, Typeface.BOLD);
         tv.setSingleLine(true);
+        FontStyleManager.markAsTopBarItem(tv);
         driverProfilePill.addView(tv);
     }
 

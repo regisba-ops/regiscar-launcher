@@ -20,6 +20,7 @@ public class VoiceAssistant {
     private static final String KEY_SPEED_LIMIT = "voice_speed_limit";
     private static final String KEY_OBD = "voice_obd_enabled";
     private static final String KEY_MAINT = "voice_maint_enabled";
+    private static final String KEY_FATIGUE_MIN = "voice_fatigue_min";
 
     private static VoiceAssistant instance;
 
@@ -37,6 +38,7 @@ public class VoiceAssistant {
     private long lastHotEngineAlertMs = 0L;
     private long lastLowBatteryAlertMs = 0L;
     private boolean dtcAlertSpokenThisSession = false;
+    private long lastFatigueAlertMs = 0L;
 
     public static synchronized VoiceAssistant getInstance(Context ctx) {
         if (instance == null) {
@@ -104,6 +106,27 @@ public class VoiceAssistant {
 
     public boolean isMaintenanceAlertEnabled() { return prefs.getBoolean(KEY_MAINT, true); }
     public void setMaintenanceAlertEnabled(boolean v) { prefs.edit().putBoolean(KEY_MAINT, v).apply(); }
+
+    /** Continuous driving fatigue break reminder in minutes (0 = OFF, default 120 = 2 hours). */
+    public int getFatigueReminderMinutes() { return prefs.getInt(KEY_FATIGUE_MIN, 120); }
+    public void setFatigueReminderMinutes(int mins) { prefs.edit().putInt(KEY_FATIGUE_MIN, Math.max(0, mins)).apply(); }
+
+    public void checkDrivingFatigue(long continuousDriveSec) {
+        if (!isEnabled()) return;
+        int limitMin = getFatigueReminderMinutes();
+        if (limitMin <= 0) return;
+        if (continuousDriveSec >= limitMin * 60L) {
+            long now = System.currentTimeMillis();
+            if (now - lastFatigueAlertMs >= 30 * 60 * 1000L) {
+                lastFatigueAlertMs = now;
+                String dur = (limitMin % 60 == 0)
+                        ? ((limitMin / 60) + (limitMin == 60 ? " hora" : " horas"))
+                        : (limitMin + " minutos");
+                speakNow("Atenção motorista! Você já está dirigindo há " + dur
+                        + " seguidas. Faça uma breve pausa para descansar.", false);
+            }
+        }
+    }
 
     // --- SMART AUTOMOTIVE SPEECH EVENTS ---
     public void speakWelcomeOnStartup(String vehicleModel, int overdueMaintCount, int dueSoonMaintCount) {

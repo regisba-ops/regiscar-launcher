@@ -67,6 +67,7 @@ public class DriverProfileManager {
         public int speedLimitKmh = 110;
         public boolean radarAlertsEnabled = true;
         public String homeRadioFavsJson = "";
+        public String topBarHiddenCsv = "";
 
         public JSONObject toJson() {
             JSONObject o = new JSONObject();
@@ -97,6 +98,7 @@ public class DriverProfileManager {
                 o.put("speedLimitKmh", speedLimitKmh);
                 o.put("radarAlertsEnabled", radarAlertsEnabled);
                 o.put("homeRadioFavsJson", homeRadioFavsJson == null ? "" : homeRadioFavsJson);
+                o.put("topBarHiddenCsv", topBarHiddenCsv == null ? "" : topBarHiddenCsv);
             } catch (Exception ignored) {}
             return o;
         }
@@ -130,6 +132,7 @@ public class DriverProfileManager {
             p.speedLimitKmh = o.optInt("speedLimitKmh", 110);
             p.radarAlertsEnabled = o.optBoolean("radarAlertsEnabled", true);
             p.homeRadioFavsJson = o.optString("homeRadioFavsJson", "");
+            p.topBarHiddenCsv = o.optString("topBarHiddenCsv", "");
             return p;
         }
     }
@@ -251,6 +254,7 @@ public class DriverProfileManager {
         p.speedLimitKmh = va.getSpeedLimitKmh();
         p.radarAlertsEnabled = rm.isRadarAlertsEnabled();
         p.homeRadioFavsJson = readRadioHomeFavsFile();
+        p.topBarHiddenCsv = new TopBarConfig(ctx).exportHiddenCsv();
         return p;
     }
 
@@ -328,6 +332,7 @@ public class DriverProfileManager {
             writeRadioHomeFavsFile(p.homeRadioFavsJson);
             try { ctx.sendBroadcast(new Intent("com.regiscar.radio.HOME_FAVS_CHANGED")); } catch (Exception ignored) {}
         }
+        new TopBarConfig(ctx).importHiddenCsv(p.topBarHiddenCsv);
     }
 
     public DriverProfile createProfileFromCurrent(String name) {

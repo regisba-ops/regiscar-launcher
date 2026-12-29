@@ -84,6 +84,7 @@ public class ConfigActivity extends Activity {
     private ValetModeManager valetManager;
     private FontStyleManager fontStyleManager;
     private DriverProfileManager driverProfileManager;
+    private TopBarConfig topBarConfig;
     private String pendingDriverPhotoProfileId = "";
 
     private int activeTab = TAB_GARAGE;
@@ -144,6 +145,7 @@ public class ConfigActivity extends Activity {
         valetManager = new ValetModeManager(this);
         fontStyleManager = new FontStyleManager(this);
         driverProfileManager = new DriverProfileManager(this);
+        topBarConfig = new TopBarConfig(this);
 
         if (getIntent() != null) {
             activeTab = getIntent().getIntExtra(EXTRA_INITIAL_TAB, TAB_GARAGE);
@@ -2858,6 +2860,120 @@ public class ConfigActivity extends Activity {
         }
         body.addView(oriRow);
 
+        // TOP BAR SYSTEM SHORTCUTS VISIBILITY SELECTOR (RESPONSIVE + LINKED TO DRIVER PROFILE!)
+        TextView tTopSc = new TextView(this);
+        tTopSc.setText("ATALHOS DO TOPO DA TELA PRINCIPAL (DEFINA O QUE EXIBIR — CONFIG. E RELÓGIO SEMPRE FIXOS)");
+        tTopSc.setTextColor(palette.accent);
+        tTopSc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tTopSc.setTypeface(null, Typeface.BOLD);
+        tTopSc.setPadding(0, dp(14), 0, dp(6));
+        body.addView(tTopSc);
+
+        LinearLayout topScCard = new LinearLayout(this);
+        topScCard.setOrientation(LinearLayout.VERTICAL);
+        topScCard.setPadding(dp(12), dp(10), dp(12), dp(12));
+        topScCard.setBackground(makeRounded(palette.bg, palette.accent, 12, 1));
+
+        TextView tvTopScDesc = new TextView(this);
+        tvTopScDesc.setText("Ative ou desative cada atalho da barra superior (ex: desative Manobrista, Limpar RAM ou Desligar para deixar o topo mais limpo). A barra se adapta automaticamente mesmo com fontes ampliadas em 150%, e a escolha fica salva no Perfil do Motorista ativo!");
+        tvTopScDesc.setTextColor(palette.textSecondary);
+        tvTopScDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvTopScDesc.setPadding(0, 0, 0, dp(8));
+        topScCard.addView(tvTopScDesc);
+
+        // Preset buttons: Todos | Essenciais | Minimalista
+        LinearLayout topPresetRow = new LinearLayout(this);
+        topPresetRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tprLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        tprLp.bottomMargin = dp(8);
+        topPresetRow.setLayoutParams(tprLp);
+
+        Button bTopAll = makeBtn("✓ Mostrar Todos (" + TopBarConfig.ALL_ITEMS.length + ")", palette.btnBg, Color.parseColor("#2EE59D"));
+        bTopAll.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bTopAll.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bTopAll.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                topBarConfig.applyPresetAll();
+                driverProfileManager.saveCurrentStateToActiveProfile();
+                Toast.makeText(ConfigActivity.this, "Todos os atalhos do topo ativados!", Toast.LENGTH_SHORT).show();
+                selectTab(TAB_SYSTEM);
+            }
+        });
+
+        Button bTopEss = makeBtn("★ Essenciais (Limpo)", palette.btnBg, palette.accent);
+        bTopEss.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams telp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        telp.leftMargin = dp(6);
+        bTopEss.setLayoutParams(telp);
+        bTopEss.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                topBarConfig.applyPresetEssentials();
+                driverProfileManager.saveCurrentStateToActiveProfile();
+                Toast.makeText(ConfigActivity.this, "Atalhos essenciais aplicados no topo!", Toast.LENGTH_SHORT).show();
+                selectTab(TAB_SYSTEM);
+            }
+        });
+
+        Button bTopMin = makeBtn("◯ Minimalista", palette.btnBg, palette.textSecondary);
+        bTopMin.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams tmlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
+        tmlp.leftMargin = dp(6);
+        bTopMin.setLayoutParams(tmlp);
+        bTopMin.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                topBarConfig.applyPresetMinimal();
+                driverProfileManager.saveCurrentStateToActiveProfile();
+                Toast.makeText(ConfigActivity.this, "Barra superior minimalista aplicada!", Toast.LENGTH_SHORT).show();
+                selectTab(TAB_SYSTEM);
+            }
+        });
+        topPresetRow.addView(bTopAll);
+        topPresetRow.addView(bTopEss);
+        topPresetRow.addView(bTopMin);
+        topScCard.addView(topPresetRow);
+
+        // 2-column grid of toggle chips for every top-bar shortcut
+        int cols = ScreenOrientationHelper.isPortrait(this) ? 2 : 3;
+        for (int i = 0; i < TopBarConfig.ALL_ITEMS.length; i += cols) {
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            if (i > 0) rlp.topMargin = dp(6);
+            r.setLayoutParams(rlp);
+            for (int c = 0; c < cols; c++) {
+                int idx = i + c;
+                if (idx >= TopBarConfig.ALL_ITEMS.length) {
+                    View sp = new View(this);
+                    LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                    if (c > 0) splp.leftMargin = dp(6);
+                    sp.setLayoutParams(splp);
+                    r.addView(sp);
+                    continue;
+                }
+                final TopBarConfig.ShortcutItem item = TopBarConfig.ALL_ITEMS[idx];
+                final boolean on = topBarConfig.isVisible(item.key);
+                Button b = makeBtn((on ? "✓ " : "✕ ") + item.label,
+                        on ? Color.parseColor("#0F2D24") : palette.btnBg,
+                        on ? Color.parseColor("#2EE59D") : palette.textSecondary);
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (c > 0) blp.leftMargin = dp(6);
+                b.setLayoutParams(blp);
+                b.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        topBarConfig.setVisible(item.key, !on);
+                        driverProfileManager.saveCurrentStateToActiveProfile();
+                        selectTab(TAB_SYSTEM);
+                    }
+                });
+                r.addView(b);
+            }
+            topScCard.addView(r);
+        }
+        body.addView(topScCard);
+
         // VALET MODE (MODO MANOBRISTA) SECTION
         TextView tVal = new TextView(this);
         tVal.setText("MODO MANOBRISTA (BLOQUEIO POR SENHA PIN)");
@@ -3463,6 +3579,41 @@ public class ConfigActivity extends Activity {
             spdLimRow.addView(b);
         }
         voiceCard.addView(spdLimRow);
+
+        // Driving Fatigue / Break Reminder Selector
+        TextView lblFat = new TextView(this);
+        lblFat.setText("Alerta de Fadiga / Pausa na Estrada (aviso falado após tempo contínuo dirigindo):");
+        lblFat.setTextColor(palette.textSecondary);
+        lblFat.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        lblFat.setPadding(0, dp(8), 0, dp(4));
+        voiceCard.addView(lblFat);
+
+        LinearLayout fatRow = new LinearLayout(this);
+        fatRow.setOrientation(LinearLayout.HORIZONTAL);
+        fatRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+        int[] fatOpts = new int[]{0, 60, 90, 120};
+        String[] fatLbls = new String[]{"Desligado", "1 hora", "1h30", "2 horas"};
+        int curFat = voiceAssistant.getFatigueReminderMinutes();
+        for (int i = 0; i < fatOpts.length; i++) {
+            final int fm = fatOpts[i];
+            boolean sel = (fm == curFat);
+            Button b = makeBtn(fatLbls[i], sel ? palette.accent : palette.btnBg, sel ? onAccentText : palette.textPrimary);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    voiceAssistant.setFatigueReminderMinutes(fm);
+                    Toast.makeText(ConfigActivity.this,
+                            fm == 0 ? "Alerta de pausa/fadiga desativado." : ("Alerta de pausa configurado para " + fm + " minutos!"),
+                            Toast.LENGTH_SHORT).show();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            fatRow.addView(b);
+        }
+        voiceCard.addView(fatRow);
 
         LinearLayout voiceActs = new LinearLayout(this);
         voiceActs.setOrientation(LinearLayout.HORIZONTAL);
