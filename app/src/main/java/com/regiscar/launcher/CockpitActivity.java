@@ -131,6 +131,7 @@ public class CockpitActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ScreenOrientationHelper.applyToActivity(this);
         if (ValetModeManager.isValetActive(this)) {
             Toast.makeText(this, "Modo Manobrista ativo: acesso bloqueado.", Toast.LENGTH_SHORT).show();
             finish();
@@ -199,8 +200,15 @@ public class CockpitActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        buildCockpitUi();
+    }
+
     private void buildCockpitUi() {
         palette = themeConfig.getCurrent();
+        boolean isPort = ScreenOrientationHelper.isPortrait(this);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -274,18 +282,20 @@ public class CockpitActivity extends Activity {
         top.addView(btnBack);
         root.addView(top);
 
-        // 2. MAIN 3-COLUMN HIGHWAY COCKPIT
+        // 2. MAIN 3-PANEL HIGHWAY COCKPIT (3 Columns in Landscape; 3 Vertical Panels in Portrait!)
         LinearLayout mainRow = new LinearLayout(this);
-        mainRow.setOrientation(LinearLayout.HORIZONTAL);
+        mainRow.setOrientation(isPort ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams mrLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         mrLp.topMargin = dp(10);
         mrLp.bottomMargin = dp(10);
         mainRow.setLayoutParams(mrLp);
 
-        // --- LEFT COLUMN (30%): OBD2 TELEMETRY & GPS COMPASS ---
+        // --- PANEL 1: OBD2 TELEMETRY & GPS COMPASS ---
         LinearLayout leftCol = makeCard();
-        leftCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.30f));
+        leftCol.setLayoutParams(isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.30f)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.30f));
 
         TextView lHdr = makeSection("TELEMETRIA OBD2 & GPS");
         leftCol.addView(lHdr);
@@ -385,9 +395,11 @@ public class CockpitActivity extends Activity {
         FrameLayout centerStage = new FrameLayout(this);
         centerStage.setBackground(makeRounded(palette.cardBg, palette.accent, 20, 2));
         centerStage.setPadding(dp(4), dp(4), dp(4), dp(4));
-        LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f);
-        csLp.leftMargin = dp(12);
-        csLp.rightMargin = dp(12);
+        LinearLayout.LayoutParams csLp = isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.44f)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f);
+        if (isPort) { csLp.topMargin = dp(10); csLp.bottomMargin = dp(10); }
+        else { csLp.leftMargin = dp(12); csLp.rightMargin = dp(12); }
         centerStage.setLayoutParams(csLp);
 
         carRoadView = new CarRoadView(this);
@@ -453,9 +465,11 @@ public class CockpitActivity extends Activity {
 
         mainRow.addView(centerStage);
 
-        // --- RIGHT COLUMN (28%): LIVE ROAD TRIP + QUICK NAVIGATION ---
+        // --- PANEL 3: LIVE ROAD TRIP + QUICK NAVIGATION ---
         LinearLayout rightCol = makeCard();
-        rightCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.28f));
+        rightCol.setLayoutParams(isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.26f)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.28f));
 
         rightCol.addView(makeSection("VIAGEM ATUAL (ESTRADA)"));
 

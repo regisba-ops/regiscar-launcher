@@ -32,6 +32,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -113,6 +114,7 @@ public class ConfigActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ScreenOrientationHelper.applyToActivity(this);
         if (ValetModeManager.isValetActive(this)) {
             Toast.makeText(this, "Modo Manobrista ativo: acesso bloqueado.", Toast.LENGTH_SHORT).show();
             finish();
@@ -151,61 +153,114 @@ public class ConfigActivity extends Activity {
         super.onDestroy();
     }
 
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        buildShell();
+        selectTab(activeTab);
+    }
+
     private void buildShell() {
         palette = themeConfig.getCurrent();
+        boolean isPort = ScreenOrientationHelper.isPortrait(this);
 
         LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setOrientation(isPort ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         root.setBackgroundColor(palette.bg);
-        root.setPadding(dp(14), dp(12), dp(14), dp(12));
+        root.setPadding(dp(isPort ? 10 : 14), dp(10), dp(isPort ? 10 : 14), dp(10));
 
-        // --- LEFT SIDEBAR ---
-        LinearLayout leftCol = new LinearLayout(this);
-        leftCol.setOrientation(LinearLayout.VERTICAL);
-        leftCol.setPadding(dp(12), dp(14), dp(12), dp(14));
-        leftCol.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 16, 1));
-        leftCol.setLayoutParams(new LinearLayout.LayoutParams(dp(236), ViewGroup.LayoutParams.MATCH_PARENT));
+        if (!isPort) {
+            // --- LEFT SIDEBAR (Landscape) ---
+            LinearLayout leftCol = new LinearLayout(this);
+            leftCol.setOrientation(LinearLayout.VERTICAL);
+            leftCol.setPadding(dp(12), dp(14), dp(12), dp(14));
+            leftCol.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 16, 1));
+            leftCol.setLayoutParams(new LinearLayout.LayoutParams(dp(236), ViewGroup.LayoutParams.MATCH_PARENT));
 
-        TextView brand = new TextView(this);
-        brand.setText("REGISCAR");
-        brand.setTextColor(palette.accent);
-        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        brand.setTypeface(null, Typeface.BOLD);
-        leftCol.addView(brand);
+            TextView brand = new TextView(this);
+            brand.setText("REGISCAR");
+            brand.setTextColor(palette.accent);
+            brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+            brand.setTypeface(null, Typeface.BOLD);
+            leftCol.addView(brand);
 
-        TextView sub = new TextView(this);
-        sub.setText("CONFIGURAÇÕES & BORDO");
-        sub.setTextColor(palette.textSecondary);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        sub.setPadding(0, 0, 0, dp(14));
-        leftCol.addView(sub);
+            TextView sub = new TextView(this);
+            sub.setText("CONFIGURAÇÕES & BORDO");
+            sub.setTextColor(palette.textSecondary);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            sub.setPadding(0, 0, 0, dp(14));
+            leftCol.addView(sub);
 
-        ScrollView sidebarScroll = new ScrollView(this);
-        sidebarScroll.setVerticalScrollBarEnabled(false);
-        sidebarScroll.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        sidebarMenu = new LinearLayout(this);
-        sidebarMenu.setOrientation(LinearLayout.VERTICAL);
-        sidebarMenu.setPadding(0, 0, 0, dp(8));
-        sidebarScroll.addView(sidebarMenu);
-        leftCol.addView(sidebarScroll);
+            ScrollView sidebarScroll = new ScrollView(this);
+            sidebarScroll.setVerticalScrollBarEnabled(false);
+            sidebarScroll.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            sidebarMenu = new LinearLayout(this);
+            sidebarMenu.setOrientation(LinearLayout.VERTICAL);
+            sidebarMenu.setPadding(0, 0, 0, dp(8));
+            sidebarScroll.addView(sidebarMenu);
+            leftCol.addView(sidebarScroll);
 
-        Button btnBack = makeBtn("← Voltar à Tela Principal", palette.btnBg, palette.textPrimary);
-        btnBack.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
-        btnBack.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { finish(); }
-        });
-        leftCol.addView(btnBack);
+            Button btnBack = makeBtn("← Voltar à Tela Principal", palette.btnBg, palette.textPrimary);
+            btnBack.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+            btnBack.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { finish(); }
+            });
+            leftCol.addView(btnBack);
+            root.addView(leftCol);
+        } else {
+            // --- TOP HEADER + HORIZONTAL SCROLLABLE TABS (Vertical / Tesla) ---
+            LinearLayout topBox = new LinearLayout(this);
+            topBox.setOrientation(LinearLayout.VERTICAL);
+            topBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+            topBox.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 16, 1));
+            LinearLayout.LayoutParams tblp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tblp.bottomMargin = dp(10);
+            topBox.setLayoutParams(tblp);
 
-        root.addView(leftCol);
+            LinearLayout hdr = new LinearLayout(this);
+            hdr.setOrientation(LinearLayout.HORIZONTAL);
+            hdr.setGravity(Gravity.CENTER_VERTICAL);
+            TextView brand = new TextView(this);
+            brand.setText("REGISCAR • CONFIGURAÇÕES");
+            brand.setTextColor(palette.accent);
+            brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            brand.setTypeface(null, Typeface.BOLD);
+            brand.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            hdr.addView(brand);
 
-        // --- RIGHT CONTENT PANE ---
+            Button btnBack = makeBtn("← Tela Principal", palette.btnBg, palette.textPrimary);
+            btnBack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            btnBack.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)));
+            btnBack.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { finish(); }
+            });
+            hdr.addView(btnBack);
+            topBox.addView(hdr);
+
+            HorizontalScrollView tabScroll = new HorizontalScrollView(this);
+            tabScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout.LayoutParams tslp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tslp.topMargin = dp(8);
+            tabScroll.setLayoutParams(tslp);
+            sidebarMenu = new LinearLayout(this);
+            sidebarMenu.setOrientation(LinearLayout.HORIZONTAL);
+            tabScroll.addView(sidebarMenu);
+            topBox.addView(tabScroll);
+            root.addView(topBox);
+        }
+
+        // --- CONTENT PANE ---
         contentPane = new FrameLayout(this);
-        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        cpLp.leftMargin = dp(12);
+        LinearLayout.LayoutParams cpLp = isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        if (!isPort) cpLp.leftMargin = dp(12);
         contentPane.setLayoutParams(cpLp);
         contentPane.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 16, 1));
-        contentPane.setPadding(dp(18), dp(14), dp(18), dp(14));
+        contentPane.setPadding(dp(isPort ? 12 : 18), dp(12), dp(isPort ? 12 : 18), dp(12));
         root.addView(contentPane);
 
         setContentView(root);
@@ -213,6 +268,7 @@ public class ConfigActivity extends Activity {
 
     private void rebuildSidebar() {
         sidebarMenu.removeAllViews();
+        boolean isPort = ScreenOrientationHelper.isPortrait(this);
         final String[] items = new String[]{
                 "Garagem & Busca Online",
                 "Meu Veículo",
@@ -235,9 +291,11 @@ public class ConfigActivity extends Activity {
             tv.setPadding(dp(11), dp(8), dp(11), dp(8));
             tv.setTextColor(sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
             tv.setBackground(makeRounded(sel ? palette.accent : palette.btnBg, sel ? palette.accent : palette.cardStroke, 11, 1));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) lp.topMargin = dp(5);
+            LinearLayout.LayoutParams lp = isPort
+                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (isPort) { if (i > 0) lp.leftMargin = dp(6); }
+            else { if (i > 0) lp.topMargin = dp(5); }
             tv.setLayoutParams(lp);
             tv.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { selectTab(tabIdx); }
@@ -2176,6 +2234,53 @@ public class ConfigActivity extends Activity {
                 "Configure o modo Dia/Noite automático, temas, velocímetro, papel de parede e backup completo (.zip)."));
 
         final int onAccentText = palette.isLight ? Color.WHITE : (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14"));
+
+        // SCREEN ORIENTATION SELECTOR (AUTO / HORIZONTAL / VERTICAL TESLA — SYNCED TO ALL 5 APPS!)
+        TextView tOri = new TextView(this);
+        tOri.setText("ORIENTAÇÃO DA CENTRAL (HORIZONTAL OU VERTICAL ESTILO TESLA — TODOS OS 5 APPS)");
+        tOri.setTextColor(palette.accent);
+        tOri.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tOri.setTypeface(null, Typeface.BOLD);
+        tOri.setPadding(0, dp(12), 0, dp(6));
+        body.addView(tOri);
+
+        TextView tOriInfo = new TextView(this);
+        tOriInfo.setText("Tela detectada agora: " + ScreenOrientationHelper.describeCurrentScreen(this)
+                + " • A escolha vale automaticamente para Launcher, Rádio, Player, 360 e Fone.");
+        tOriInfo.setTextColor(palette.textSecondary);
+        tOriInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tOriInfo.setPadding(0, 0, 0, dp(8));
+        body.addView(tOriInfo);
+
+        LinearLayout oriRow = new LinearLayout(this);
+        oriRow.setOrientation(LinearLayout.HORIZONTAL);
+        oriRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        String curOriMode = ScreenOrientationHelper.getMode(this);
+        String[][] oriOpts = new String[][]{
+                {ScreenOrientationHelper.MODE_AUTO, "Automático\n(Detecta Tela)"},
+                {ScreenOrientationHelper.MODE_LANDSCAPE, "Horizontal\n(Paisagem)"},
+                {ScreenOrientationHelper.MODE_PORTRAIT, "Vertical\n(Estilo Tesla)"}
+        };
+        for (int oi = 0; oi < oriOpts.length; oi++) {
+            final String modeId = oriOpts[oi][0];
+            boolean sel = curOriMode.equals(modeId);
+            Button bOri = makeBtn(oriOpts[oi][1], sel ? palette.accent : palette.btnBg, sel ? onAccentText : palette.textPrimary);
+            bOri.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (oi > 0) olp.leftMargin = dp(8);
+            bOri.setLayoutParams(olp);
+            bOri.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    ScreenOrientationHelper.setMode(ConfigActivity.this, modeId);
+                    ScreenOrientationHelper.applyToActivity(ConfigActivity.this);
+                    Toast.makeText(ConfigActivity.this, "Orientação aplicada para todos os 5 apps!", Toast.LENGTH_SHORT).show();
+                    buildShell();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            oriRow.addView(bOri);
+        }
+        body.addView(oriRow);
 
         // HOME LAYOUT SELECTOR (3 DIVISIONS vs 2 WIDE DIVISIONS)
         TextView tLay = new TextView(this);

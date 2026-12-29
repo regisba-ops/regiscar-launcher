@@ -472,6 +472,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ScreenOrientationHelper.applyToActivity(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -584,8 +585,15 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        buildDashboard();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        ScreenOrientationHelper.applyToActivity(this);
         mainActivityInForeground = true;
         String curKey = themeConfig != null ? themeConfig.getEffectiveStateKey() : "";
         if (themeConfig != null && !curKey.equals(lastAppliedVisualKey)) {
@@ -1456,13 +1464,14 @@ public class MainActivity extends Activity {
         releaseMiniVideoViews();
         palette = themeConfig.getCurrent();
 
+        final boolean isPort = ScreenOrientationHelper.isPortrait(this);
         rootLayout = new LinearLayout(this);
         rootLayout.setOrientation(LinearLayout.VERTICAL);
         rootLayout.setBackgroundColor(palette.bg);
-        rootLayout.setPadding(dp(18), dp(12), dp(18), dp(12));
+        rootLayout.setPadding(dp(isPort ? 12 : 18), dp(10), dp(isPort ? 12 : 18), dp(10));
         applyCustomWallpaperIfPresent();
 
-        // 1. TOP STATUS BAR
+        // 1. TOP STATUS BAR (1 row in Landscape; 2 clean non-clipping rows in Vertical/Tesla!)
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -1476,20 +1485,18 @@ public class MainActivity extends Activity {
         brand.setTypeface(null, Typeface.BOLD);
         topBar.addView(brand);
 
-        // Quick System Controls in Top Bar: Apagar Tela | Limpar RAM | Reiniciar | Desligar
+        // Quick System Controls in Top Bar: Apagar Tela | Limpar RAM | Desligar | QR | Manob.
         TextView btnScreenOff = makeTopPill("Tela Off", palette.cardBg, palette.textPrimary);
-        addMarginStart(btnScreenOff, 12);
+        addMarginStart(btnScreenOff, isPort ? 0 : 12);
         btnScreenOff.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { triggerScreenOff(); }
         });
-        topBar.addView(btnScreenOff);
 
         TextView btnClearRam = makeTopPill("Limpar RAM", palette.cardBg, palette.accent);
         addMarginStart(btnClearRam, 6);
         btnClearRam.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { triggerClearMemoryAndCache(); }
         });
-        topBar.addView(btnClearRam);
 
         TextView btnPowerOff = makeTopPill("Desligar",
                 palette.isLight ? Color.parseColor("#FEE2E2") : Color.parseColor("#2A1218"),
@@ -1498,7 +1505,6 @@ public class MainActivity extends Activity {
         btnPowerOff.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { confirmPowerOffHeadUnit(); }
         });
-        topBar.addView(btnPowerOff);
 
         tvQrBtn = makeTopPill("QR", palette.cardBg, palette.accent);
         addMarginStart(tvQrBtn, 6);
@@ -1506,7 +1512,6 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { openRemoteQrDialog(); }
         });
         refreshQrTopPill();
-        topBar.addView(tvQrBtn);
 
         tvValetBtn = makeTopPill("Manob.", palette.cardBg, Color.parseColor("#FF9F1C"));
         addMarginStart(tvValetBtn, 6);
@@ -1514,17 +1519,12 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { onValetTopButtonClicked(); }
         });
         refreshValetTopPill();
-        topBar.addView(tvValetBtn);
-
-        View sp1 = new View(this);
-        sp1.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-        topBar.addView(sp1);
 
         tvWeather = makeTopPill(weatherDisplay, palette.cardBg, palette.textPrimary);
+        if (isPort) addMarginStart(tvWeather, 6);
         tvWeather.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { refreshWeatherAsync(); Toast.makeText(MainActivity.this, "Atualizando clima...", Toast.LENGTH_SHORT).show(); }
         });
-        topBar.addView(tvWeather);
 
         tvThemeBtn = makeTopPill(themeConfig.getDayNightPillLabel(),
                 palette.isLight ? Color.parseColor("#FEF3C7") : palette.cardBg,
@@ -1540,7 +1540,6 @@ public class MainActivity extends Activity {
                 Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show();
             }
         });
-        topBar.addView(tvThemeBtn);
 
         tvBordoPill = makeTopPill("Bordo", palette.cardBg, palette.accent2);
         addMarginStart(tvBordoPill, 6);
@@ -1555,7 +1554,6 @@ public class MainActivity extends Activity {
             }
         });
         updateBordoPill(0, 0, false);
-        topBar.addView(tvBordoPill);
 
         tvConfigBtn = makeTopPill("Config.", palette.cardBg, palette.textPrimary);
         addMarginStart(tvConfigBtn, 6);
@@ -1569,21 +1567,64 @@ public class MainActivity extends Activity {
             }
         });
         refreshConfigUpdateBadge();
-        topBar.addView(tvConfigBtn);
 
         tvDate = new TextView(this);
         tvDate.setTextColor(palette.textSecondary);
         tvDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tvDate.setPadding(dp(12), 0, dp(8), 0);
-        topBar.addView(tvDate);
+        tvDate.setPadding(dp(10), 0, dp(8), 0);
 
         tvClock = new TextView(this);
         tvClock.setTextColor(palette.textPrimary);
         tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         tvClock.setTypeface(null, Typeface.BOLD);
-        topBar.addView(tvClock);
 
-        rootLayout.addView(topBar);
+        if (!isPort) {
+            topBar.addView(btnScreenOff);
+            topBar.addView(btnClearRam);
+            topBar.addView(btnPowerOff);
+            topBar.addView(tvQrBtn);
+            topBar.addView(tvValetBtn);
+            View sp1 = new View(this);
+            sp1.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+            topBar.addView(sp1);
+            topBar.addView(tvWeather);
+            topBar.addView(tvThemeBtn);
+            topBar.addView(tvBordoPill);
+            topBar.addView(tvConfigBtn);
+            topBar.addView(tvDate);
+            topBar.addView(tvClock);
+            rootLayout.addView(topBar);
+        } else {
+            // Vertical (Tesla) Row 1: Brand + Manob. + Config. + Date + Clock
+            View sp1 = new View(this);
+            sp1.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+            topBar.addView(sp1);
+            topBar.addView(tvValetBtn);
+            topBar.addView(tvConfigBtn);
+            topBar.addView(tvDate);
+            topBar.addView(tvClock);
+            rootLayout.addView(topBar);
+
+            // Vertical (Tesla) Row 2: Scrollable Quick Pills bar (zero clipping!)
+            HorizontalScrollView topPillsScroll = new HorizontalScrollView(this);
+            topPillsScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout.LayoutParams tpsLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tpsLp.topMargin = dp(6);
+            topPillsScroll.setLayoutParams(tpsLp);
+            LinearLayout topRow2 = new LinearLayout(this);
+            topRow2.setOrientation(LinearLayout.HORIZONTAL);
+            topRow2.setGravity(Gravity.CENTER_VERTICAL);
+            topRow2.addView(btnScreenOff);
+            topRow2.addView(btnClearRam);
+            topRow2.addView(btnPowerOff);
+            topRow2.addView(tvQrBtn);
+            topRow2.addView(tvWeather);
+            topRow2.addView(tvThemeBtn);
+            topRow2.addView(tvBordoPill);
+            topPillsScroll.addView(topRow2);
+            rootLayout.addView(topPillsScroll);
+        }
 
         // 1.5 LAST-TRIP BANNER (shown automatically when starting a new trip or on boot if a trip exists)
         tripBannerRow = new LinearLayout(this);
@@ -1628,13 +1669,13 @@ public class MainActivity extends Activity {
         tripBannerRow.addView(btnDismissBanner);
         rootLayout.addView(tripBannerRow);
 
-        // 2. MAIN 3-CARD DASHBOARD
+        // 2. MAIN DASHBOARD (3 Horizontal Columns in Landscape; 3 Vertical Tesla Panels in Portrait!)
         LinearLayout cardsRow = new LinearLayout(this);
-        cardsRow.setOrientation(LinearLayout.HORIZONTAL);
+        cardsRow.setOrientation(isPort ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        crLp.topMargin = dp(12);
-        crLp.bottomMargin = dp(12);
+        crLp.topMargin = dp(isPort ? 8 : 12);
+        crLp.bottomMargin = dp(isPort ? 8 : 12);
         cardsRow.setLayoutParams(crLp);
 
         final boolean isTwoCol = ThemeConfig.LAYOUT_2_CARDS.equals(themeConfig.getHomeLayout());
@@ -1645,7 +1686,9 @@ public class MainActivity extends Activity {
 
         // --- CARD 1: SWITCHABLE CAR / WAZE / GOOGLE MAPS + SPEEDOMETER ---
         LinearLayout leftCard = makeDashCard();
-        leftCard.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, isTwoCol ? 0.88f : 1f));
+        leftCard.setLayoutParams(isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, isTwoCol ? 4.8f : 3.7f)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, isTwoCol ? 0.88f : 1f));
         leftCard.setGravity(Gravity.CENTER_HORIZONTAL);
 
         // Card 1 top header row
@@ -1733,9 +1776,16 @@ public class MainActivity extends Activity {
 
         // --- CARD 2: CLOCK + GPS WEATHER + AUDIO HUB + CAR SHORTCUTS + VOLUME ---
         LinearLayout centerCard = makeDashCard();
-        LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.12f);
-        ccLp.leftMargin = dp(12);
-        ccLp.rightMargin = dp(12);
+        LinearLayout.LayoutParams ccLp = isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 3.5f)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.12f);
+        if (isPort) {
+            ccLp.topMargin = dp(8);
+            ccLp.bottomMargin = dp(8);
+        } else {
+            ccLp.leftMargin = dp(12);
+            ccLp.rightMargin = dp(12);
+        }
         centerCard.setLayoutParams(ccLp);
         centerCard.setGravity(Gravity.CENTER_HORIZONTAL);
 
@@ -1794,9 +1844,10 @@ public class MainActivity extends Activity {
         nowPlayingRow.setPadding(dp(6), dp(6), dp(6), dp(6));
         nowPlayingRow.setBackground(makeRounded(palette.bg, palette.cardStroke, 14, 1));
 
-        int favColWidth = isTwoCol ? dp(88) : dp(68);
+        int favColWidth = isPort ? dp(198) : (isTwoCol ? dp(88) : dp(68));
         radioFavLeftCol = new LinearLayout(this);
-        radioFavLeftCol.setOrientation(LinearLayout.VERTICAL);
+        radioFavLeftCol.setOrientation(isPort ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        radioFavLeftCol.setGravity(Gravity.CENTER_VERTICAL);
         radioFavLeftCol.setLayoutParams(new LinearLayout.LayoutParams(favColWidth, ViewGroup.LayoutParams.MATCH_PARENT));
         nowPlayingRow.addView(radioFavLeftCol);
 
@@ -1807,7 +1858,7 @@ public class MainActivity extends Activity {
         centerDisplayCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         FrameLayout logoFrame = new FrameLayout(this);
-        int logoBoxDp = isTwoCol ? dp(80) : dp(88);
+        int logoBoxDp = isPort ? dp(70) : (isTwoCol ? dp(80) : dp(88));
         LinearLayout.LayoutParams lfLp = new LinearLayout.LayoutParams(logoBoxDp, logoBoxDp);
         logoFrame.setLayoutParams(lfLp);
         logoFrame.setBackground(makeRounded(palette.cardBg, palette.accent, 16, 2));
@@ -1879,7 +1930,8 @@ public class MainActivity extends Activity {
         nowPlayingRow.addView(centerDisplayCol);
 
         radioFavRightCol = new LinearLayout(this);
-        radioFavRightCol.setOrientation(LinearLayout.VERTICAL);
+        radioFavRightCol.setOrientation(isPort ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        radioFavRightCol.setGravity(Gravity.CENTER_VERTICAL);
         radioFavRightCol.setLayoutParams(new LinearLayout.LayoutParams(favColWidth, ViewGroup.LayoutParams.MATCH_PARENT));
         nowPlayingRow.addView(radioFavRightCol);
 
@@ -2007,7 +2059,9 @@ public class MainActivity extends Activity {
 
         // --- CARD 3: LARGE DEDICATED MINI-VIDEO WINDOW ---
         LinearLayout rightCard = makeDashCard();
-        rightCard.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f));
+        rightCard.setLayoutParams(isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 2.8f)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f));
 
         // Header row: title + Escolher Vídeo pill
         LinearLayout vidHeader = new LinearLayout(this);
@@ -2088,8 +2142,11 @@ public class MainActivity extends Activity {
             rightCard.addView(vidVolRow);
 
             LinearLayout dualRightCard = makeDashCard();
-            LinearLayout.LayoutParams drcLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.12f);
-            drcLp.leftMargin = dp(12);
+            LinearLayout.LayoutParams drcLp = isPort
+                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 5.2f)
+                    : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.12f);
+            if (isPort) drcLp.topMargin = dp(8);
+            else drcLp.leftMargin = dp(12);
             dualRightCard.setLayoutParams(drcLp);
 
             // Top Segmented Switcher: Áudio & Controles | Vídeos & TV
@@ -2147,15 +2204,27 @@ public class MainActivity extends Activity {
 
         rootLayout.addView(cardsRow);
 
-        // 3. BOTTOM CUSTOMIZABLE DOCK BAR (12 slots + Todos Apps)
+        // 3. BOTTOM CUSTOMIZABLE DOCK BAR (12 slots + Todos Apps — scrollable in Vertical/Tesla!)
         dockRow = new LinearLayout(this);
         dockRow.setOrientation(LinearLayout.HORIZONTAL);
         dockRow.setGravity(Gravity.CENTER_VERTICAL);
         dockRow.setPadding(dp(8), dp(6), dp(8), dp(6));
-        dockRow.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 18, 1));
-        dockRow.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(84)));
-        rootLayout.addView(dockRow);
+        if (isPort) {
+            HorizontalScrollView dockScroll = new HorizontalScrollView(this);
+            dockScroll.setHorizontalScrollBarEnabled(false);
+            dockScroll.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 18, 1));
+            dockScroll.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(84)));
+            dockRow.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            dockScroll.addView(dockRow);
+            rootLayout.addView(dockScroll);
+        } else {
+            dockRow.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 18, 1));
+            dockRow.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(84)));
+            rootLayout.addView(dockRow);
+        }
 
         FrameLayout homeFrame = new FrameLayout(this);
         homeFrame.setLayoutParams(new ViewGroup.LayoutParams(
@@ -2194,6 +2263,7 @@ public class MainActivity extends Activity {
     private void rebuildDock() {
         if (dockRow == null) return;
         dockRow.removeAllViews();
+        boolean isPort = ScreenOrientationHelper.isPortrait(this);
 
         for (int i = 0; i < AppRegistry.DOCK_SLOTS; i++) {
             final int slot = i;
@@ -2205,7 +2275,9 @@ public class MainActivity extends Activity {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            LinearLayout.LayoutParams lp = isPort
+                    ? new LinearLayout.LayoutParams(dp(74), ViewGroup.LayoutParams.MATCH_PARENT)
+                    : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             item.setLayoutParams(lp);
 
             if (icon != null) {
@@ -2258,7 +2330,9 @@ public class MainActivity extends Activity {
         allBtn.setOrientation(LinearLayout.VERTICAL);
         allBtn.setGravity(Gravity.CENTER);
         allBtn.setBackground(makeRounded(palette.btnBg, palette.accent, 14, 1));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.05f);
+        LinearLayout.LayoutParams alp = isPort
+                ? new LinearLayout.LayoutParams(dp(82), ViewGroup.LayoutParams.MATCH_PARENT)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.05f);
         alp.leftMargin = dp(4);
         allBtn.setLayoutParams(alp);
 
@@ -3034,12 +3108,15 @@ public class MainActivity extends Activity {
         radioFavLeftCol.removeAllViews();
         radioFavRightCol.removeAllViews();
 
+        boolean isPort = ScreenOrientationHelper.isPortrait(this);
         for (int slot = 0; slot < 6; slot++) {
             HomeRadioFav fav = (slot < homeRadioFavs.size()) ? homeRadioFavs.get(slot) : null;
             View thumb = buildRadioFavThumbView(fav, slot, activeKey);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-            if (slot % 3 > 0) lp.topMargin = dp(4);
+            LinearLayout.LayoutParams lp = isPort
+                    ? new LinearLayout.LayoutParams(0, dp(72), 1f)
+                    : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+            if (isPort) { if (slot % 3 > 0) lp.leftMargin = dp(5); }
+            else { if (slot % 3 > 0) lp.topMargin = dp(4); }
             thumb.setLayoutParams(lp);
             if (slot < 3) {
                 radioFavLeftCol.addView(thumb);
@@ -5205,21 +5282,25 @@ public class MainActivity extends Activity {
         ov.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        boolean isPortValet = ScreenOrientationHelper.isPortrait(this);
         LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setOrientation(isPortValet ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(28), dp(22), dp(28), dp(22));
+        row.setPadding(dp(isPortValet ? 16 : 28), dp(isPortValet ? 16 : 22), dp(isPortValet ? 16 : 28), dp(isPortValet ? 16 : 22));
         row.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // ---- LEFT PANEL (54%): Status + Vehicle + Reverse Camera Button ----
+        // ---- LEFT/TOP PANEL: Status + Vehicle + Reverse Camera Button ----
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
         left.setGravity(Gravity.CENTER_VERTICAL);
         left.setBackground(makeRounded(Color.parseColor("#111824"), Color.parseColor("#FF9F1C"), 18, 2));
-        left.setPadding(dp(26), dp(24), dp(26), dp(24));
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 54f);
-        llp.rightMargin = dp(18);
+        left.setPadding(dp(isPortValet ? 18 : 26), dp(isPortValet ? 16 : 24), dp(isPortValet ? 18 : 26), dp(isPortValet ? 16 : 24));
+        LinearLayout.LayoutParams llp = isPortValet
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 44f)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 54f);
+        if (isPortValet) llp.bottomMargin = dp(12);
+        else llp.rightMargin = dp(18);
         left.setLayoutParams(llp);
 
         TextView badge = new TextView(this);
@@ -5291,12 +5372,14 @@ public class MainActivity extends Activity {
         left.addView(btnValetRevCam);
         row.addView(left);
 
-        // ---- RIGHT PANEL (46%): PIN Unlock Keypad ----
+        // ---- RIGHT/BOTTOM PANEL: PIN Unlock Keypad ----
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
         right.setBackground(makeRounded(Color.parseColor("#111824"), Color.parseColor("#243347"), 18, 1));
-        right.setPadding(dp(22), dp(18), dp(22), dp(18));
-        right.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 46f));
+        right.setPadding(dp(isPortValet ? 16 : 22), dp(isPortValet ? 14 : 18), dp(isPortValet ? 16 : 22), dp(isPortValet ? 14 : 18));
+        right.setLayoutParams(isPortValet
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 56f)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 46f));
 
         TextView pinHdr = new TextView(this);
         pinHdr.setText("Desbloquear Central (Senha PIN)");
