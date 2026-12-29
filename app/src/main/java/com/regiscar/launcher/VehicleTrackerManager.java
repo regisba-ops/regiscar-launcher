@@ -683,6 +683,10 @@ public class VehicleTrackerManager {
         });
     }
 
+    public File captureCameraPhotoSync() {
+        return captureCameraPhotoBlocking(store.loadVehicle(), 0.0, 0.0, 0);
+    }
+
     @SuppressWarnings("deprecation")
     private File captureCameraPhotoBlocking(TripComputerStore.VehicleProfile v, double lat, double lon, int speedKmh) {
         String ts = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());

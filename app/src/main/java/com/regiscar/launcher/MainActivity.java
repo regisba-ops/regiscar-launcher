@@ -181,6 +181,34 @@ public class MainActivity extends Activity {
     private LinearLayout tripBannerRow;
     private TextView tvTripBannerText, tvBordoPill;
     private TextView tvClock, tvDate, tvWeather, tvThemeBtn, tvUpdatesBtn, tvConfigBtn, tvQrBtn, tvValetBtn;
+    private TextView tvCloudTopBtn;
+    private DriveSafeConfig driveSafeConfig;
+    private RegisCarCloudManager cloudManager;
+    private boolean lastAppliedDriveSafe = true;
+    private long lastCloudFullSyncMs = 0L;
+    private final Runnable cloudPollTicker = new Runnable() {
+        @Override public void run() {
+            if (cloudManager != null) {
+                final double lat = lastGpsLat != null ? lastGpsLat : 0.0;
+                final double lon = lastGpsLon != null ? lastGpsLon : 0.0;
+                final int spd = curSpeedKmh;
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        RegisCarCloudManager.CloudAccount acc = cloudManager.getAccount();
+                        if (acc.isRegistered() && acc.hasCloudBackend()) {
+                            long now = System.currentTimeMillis();
+                            if (now - lastCloudFullSyncMs >= 60000L) {
+                                lastCloudFullSyncMs = now;
+                                cloudManager.syncFullStateSync(lat, lon, spd);
+                            }
+                            cloudManager.pollAndExecuteRemoteCommandsSync(lat, lon, spd);
+                        }
+                    }
+                });
+            }
+            uiHandler.postDelayed(this, 20000L);
+        }
+    };
     private LinearLayout driverProfilePill;
     private ValetModeManager valetManager;
     private FrameLayout valetOverlay;
@@ -519,8 +547,35 @@ public class MainActivity extends Activity {
         driverProfileManager = new DriverProfileManager(this);
         communityManager = new CommunityManager(this);
         topBarConfig = new TopBarConfig(this);
+        driveSafeConfig = new DriveSafeConfig(this);
+        cloudManager = RegisCarCloudManager.getInstance(this);
+        cloudManager.setRemoteEventListener(new RegisCarCloudManager.RemoteEventListener() {
+            @Override public void onRemoteFileReceived(final String fileName, final String savedPath, final String targetFolder) {
+                uiHandler.post(new Runnable() {
+                    @Override public void run() {
+                        Toast.makeText(MainActivity.this,
+                                "☁ Arquivo recebido do Portal: " + fileName,
+                                Toast.LENGTH_LONG).show();
+                        if ("wallpaper".equals(targetFolder) && themeConfig != null) {
+                            themeConfig.setWallpaperPreset("custom");
+                            applyCustomWallpaperIfPresent();
+                        }
+                    }
+                });
+            }
+            @Override public void onRemoteCommandExecuted(final String commandType, final String summary) {
+                if ("CAPTURE_PHOTO".equals(commandType) || "FETCH_DVR_FILE".equals(commandType)) {
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            Toast.makeText(MainActivity.this, "☁ Portal: " + summary, Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }
+            }
+        });
         lastAppliedFontKey = fontStyleManager.getStateSignature();
         lastAppliedTopBarKey = topBarConfig.getStateSignature();
+        lastAppliedDriveSafe = driveSafeConfig.isEnabled();
         audioVisualizerMode = getSharedPreferences("regis_launcher_prefs", MODE_PRIVATE)
                 .getBoolean("audio_visualizer_mode", false);
         if (automationManager.isBootKeepLauncherEnabled()) {
@@ -652,20 +707,26 @@ public class MainActivity extends Activity {
         String curKey = themeConfig != null ? themeConfig.getEffectiveStateKey() : "";
         String curFontKey = fontStyleManager != null ? fontStyleManager.getStateSignature() : "";
         String curTopKey = topBarConfig != null ? topBarConfig.getStateSignature() : "";
+        boolean curDriveSafe = driveSafeConfig != null && driveSafeConfig.isEnabled();
         if ((themeConfig != null && !curKey.equals(lastAppliedVisualKey))
                 || (fontStyleManager != null && !curFontKey.equals(lastAppliedFontKey))
-                || (topBarConfig != null && !curTopKey.equals(lastAppliedTopBarKey))) {
+                || (topBarConfig != null && !curTopKey.equals(lastAppliedTopBarKey))
+                || (curDriveSafe != lastAppliedDriveSafe)) {
             lastAppliedVisualKey = curKey;
             lastAppliedFontKey = curFontKey;
             lastAppliedTopBarKey = curTopKey;
+            lastAppliedDriveSafe = curDriveSafe;
             buildDashboard();
         } else {
             applySelectedCar();
             applyCustomWallpaperIfPresent();
             refreshDriverTopPill();
+            refreshCloudTopPill();
         }
         uiHandler.removeCallbacks(clockTicker);
         uiHandler.post(clockTicker);
+        uiHandler.removeCallbacks(cloudPollTicker);
+        uiHandler.postDelayed(cloudPollTicker, 5000L);
         if (carRoadView != null) carRoadView.setAnimating(true);
         if (miniWebView != null) { try { miniWebView.onResume(); } catch (Exception ignored) {} }
         if (navWebView != null) { try { navWebView.onResume(); } catch (Exception ignored) {} }
@@ -991,6 +1052,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         uiHandler.removeCallbacks(clockTicker);
+        uiHandler.removeCallbacks(cloudPollTicker);
         if (tripTracker != null && tripTracker.isActive()) {
             tripTracker.finishCurrentTrip();
         }
@@ -1599,13 +1661,14 @@ public class MainActivity extends Activity {
         palette = themeConfig.getCurrent();
 
         final boolean isPort = ScreenOrientationHelper.isPortrait(this);
+        final boolean isDriveSafe = (driveSafeConfig != null && driveSafeConfig.isEnabled());
         rootLayout = new LinearLayout(this);
         rootLayout.setOrientation(LinearLayout.VERTICAL);
         rootLayout.setBackgroundColor(palette.bg);
         rootLayout.setPadding(dp(isPort ? 12 : 18), dp(10), dp(isPort ? 12 : 18), dp(10));
         applyCustomWallpaperIfPresent();
 
-        // 1. TOP STATUS BAR (100% Responsive even at 150% font size: Config. & Clock ALWAYS pinned visible!)
+        // 1. TOP STATUS BAR (Drive-Safe 4.0: max 5 large touch targets + giant 3x3 Quick-Actions drawer!)
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -1613,12 +1676,22 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView brand = new TextView(this);
-        brand.setText("REGISCAR");
+        brand.setText(isDriveSafe ? "REGISCAR 4.0" : "REGISCAR");
         brand.setTextColor(palette.accent);
-        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, isDriveSafe ? 19 : 17);
         brand.setTypeface(null, Typeface.BOLD);
         FontStyleManager.markAsTopBarItem(brand);
         topBar.addView(brand);
+
+        tvCloudTopBtn = makeDriveSafeTopBtn("☁ Conta", palette.cardBg, Color.parseColor("#2EE59D"), isDriveSafe);
+        FontStyleManager.markAsTopBarItem(tvCloudTopBtn);
+        tvCloudTopBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (driveSafeConfig != null) driveSafeConfig.triggerTapFeedback(v);
+                openConfigScreen(ConfigActivity.TAB_CLOUD);
+            }
+        });
+        refreshCloudTopPill();
 
         // Quick System Controls (each respects TopBarConfig visibility!)
         TextView btnNightHud = makeTopPill("🌙 HUD", palette.cardBg, palette.accent);
@@ -1774,9 +1847,76 @@ public class MainActivity extends Activity {
         boolean showUpdates = (topBarConfig == null || topBarConfig.isVisible(TopBarConfig.KEY_UPDATES));
         boolean showDate = (topBarConfig == null || topBarConfig.isVisible(TopBarConfig.KEY_DATE));
 
-        if (!isPort) {
-            // Responsive Horizontal Top Bar:
-            // [REGISCAR] | <-- Scrollable Optional Shortcuts (weight=1) --> | [Atualizar] [Config.] [Data] [Relógio]
+        if (isDriveSafe) {
+            // DRIVE-SAFE UI 4.0 TOP BAR: large targets (48dp height, 10dp dead-zone gaps), zero cramped pills!
+            TextView dsScreenOff = makeDriveSafeTopBtn("🌙 Tela Off", palette.cardBg, palette.textPrimary, true);
+            dsScreenOff.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { driveSafeConfig.triggerTapFeedback(v); triggerScreenOff(); }
+            });
+            TextView dsBright = makeDriveSafeTopBtn("☀ Brilho", palette.cardBg, Color.parseColor("#FFB74D"), true);
+            dsBright.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { driveSafeConfig.triggerTapFeedback(v); openQuickBrightnessDialog(); }
+            });
+            TextView dsQuickGrid = makeDriveSafeTopBtn("☰ Ações", palette.accent,
+                    palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14"), true);
+            dsQuickGrid.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { driveSafeConfig.triggerTapFeedback(v); openDriveSafeQuickActionsModal(); }
+            });
+            TextView dsConfig = makeDriveSafeTopBtn("⚙ Config.", palette.cardBg, palette.textPrimary, true);
+            dsConfig.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { driveSafeConfig.triggerTapFeedback(v); openConfigScreen(ConfigActivity.TAB_GARAGE); }
+            });
+            tvConfigBtn = dsConfig;
+            refreshConfigUpdateBadge();
+
+            tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 22 : 25);
+
+            if (!isPort) {
+                View sp = new View(this);
+                sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                topBar.addView(sp);
+
+                addMarginStart(tvCloudTopBtn, 10);
+                topBar.addView(tvCloudTopBtn);
+                addMarginStart(dsScreenOff, 10);
+                topBar.addView(dsScreenOff);
+                addMarginStart(dsBright, 10);
+                topBar.addView(dsBright);
+                addMarginStart(dsQuickGrid, 10);
+                topBar.addView(dsQuickGrid);
+                addMarginStart(dsConfig, 10);
+                topBar.addView(dsConfig);
+                if (showDate) topBar.addView(tvDate);
+                topBar.addView(tvClock);
+                rootLayout.addView(topBar);
+            } else {
+                View sp1 = new View(this);
+                sp1.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                topBar.addView(sp1);
+                topBar.addView(dsConfig);
+                if (showDate) topBar.addView(tvDate);
+                topBar.addView(tvClock);
+                rootLayout.addView(topBar);
+
+                LinearLayout dsRow2 = new LinearLayout(this);
+                dsRow2.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+                r2lp.topMargin = dp(8);
+                dsRow2.setLayoutParams(r2lp);
+
+                TextView[] row2Btns = new TextView[]{dsScreenOff, dsBright, tvCloudTopBtn, dsQuickGrid};
+                for (int bi = 0; bi < row2Btns.length; bi++) {
+                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                    if (bi > 0) blp.leftMargin = dp(8);
+                    row2Btns[bi].setLayoutParams(blp);
+                    row2Btns[bi].setGravity(Gravity.CENTER);
+                    dsRow2.addView(row2Btns[bi]);
+                }
+                rootLayout.addView(dsRow2);
+            }
+        } else if (!isPort) {
+            // Classic Horizontal Top Bar:
             HorizontalScrollView centerScroll = new HorizontalScrollView(this);
             centerScroll.setHorizontalScrollBarEnabled(false);
             LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -2184,41 +2324,46 @@ public class MainActivity extends Activity {
 
         centerCard.addView(nowPlayingFrame);
 
-        // Radio / Audio controls row (<< | Play/Pause | Abrir Rádio | >>)
+        // Radio / Audio controls row (Drive-Safe 4.0: tall 58dp targets + 10dp dead-zone spacing!)
         LinearLayout radioCtrls = new LinearLayout(this);
         radioCtrls.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rcLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        rcLp.bottomMargin = dp(6);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(isDriveSafe ? 58 : 44));
+        rcLp.bottomMargin = dp(isDriveSafe ? 10 : 6);
         radioCtrls.setLayoutParams(rcLp);
 
-        btnAudioPrev = makeTileBtn("<<", palette.btnBg, palette.textPrimary);
+        int ctrlGap = dp(isDriveSafe ? 10 : 5);
+        btnAudioPrev = makeTileBtn(isDriveSafe ? "⏮" : "<<", palette.btnBg, palette.textPrimary);
+        if (isDriveSafe) btnAudioPrev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         btnAudioPrev.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f));
         btnAudioPrev.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { handleAudioPrev(); }
+            @Override public void onClick(View v) { if (driveSafeConfig != null) driveSafeConfig.triggerTapFeedback(v); handleAudioPrev(); }
         });
 
         btnAudioPlayPause = makeTileBtn("▶", palette.btnBg, palette.accent);
+        if (isDriveSafe) btnAudioPlayPause.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
-        ppLp.leftMargin = dp(5);
+        ppLp.leftMargin = ctrlGap;
         btnAudioPlayPause.setLayoutParams(ppLp);
         btnAudioPlayPause.setVisibility(View.GONE);
         btnAudioPlayPause.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { handleAudioPlayPause(); }
+            @Override public void onClick(View v) { if (driveSafeConfig != null) driveSafeConfig.triggerTapFeedback(v); handleAudioPlayPause(); }
         });
 
         btnAudioCenter = makeTileBtn("Abrir Rádio", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));
+        if (isDriveSafe) btnAudioCenter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         LinearLayout.LayoutParams boLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.8f);
-        boLp.leftMargin = dp(5); boLp.rightMargin = dp(5);
+        boLp.leftMargin = ctrlGap; boLp.rightMargin = ctrlGap;
         btnAudioCenter.setLayoutParams(boLp);
         btnAudioCenter.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openCurrentAudioApp(); }
+            @Override public void onClick(View v) { if (driveSafeConfig != null) driveSafeConfig.triggerTapFeedback(v); openCurrentAudioApp(); }
         });
 
-        btnAudioNext = makeTileBtn(">>", palette.btnBg, palette.textPrimary);
+        btnAudioNext = makeTileBtn(isDriveSafe ? "⏭" : ">>", palette.btnBg, palette.textPrimary);
+        if (isDriveSafe) btnAudioNext.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         btnAudioNext.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f));
         btnAudioNext.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { handleAudioNext(); }
+            @Override public void onClick(View v) { if (driveSafeConfig != null) driveSafeConfig.triggerTapFeedback(v); handleAudioNext(); }
         });
 
         radioCtrls.addView(btnAudioPrev);
@@ -2227,84 +2372,108 @@ public class MainActivity extends Activity {
         radioCtrls.addView(btnAudioNext);
         centerCard.addView(radioCtrls);
 
-        // MOVED TO CENTER CARD: Bluetooth | Equaliz./Ícones | CarPlay | DSP
-        LinearLayout carRow = new LinearLayout(this);
-        carRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams carLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
-        carLp.bottomMargin = dp(4);
-        carRow.setLayoutParams(carLp);
+        if (!isDriveSafe) {
+            // Classic compact row: Bluetooth | Equaliz./Ícones | CarPlay | DSP
+            LinearLayout carRow = new LinearLayout(this);
+            carRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams carLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+            carLp.bottomMargin = dp(4);
+            carRow.setLayoutParams(carLp);
 
-        Button bBt = makeCompactBtn("Bluetooth", palette.btnBg, palette.accent);
-        bBt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        bBt.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                appRegistry.launchPackage("com.regiscar.fone", "com.nwd.android.phone", "com.nwd.bt.music");
-            }
-        });
-
-        btnEqToggle = makeCompactBtn("Equaliz.", palette.btnBg, Color.parseColor("#2EE59D"));
-        LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        eqLp.leftMargin = dp(5);
-        btnEqToggle.setLayoutParams(eqLp);
-        btnEqToggle.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { toggleAudioEqualizerMode(); }
-        });
-
-        Button bZlink = makeCompactBtn("CarPlay", palette.btnBg, palette.textPrimary);
-        LinearLayout.LayoutParams zlLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        zlLp.leftMargin = dp(5); zlLp.rightMargin = dp(5);
-        bZlink.setLayoutParams(zlLp);
-        bZlink.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (!appRegistry.launchPackage("com.zjinnova.zlink")) {
-                    Toast.makeText(MainActivity.this, "ZLink não encontrado", Toast.LENGTH_SHORT).show();
+            Button bBt = makeCompactBtn("Bluetooth", palette.btnBg, palette.accent);
+            bBt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            bBt.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    appRegistry.launchPackage("com.regiscar.fone", "com.nwd.android.phone", "com.nwd.bt.music");
                 }
-            }
-        });
+            });
 
-        Button bDsp = makeCompactBtn("DSP", palette.btnBg, palette.textPrimary);
-        bDsp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.85f));
-        bDsp.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { appRegistry.launchPackage("com.nwd.audioset"); }
-        });
+            btnEqToggle = makeCompactBtn("Equaliz.", palette.btnBg, Color.parseColor("#2EE59D"));
+            LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            eqLp.leftMargin = dp(5);
+            btnEqToggle.setLayoutParams(eqLp);
+            btnEqToggle.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { toggleAudioEqualizerMode(); }
+            });
 
-        carRow.addView(bBt);
-        carRow.addView(btnEqToggle);
-        carRow.addView(bZlink);
-        carRow.addView(bDsp);
-        centerCard.addView(carRow);
+            Button bZlink = makeCompactBtn("CarPlay", palette.btnBg, palette.textPrimary);
+            LinearLayout.LayoutParams zlLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            zlLp.leftMargin = dp(5); zlLp.rightMargin = dp(5);
+            bZlink.setLayoutParams(zlLp);
+            bZlink.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (!appRegistry.launchPackage("com.zjinnova.zlink")) {
+                        Toast.makeText(MainActivity.this, "ZLink não encontrado", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
 
-        // MOVED TO CENTER CARD: Volume label + Vol - | Mudo | Vol +
+            Button bDsp = makeCompactBtn("DSP", palette.btnBg, palette.textPrimary);
+            bDsp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.85f));
+            bDsp.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { appRegistry.launchPackage("com.nwd.audioset"); }
+            });
+
+            carRow.addView(bBt);
+            carRow.addView(btnEqToggle);
+            carRow.addView(bZlink);
+            carRow.addView(bDsp);
+            centerCard.addView(carRow);
+        } else {
+            btnEqToggle = null;
+        }
+
+        // Volume label + Vol - | Mudo | Vol + (+ giant "🎛 Mais" in Drive-Safe 4.0!)
         tvVolumeLabel = new TextView(this);
         tvVolumeLabel.setTextColor(palette.textSecondary);
-        tvVolumeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvVolumeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, isDriveSafe ? 12 : 10);
         tvVolumeLabel.setGravity(Gravity.CENTER);
         centerCard.addView(tvVolumeLabel);
 
         LinearLayout volRow = new LinearLayout(this);
         volRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams vrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
-        vrLp.topMargin = dp(2);
+        LinearLayout.LayoutParams vrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(isDriveSafe ? 56 : 42));
+        vrLp.topMargin = dp(isDriveSafe ? 4 : 2);
         volRow.setLayoutParams(vrLp);
 
-        Button bVolDown = makeTileBtn("Vol -", palette.btnBg, palette.textPrimary);
+        int volGap = dp(isDriveSafe ? 10 : 6);
+        Button bVolDown = makeTileBtn("VOL −", palette.btnBg, palette.textPrimary);
+        if (isDriveSafe) bVolDown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         bVolDown.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        bVolDown.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { adjustVolume(AudioManager.ADJUST_LOWER); } });
+        bVolDown.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (driveSafeConfig != null) driveSafeConfig.triggerTapFeedback(v); adjustVolume(AudioManager.ADJUST_LOWER); } });
 
-        btnMuteCtrl = makeTileBtn("Mudo", palette.btnBg, palette.accent2);
-        LinearLayout.LayoutParams muLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        muLp.leftMargin = dp(6); muLp.rightMargin = dp(6);
+        btnMuteCtrl = makeTileBtn("MUDO", palette.btnBg, palette.accent2);
+        if (isDriveSafe) btnMuteCtrl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        LinearLayout.LayoutParams muLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f);
+        muLp.leftMargin = volGap; muLp.rightMargin = volGap;
         btnMuteCtrl.setLayoutParams(muLp);
-        btnMuteCtrl.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleMute(); } });
+        btnMuteCtrl.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (driveSafeConfig != null) driveSafeConfig.triggerTapFeedback(v); toggleMute(); } });
 
-        Button bVolUp = makeTileBtn("Vol +", palette.btnBg, palette.accent);
+        Button bVolUp = makeTileBtn("VOL +", palette.btnBg, palette.accent);
+        if (isDriveSafe) bVolUp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         bVolUp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        bVolUp.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { adjustVolume(AudioManager.ADJUST_RAISE); } });
+        bVolUp.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (driveSafeConfig != null) driveSafeConfig.triggerTapFeedback(v); adjustVolume(AudioManager.ADJUST_RAISE); } });
 
         volRow.addView(bVolDown);
         volRow.addView(btnMuteCtrl);
         volRow.addView(bVolUp);
+
+        if (isDriveSafe) {
+            Button bAudioMore = makeTileBtn("🎛 Mais", palette.btnBg, Color.parseColor("#2EE59D"));
+            bAudioMore.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            LinearLayout.LayoutParams amLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f);
+            amLp.leftMargin = volGap;
+            bAudioMore.setLayoutParams(amLp);
+            bAudioMore.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (driveSafeConfig != null) driveSafeConfig.triggerTapFeedback(v);
+                    openDriveSafeAudioDrawerModal();
+                }
+            });
+            volRow.addView(bAudioMore);
+        }
         centerCard.addView(volRow);
 
         if (!isTwoCol) {
@@ -2458,9 +2627,9 @@ public class MainActivity extends Activity {
 
         rootLayout.addView(cardsRow);
 
-        // 3. BOTTOM CUSTOMIZABLE DOCK BAR (3, 6, 9 or 12 slots + Todos Apps — evenly distributed!)
+        // 3. BOTTOM CUSTOMIZABLE DOCK BAR (Drive-Safe 4.0: tall 92dp hit targets + extra spacing!)
         int iconScalePct = fontStyleManager != null ? fontStyleManager.getIconScalePct() : 100;
-        int dockHeightDp = iconScalePct >= 130 ? 96 : (iconScalePct >= 115 ? 90 : 84);
+        int dockHeightDp = isDriveSafe ? 94 : (iconScalePct >= 130 ? 96 : (iconScalePct >= 115 ? 90 : 84));
         dockRow = new LinearLayout(this);
         dockRow.setOrientation(LinearLayout.HORIZONTAL);
         dockRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -4898,6 +5067,172 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {}
             }
         } catch (Exception ignored) {}
+    }
+
+    private TextView makeDriveSafeTopBtn(String text, int bgColor, int textColor, boolean driveSafe) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(textColor);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, driveSafe ? 14 : 11);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(driveSafe ? 16 : 10), dp(driveSafe ? 11 : 6), dp(driveSafe ? 16 : 10), dp(driveSafe ? 11 : 6));
+        tv.setBackground(makeRounded(bgColor, palette.cardStroke, driveSafe ? 14 : 12, 1));
+        return tv;
+    }
+
+    private void refreshCloudTopPill() {
+        if (tvCloudTopBtn == null || cloudManager == null) return;
+        RegisCarCloudManager.CloudAccount acc = cloudManager.getAccount();
+        if (acc.isRegistered()) {
+            String first = acc.userName != null && !acc.userName.isEmpty() ? acc.userName.split("\\s+")[0] : "Conectado";
+            tvCloudTopBtn.setText("☁ " + first);
+            tvCloudTopBtn.setTextColor(Color.parseColor("#2EE59D"));
+            tvCloudTopBtn.setBackground(makeRounded(
+                    palette.isLight ? Color.parseColor("#DCFCE7") : Color.parseColor("#112C24"),
+                    Color.parseColor("#2EE59D"), 14, 1));
+        } else {
+            tvCloudTopBtn.setText("☁ Conta Google");
+            tvCloudTopBtn.setTextColor(palette.accent);
+            tvCloudTopBtn.setBackground(makeRounded(palette.cardBg, palette.accent, 14, 1));
+        }
+    }
+
+    /**
+     * DRIVE-SAFE 4.0: Giant 3x3 Quick-Actions Grid (84dp tiles, 12dp dead-zone gaps)
+     * Replaces cramped 13-pill top bar so drivers NEVER accidentally tap Desligar or Manobrista!
+     */
+    private void openDriveSafeQuickActionsModal() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(palette.bg);
+        root.setPadding(dp(18), dp(14), dp(18), dp(16));
+
+        TextView ttl = new TextView(this);
+        ttl.setText("☰ PAINEL RÁPIDO — MODO DIREÇÃO 4.0");
+        ttl.setTextColor(palette.accent);
+        ttl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        ttl.setTypeface(null, Typeface.BOLD);
+        ttl.setPadding(0, 0, 0, dp(12));
+        root.addView(ttl);
+
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        final Object[][] actions = new Object[][]{
+                {"🌙\nHUD Noturno", palette.accent, new Runnable() { @Override public void run() { openNightHudMode(); } }},
+                {"☁\nConta & Portal", Color.parseColor("#2EE59D"), new Runnable() { @Override public void run() { openConfigScreen(ConfigActivity.TAB_CLOUD); } }},
+                {"👤\nMotorista", Color.parseColor("#2EE59D"), new Runnable() { @Override public void run() { openQuickDriverProfileDialog(); } }},
+                {"🌓\nDia / Noite", Color.parseColor("#FFB74D"), new Runnable() { @Override public void run() {
+                    themeConfig.cycleDayNightMode();
+                    lastAppliedVisualKey = themeConfig.getEffectiveStateKey();
+                    buildDashboard();
+                } }},
+                {"📱\nControle QR", palette.accent, new Runnable() { @Override public void run() { openRemoteQrDialog(); } }},
+                {"🧹\nLimpar RAM", palette.accent, new Runnable() { @Override public void run() { triggerClearMemoryAndCache(); } }},
+                {"🔧\nBordo / Revisões", palette.accent2, new Runnable() { @Override public void run() { openConfigScreen(ConfigActivity.TAB_REPORTS); } }},
+                {"🔒\nManobrista", Color.parseColor("#FF9F1C"), new Runnable() { @Override public void run() { onValetTopButtonClicked(); } }},
+                {"⏻\nDesligar", Color.parseColor("#FF6B6B"), new Runnable() { @Override public void run() { confirmPowerOffHeadUnit(); } }}
+        };
+
+        for (int r = 0; r < 3; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(86));
+            if (r > 0) rlp.topMargin = dp(12);
+            row.setLayoutParams(rlp);
+            for (int c = 0; c < 3; c++) {
+                int idx = r * 3 + c;
+                final String label = (String) actions[idx][0];
+                final int fg = (Integer) actions[idx][1];
+                final Runnable act = (Runnable) actions[idx][2];
+                Button b = makeTileBtn(label, palette.cardBg, fg);
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (c > 0) blp.leftMargin = dp(12);
+                b.setLayoutParams(blp);
+                b.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (driveSafeConfig != null) driveSafeConfig.triggerTapFeedback(v);
+                        if (dlgRef[0] != null) dlgRef[0].dismiss();
+                        act.run();
+                    }
+                });
+                row.addView(b);
+            }
+            root.addView(row);
+        }
+
+        dlgRef[0] = new AlertDialog.Builder(this)
+                .setView(root)
+                .setNegativeButton("Fechar", null)
+                .show();
+    }
+
+    /**
+     * DRIVE-SAFE 4.0: Giant 2x3 Audio & Car Source Modal (replaces cramped 36dp Bluetooth/Eq/CarPlay/DSP strip!)
+     */
+    private void openDriveSafeAudioDrawerModal() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(palette.bg);
+        root.setPadding(dp(18), dp(14), dp(18), dp(16));
+
+        TextView ttl = new TextView(this);
+        ttl.setText("🎛 CONTROLES DE ÁUDIO & CONEXÕES");
+        ttl.setTextColor(palette.accent);
+        ttl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        ttl.setTypeface(null, Typeface.BOLD);
+        ttl.setPadding(0, 0, 0, dp(12));
+        root.addView(ttl);
+
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        String eqLbl = audioVisualizerMode ? "📻\nVer Ícones Rádio" : "📊\nEqualizador LED";
+        final Object[][] opts = new Object[][]{
+                {"📞\nBluetooth / Fone", palette.accent, new Runnable() { @Override public void run() { appRegistry.launchPackage("com.regiscar.fone", "com.nwd.android.phone", "com.nwd.bt.music"); } }},
+                {eqLbl, Color.parseColor("#2EE59D"), new Runnable() { @Override public void run() { toggleAudioEqualizerMode(); } }},
+                {"📱\nCarPlay / ZLink", palette.textPrimary, new Runnable() { @Override public void run() {
+                    if (!appRegistry.launchPackage("com.zjinnova.zlink")) {
+                        Toast.makeText(MainActivity.this, "ZLink não encontrado", Toast.LENGTH_SHORT).show();
+                    }
+                } }},
+                {"🎚\nEqualizador DSP", Color.parseColor("#FFB74D"), new Runnable() { @Override public void run() { appRegistry.launchPackage("com.nwd.audioset"); } }},
+                {"🎵\nTrocar App Áudio", palette.accent, new Runnable() { @Override public void run() { openAudioSourceDialog(); } }},
+                {"🚗\nTrocar Carro", Color.parseColor("#2EE59D"), new Runnable() { @Override public void run() { openCarPickerDialog(); } }}
+        };
+
+        for (int r = 0; r < 2; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(88));
+            if (r > 0) rlp.topMargin = dp(12);
+            row.setLayoutParams(rlp);
+            for (int c = 0; c < 3; c++) {
+                int idx = r * 3 + c;
+                final String label = (String) opts[idx][0];
+                final int fg = (Integer) opts[idx][1];
+                final Runnable act = (Runnable) opts[idx][2];
+                Button b = makeTileBtn(label, palette.cardBg, fg);
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (c > 0) blp.leftMargin = dp(12);
+                b.setLayoutParams(blp);
+                b.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (driveSafeConfig != null) driveSafeConfig.triggerTapFeedback(v);
+                        if (dlgRef[0] != null) dlgRef[0].dismiss();
+                        act.run();
+                    }
+                });
+                row.addView(b);
+            }
+            root.addView(row);
+        }
+
+        dlgRef[0] = new AlertDialog.Builder(this)
+                .setView(root)
+                .setNegativeButton("Fechar", null)
+                .show();
     }
 
     // ---- TOP BAR SYSTEM CONTROLS (K4811 NWD HARDWARE + FALLBACKS) ----

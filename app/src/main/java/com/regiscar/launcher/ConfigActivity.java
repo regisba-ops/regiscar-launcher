@@ -62,6 +62,7 @@ public class ConfigActivity extends Activity {
     public static final int TAB_UPDATES = 7;
     public static final int TAB_COMMUNITY = 8;
     public static final int TAB_DRIVER_PROFILE = 9;
+    public static final int TAB_CLOUD = 10;
     private static final int REQ_PICK_WALLPAPER = 505;
     private static final int REQ_RESTORE_BACKUP = 506;
     private static final int REQ_PICK_DRIVER_PHOTO = 507;
@@ -85,6 +86,31 @@ public class ConfigActivity extends Activity {
     private FontStyleManager fontStyleManager;
     private DriverProfileManager driverProfileManager;
     private TopBarConfig topBarConfig;
+    private DriveSafeConfig driveSafeConfig;
+    private RegisCarCloudManager cloudManager;
+    private String activeCloudPairCode = "";
+    private final Runnable cloudPairPollTask = new Runnable() {
+        @Override public void run() {
+            if (!configActivityResumed || activeTab != TAB_CLOUD || cloudManager == null || TextUtils.isEmpty(activeCloudPairCode)) return;
+            final String code = activeCloudPairCode;
+            bg.execute(new Runnable() {
+                @Override public void run() {
+                    final boolean paired = cloudManager.checkPairingCompletedSync(code);
+                    if (paired) {
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                if (activeTab == TAB_CLOUD) {
+                                    Toast.makeText(ConfigActivity.this, "☁ Conta Google vinculada com sucesso!", Toast.LENGTH_LONG).show();
+                                    selectTab(TAB_CLOUD);
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+            uiHandler.postDelayed(this, 3500L);
+        }
+    };
     private SystemPerformanceMonitor perfMonitor;
     private boolean configActivityResumed = false;
     private TextView tvPerfUptime, tvPerfSysRamPct, tvPerfSysRamDetail;
@@ -174,6 +200,8 @@ public class ConfigActivity extends Activity {
         fontStyleManager = new FontStyleManager(this);
         driverProfileManager = new DriverProfileManager(this);
         topBarConfig = new TopBarConfig(this);
+        driveSafeConfig = new DriveSafeConfig(this);
+        cloudManager = RegisCarCloudManager.getInstance(this);
         perfMonitor = new SystemPerformanceMonitor();
 
         if (getIntent() != null) {
@@ -232,6 +260,7 @@ public class ConfigActivity extends Activity {
 
     private void stopPerfTicker() {
         uiHandler.removeCallbacks(perfTicker);
+        uiHandler.removeCallbacks(cloudPairPollTask);
     }
 
     @Override
@@ -353,6 +382,7 @@ public class ConfigActivity extends Activity {
         final int[] tabIds = new int[]{
                 TAB_GARAGE,
                 TAB_DRIVER_PROFILE,
+                TAB_CLOUD,
                 TAB_VEHICLE,
                 TAB_FUEL,
                 TAB_REPORTS,
@@ -365,6 +395,7 @@ public class ConfigActivity extends Activity {
         final String[] items = new String[]{
                 "Garagem & Busca Online",
                 "Perfil do Motorista",
+                "☁ Conta & Portal Web",
                 "Meu Veículo",
                 "Abastecimentos",
                 "Trajetos & Relatórios",
@@ -416,6 +447,7 @@ public class ConfigActivity extends Activity {
 
         if (tab == TAB_GARAGE) buildGarageTab(body);
         else if (tab == TAB_DRIVER_PROFILE) buildDriverProfileTab(body);
+        else if (tab == TAB_CLOUD) buildCloudAccountTab(body);
         else if (tab == TAB_VEHICLE) buildVehicleTab(body);
         else if (tab == TAB_FUEL) buildFuelTab(body);
         else if (tab == TAB_REPORTS) buildReportsTab(body);
@@ -2845,6 +2877,339 @@ public class ConfigActivity extends Activity {
     }
 
     // =========================================================================
+    // TAB 10: CONTA GOOGLE & PORTAL WEB ("MINHA GARAGEM REGISCAR" — CUSTO R$ 0)
+    // =========================================================================
+    private void buildCloudAccountTab(LinearLayout body) {
+        final int onAcc = palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14");
+        final int green = Color.parseColor("#2EE59D");
+        final int cyan = Color.parseColor("#00D4FF");
+        final boolean isPort = ScreenOrientationHelper.isPortrait(this);
+        final RegisCarCloudManager.CloudAccount acc = cloudManager.getAccount();
+
+        body.addView(makePageHeader("Conta Google & Portal Web (REGISCAR Cloud 4.0)",
+                "Cadastro 100% gratuito: vincule sua Conta Google para ver carro/motoristas no site, rastrear ao vivo, enviar arquivos e solicitar fotos/vídeos das câmeras!"));
+
+        // 1. ACCOUNT STATUS CARD
+        LinearLayout statusCard = new LinearLayout(this);
+        statusCard.setOrientation(LinearLayout.VERTICAL);
+        statusCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        statusCard.setBackground(makeRounded(palette.cardBg, acc.isRegistered() ? green : cyan, 14, 1));
+        LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sclp.topMargin = dp(8);
+        statusCard.setLayoutParams(sclp);
+
+        TextView tvSt = new TextView(this);
+        tvSt.setText(acc.isRegistered()
+                ? ("● CONTA REGISTRADA: " + acc.userName + " (" + acc.userEmail + ")")
+                : "○ CENTRAL AINDA NÃO VINCULADA A UMA CONTA GOOGLE");
+        tvSt.setTextColor(acc.isRegistered() ? green : cyan);
+        tvSt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvSt.setTypeface(null, Typeface.BOLD);
+        statusCard.addView(tvSt);
+
+        TextView tvMeta = new TextView(this);
+        tvMeta.setText("ID desta Central: " + acc.deviceId
+                + "  •  Backend: " + (acc.hasCloudBackend() ? "Firebase Spark Conectado" : "Local (configure Firebase p/ nuvem)")
+                + (TextUtils.isEmpty(acc.lastSyncMsg) ? "" : ("\nÚltimo status: " + acc.lastSyncMsg)));
+        tvMeta.setTextColor(palette.textSecondary);
+        tvMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvMeta.setPadding(0, dp(4), 0, dp(10));
+        statusCard.addView(tvMeta);
+
+        LinearLayout stBtns = new LinearLayout(this);
+        stBtns.setOrientation(LinearLayout.HORIZONTAL);
+        stBtns.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+
+        final Button bSync = makeBtn("☁ Sincronizar Carro & Perfis Agora", green, onAcc);
+        bSync.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        bSync.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.4f));
+        bSync.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                bSync.setEnabled(false);
+                bSync.setText("Sincronizando...");
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        final String res = cloudManager.syncFullStateSync(0.0, 0.0, 0);
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                Toast.makeText(ConfigActivity.this, res, Toast.LENGTH_LONG).show();
+                                if (activeTab == TAB_CLOUD) selectTab(TAB_CLOUD);
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        stBtns.addView(bSync);
+
+        if (acc.isRegistered()) {
+            Button bOut = makeBtn("Sair da Conta", Color.parseColor("#3B161C"), Color.parseColor("#FF6B6B"));
+            bOut.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.8f);
+            olp.leftMargin = dp(10);
+            bOut.setLayoutParams(olp);
+            bOut.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    cloudManager.signOut();
+                    Toast.makeText(ConfigActivity.this, "Conta Google desconectada desta central.", Toast.LENGTH_SHORT).show();
+                    selectTab(TAB_CLOUD);
+                }
+            });
+            stBtns.addView(bOut);
+        }
+        statusCard.addView(stBtns);
+        body.addView(statusCard);
+
+        // 2. QR CODE PAIRING CARD (SCAN ON PHONE -> SIGN IN WITH GOOGLE ON PORTAL!)
+        activeCloudPairCode = cloudManager.getOrCreatePairingCode();
+        final String pairUrl = cloudManager.buildPortalPairingUrl(activeCloudPairCode);
+        if (acc.hasCloudBackend() && !acc.isRegistered()) {
+            bg.execute(new Runnable() {
+                @Override public void run() { cloudManager.publishPairingTicketSync(activeCloudPairCode); }
+            });
+            uiHandler.removeCallbacks(cloudPairPollTask);
+            uiHandler.postDelayed(cloudPairPollTask, 3500L);
+        }
+
+        LinearLayout qrCard = new LinearLayout(this);
+        qrCard.setOrientation(isPort ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        qrCard.setGravity(Gravity.CENTER_VERTICAL);
+        qrCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        qrCard.setBackground(makeRounded(palette.bg, palette.cardStroke, 14, 1));
+        LinearLayout.LayoutParams qclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qclp.topMargin = dp(10);
+        qrCard.setLayoutParams(qclp);
+
+        ImageView ivQr = new ImageView(this);
+        int qrSz = dp(156);
+        LinearLayout.LayoutParams qilp = new LinearLayout.LayoutParams(qrSz, qrSz);
+        if (isPort) { qilp.gravity = Gravity.CENTER_HORIZONTAL; qilp.bottomMargin = dp(10); }
+        else qilp.rightMargin = dp(16);
+        ivQr.setLayoutParams(qilp);
+        ivQr.setBackgroundColor(Color.WHITE);
+        ivQr.setPadding(dp(6), dp(6), dp(6), dp(6));
+        try {
+            Bitmap qrBmp = QrCodeGenerator.generateQrBitmap(pairUrl, 320);
+            if (qrBmp != null) ivQr.setImageBitmap(qrBmp);
+        } catch (Throwable ignored) {}
+        qrCard.addView(ivQr);
+
+        LinearLayout qrInfo = new LinearLayout(this);
+        qrInfo.setOrientation(LinearLayout.VERTICAL);
+        qrInfo.setLayoutParams(isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tQrH = new TextView(this);
+        tQrH.setText("PAREAR COM CONTA GOOGLE PELO CELULAR (SEM SENHA NA CENTRAL)");
+        tQrH.setTextColor(cyan);
+        tQrH.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tQrH.setTypeface(null, Typeface.BOLD);
+        qrInfo.addView(tQrH);
+
+        TextView tCode = new TextView(this);
+        tCode.setText("Código: " + activeCloudPairCode);
+        tCode.setTextColor(Color.WHITE);
+        tCode.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        tCode.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tCode.setPadding(0, dp(4), 0, dp(4));
+        qrInfo.addView(tCode);
+
+        TextView tSteps = new TextView(this);
+        tSteps.setText("1. Aponte a câmera do celular para o QR Code acima.\n"
+                + "2. No Portal REGISCAR, toque em 'Entrar com Google'.\n"
+                + "3. Confirme 'Vincular esta Central' — pronto! Seu carro, motorista, rastreamento e câmeras ficam disponíveis no site.");
+        tSteps.setTextColor(palette.textSecondary);
+        tSteps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        qrInfo.addView(tSteps);
+
+        Button bNewQr = makeBtn("🔄 Gerar Novo Código QR", palette.btnBg, palette.textPrimary);
+        bNewQr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams nqlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        nqlp.topMargin = dp(8);
+        bNewQr.setLayoutParams(nqlp);
+        bNewQr.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                cloudManager.generateNewPairingCode();
+                selectTab(TAB_CLOUD);
+            }
+        });
+        qrInfo.addView(bNewQr);
+        qrCard.addView(qrInfo);
+        body.addView(qrCard);
+
+        // 3. REMOTE PRIVACY PERMISSIONS (USER IN 100% CONTROL!)
+        TextView tPerm = new TextView(this);
+        tPerm.setText("PERMISSÕES REMOTAS DO PORTAL WEB (PRIVACIDADE DO MOTORISTA)");
+        tPerm.setTextColor(palette.accent);
+        tPerm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tPerm.setTypeface(null, Typeface.BOLD);
+        tPerm.setPadding(0, dp(14), 0, dp(6));
+        body.addView(tPerm);
+
+        LinearLayout permRow = new LinearLayout(this);
+        permRow.setOrientation(isPort ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        permRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final Object[][] pDefs = new Object[][]{
+                {"📍 Rastreamento GPS", acc.allowTracking, 0},
+                {"📤 Receber Arquivos", acc.allowFiles, 1},
+                {"📷 Câmeras & DVR", acc.allowCameras, 2}
+        };
+        for (int i = 0; i < pDefs.length; i++) {
+            final String lbl = (String) pDefs[i][0];
+            final boolean on = (Boolean) pDefs[i][1];
+            final int which = (Integer) pDefs[i][2];
+            Button bp = makeBtn((on ? "✓ " : "✕ ") + lbl,
+                    on ? Color.parseColor("#112C24") : palette.btnBg,
+                    on ? green : palette.textSecondary);
+            bp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams plp = isPort
+                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48))
+                    : new LinearLayout.LayoutParams(0, dp(50), 1f);
+            if (i > 0) {
+                if (isPort) plp.topMargin = dp(8);
+                else plp.leftMargin = dp(8);
+            }
+            bp.setLayoutParams(plp);
+            bp.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    boolean nt = which == 0 ? !acc.allowTracking : acc.allowTracking;
+                    boolean nf = which == 1 ? !acc.allowFiles : acc.allowFiles;
+                    boolean nc = which == 2 ? !acc.allowCameras : acc.allowCameras;
+                    cloudManager.setPermissions(nt, nf, nc);
+                    selectTab(TAB_CLOUD);
+                }
+            });
+            permRow.addView(bp);
+        }
+        body.addView(permRow);
+
+        // 4. DIRECT REGISTRATION & FREE FIREBASE SPARK RTDB URL CONFIG
+        TextView tCfg = new TextView(this);
+        tCfg.setText("CADASTRO DIRETO & SERVIDOR GRATUITO FIREBASE SPARK (R$ 0)");
+        tCfg.setTextColor(palette.accent);
+        tCfg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tCfg.setTypeface(null, Typeface.BOLD);
+        tCfg.setPadding(0, dp(14), 0, dp(6));
+        body.addView(tCfg);
+
+        LinearLayout formCard = new LinearLayout(this);
+        formCard.setOrientation(LinearLayout.VERTICAL);
+        formCard.setPadding(dp(12), dp(10), dp(12), dp(12));
+        formCard.setBackground(makeRounded(palette.bg, palette.cardStroke, 12, 1));
+
+        final EditText etName = makeInput("Seu Nome (ex: Ricardo Régis)");
+        etName.setText(acc.userName);
+        formCard.addView(makeLabeledField("Nome do Usuário", etName));
+
+        final EditText etEmail = makeInput("Seu E-mail Google (ex: nome@gmail.com)");
+        etEmail.setText(acc.userEmail);
+        formCard.addView(makeLabeledField("E-mail da Conta Google", etEmail));
+
+        final EditText etDb = makeInput("https://seu-projeto-default-rtdb.firebaseio.com");
+        etDb.setText(acc.firebaseDbUrl);
+        formCard.addView(makeLabeledField("URL Firebase Realtime Database (Plano Spark Gratuito — opcional)", etDb));
+
+        Button bSaveCloud = makeBtn("💾 Salvar Cadastro & Conectar", palette.accent, onAcc);
+        bSaveCloud.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        slp.topMargin = dp(10);
+        bSaveCloud.setLayoutParams(slp);
+        bSaveCloud.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String nm = etName.getText().toString().trim();
+                String em = etEmail.getText().toString().trim();
+                String db = etDb.getText().toString().trim();
+                if (!db.isEmpty()) cloudManager.setFirebaseDbUrl(db);
+                if (!em.isEmpty()) {
+                    cloudManager.saveLocalAccountRegistration(nm.isEmpty() ? em : nm, em, acc.uid, acc.idToken, acc.driveToken, db);
+                }
+                Toast.makeText(ConfigActivity.this, "Configuração REGISCAR Cloud salva!", Toast.LENGTH_SHORT).show();
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        cloudManager.syncFullStateSync(0.0, 0.0, 0);
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() { if (activeTab == TAB_CLOUD) selectTab(TAB_CLOUD); }
+                        });
+                    }
+                });
+            }
+        });
+        formCard.addView(bSaveCloud);
+        body.addView(formCard);
+    }
+
+    private void buildDriveSafeCard(LinearLayout body) {
+        if (driveSafeConfig == null) return;
+        final int onAcc = palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14");
+        final int green = Color.parseColor("#2EE59D");
+        boolean dsOn = driveSafeConfig.isEnabled();
+        boolean beepOn = driveSafeConfig.isTapSoundEnabled();
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(12));
+        card.setBackground(makeRounded(palette.cardBg, dsOn ? green : palette.cardStroke, 14, 1));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(10);
+        card.setLayoutParams(clp);
+
+        TextView ttl = new TextView(this);
+        ttl.setText("🚘 INTERFACE DRIVE-SAFE 4.0 (BOTÕES GRANDES ANTI-TOQUE ACIDENTAL)");
+        ttl.setTextColor(dsOn ? green : palette.accent);
+        ttl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        ttl.setTypeface(null, Typeface.BOLD);
+        card.addView(ttl);
+
+        TextView sub = new TextView(this);
+        sub.setText("Projetado para carro em movimento: botões grandes (56–66 dp), espaçamento amplo entre toques, barra superior limpa + Painel Rápido 3×3 sem risco de clicar em Desligar/Manobrista sem querer.");
+        sub.setTextColor(palette.textSecondary);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sub.setPadding(0, dp(4), 0, dp(8));
+        card.addView(sub);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+
+        Button bMode = makeBtn(dsOn ? "✓ Drive-Safe 4.0 ATIVO" : "Ativar Drive-Safe 4.0",
+                dsOn ? green : palette.btnBg, dsOn ? onAcc : palette.textPrimary);
+        bMode.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        bMode.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.2f));
+        bMode.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                driveSafeConfig.setEnabled(!driveSafeConfig.isEnabled());
+                Toast.makeText(ConfigActivity.this,
+                        driveSafeConfig.isEnabled() ? "Modo Drive-Safe 4.0 ativado!" : "Modo Clássico compacto ativado!",
+                        Toast.LENGTH_SHORT).show();
+                selectTab(TAB_SYSTEM);
+            }
+        });
+        row.addView(bMode);
+
+        Button bBeep = makeBtn(beepOn ? "🔊 Bip ao Clicar: ON" : "🔇 Bip ao Clicar: OFF",
+                beepOn ? palette.accent : palette.btnBg, beepOn ? onAcc : palette.textPrimary);
+        bBeep.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        blp.leftMargin = dp(8);
+        bBeep.setLayoutParams(blp);
+        bBeep.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                driveSafeConfig.setTapSoundEnabled(!driveSafeConfig.isTapSoundEnabled());
+                driveSafeConfig.triggerTapFeedback(v);
+                selectTab(TAB_SYSTEM);
+            }
+        });
+        row.addView(bBeep);
+        card.addView(row);
+        body.addView(card);
+    }
+
+    // =========================================================================
     // LIVE SYSTEM & LAUNCHER PERFORMANCE MONITOR (RAM, CPU, TEMP + OPTIMIZER)
     // =========================================================================
     private void buildLivePerformanceCard(LinearLayout body) {
@@ -3212,6 +3577,9 @@ public class ConfigActivity extends Activity {
 
         // DEFAULT LAUNCHER / SYSTEM THEME SELECTOR (RIGHT AT THE START OF SYSTEM SETTINGS!)
         buildDefaultLauncherCard(body, false);
+
+        // DRIVE-SAFE UI 4.0 ERGONOMICS CARD (BIG TOUCH TARGETS + TAP FEEDBACK)
+        buildDriveSafeCard(body);
 
         // LIVE SYSTEM & LAUNCHER PERFORMANCE MONITOR (RAM, CPU, PROCESSOR TEMPERATURE + OPTIMIZER)
         buildLivePerformanceCard(body);
