@@ -4128,11 +4128,40 @@ public class ConfigActivity extends Activity {
         });
         radCard.addView(cbRadAudio);
 
+        final CheckBox cbRadCommunity = new CheckBox(this);
+        cbRadCommunity.setText("Rede Colaborativa REGISCAR (estilo Waze: compartilhar e receber radares/lombadas de outros motoristas)");
+        cbRadCommunity.setTextColor(palette.textPrimary);
+        cbRadCommunity.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbRadCommunity.setChecked(radarManager.isCommunityShareEnabled());
+        cbRadCommunity.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                radarManager.setCommunityShareEnabled(cbRadCommunity.isChecked());
+                if (cbRadCommunity.isChecked()) radarManager.fetchCommunityRadarsAsync();
+            }
+        });
+        radCard.addView(cbRadCommunity);
+
+        final CheckBox cbRadBumps = new CheckBox(this);
+        cbRadBumps.setText("Alertar também lombadas físicas / quebra-molas (raio 250m) — Lombadas Eletrônicas já ficam sempre ativas");
+        cbRadBumps.setTextColor(palette.textPrimary);
+        cbRadBumps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbRadBumps.setChecked(radarManager.isPhysicalBumpsEnabled());
+        cbRadBumps.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                radarManager.setPhysicalBumpsEnabled(cbRadBumps.isChecked());
+                Toast.makeText(ConfigActivity.this,
+                        cbRadBumps.isChecked() ? "Lombadas físicas ativadas! Toque em 'Buscar Radares Região' para atualizar."
+                                : "Lombadas físicas desativadas (Lombadas Eletrônicas continuam ativas).",
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        radCard.addView(cbRadBumps);
+
         // Distance & Tolerance selectors
         LinearLayout radParamsRow = new LinearLayout(this);
         radParamsRow.setOrientation(LinearLayout.HORIZONTAL);
         radParamsRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams rprLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        LinearLayout.LayoutParams rprLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
         rprLp.topMargin = dp(8);
         radParamsRow.setLayoutParams(rprLp);
 
@@ -4149,7 +4178,7 @@ public class ConfigActivity extends Activity {
             final int dm = distOpts[i];
             boolean sel = (dm == curDist);
             Button b = makeBtn(dm + "m", sel ? palette.accent : palette.btnBg, sel ? onAccentText : palette.textPrimary);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             if (i > 0) lp.leftMargin = dp(4);
             b.setLayoutParams(lp);
@@ -4175,8 +4204,8 @@ public class ConfigActivity extends Activity {
             final int tk = tolOpts[i];
             boolean sel = (tk == curTol);
             Button b = makeBtn("+" + tk, sel ? palette.accent2 : palette.btnBg, sel ? Color.parseColor("#0A0E14") : palette.textPrimary);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(46), ViewGroup.LayoutParams.MATCH_PARENT);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(50), ViewGroup.LayoutParams.MATCH_PARENT);
             if (i > 0) lp.leftMargin = dp(4);
             b.setLayoutParams(lp);
             b.setOnClickListener(new View.OnClickListener() {
@@ -4189,42 +4218,61 @@ public class ConfigActivity extends Activity {
         }
         radCard.addView(radParamsRow);
 
+        String gpsDiag = "Sem sinal GPS ainda";
+        try {
+            android.location.LocationManager lm = (android.location.LocationManager) getSystemService(Context.LOCATION_SERVICE);
+            if (lm != null) {
+                android.location.Location loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER);
+                if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER);
+                if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.PASSIVE_PROVIDER);
+                if (loc != null) {
+                    gpsDiag = String.format(Locale.US, "GPS OK (%.4f, %.4f)", loc.getLatitude(), loc.getLongitude());
+                }
+            }
+        } catch (Exception ignored) {}
+
         final TextView tvRadMeta = new TextView(this);
         tvRadMeta.setText("Base ativa: " + radarManager.getTotalKnownRadarsCount()
-                + " radares (OSM Online/Cache: " + radarManager.getOsmRadarsCount()
-                + " • MapaRadar/iGO: " + radarManager.getCustomRadarsCount()
-                + " • Seus: " + radarManager.getUserRadarsCount()
-                + "). Suporta /sdcard/RegisCar/radares_custom.txt (formato MapaRadar/iGO) + busca automática OpenStreetMap.");
+                + " pontos  •  " + gpsDiag
+                + "\n• OpenStreetMap (25 km — radares, lombadas eletrônicas, relações e semáforos): " + radarManager.getOsmRadarsCount()
+                + "\n• Rede Colaborativa REGISCAR (estilo Waze): " + radarManager.getCommunityRadarsCount()
+                + "\n• MapaRadar / iGO Offline (.txt em /RegisCar ou /Download): " + radarManager.getCustomRadarsCount()
+                + " (" + radarManager.getLoadedCustomFilesSummary() + ")"
+                + "\n• Seus Radares Marcados: " + radarManager.getUserRadarsCount()
+                + "\nStatus: " + radarManager.getLastSyncStatusMessage());
         tvRadMeta.setTextColor(palette.textSecondary);
-        tvRadMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvRadMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         tvRadMeta.setPadding(0, dp(8), 0, dp(8));
         radCard.addView(tvRadMeta);
 
         LinearLayout radActRow = new LinearLayout(this);
         radActRow.setOrientation(LinearLayout.HORIZONTAL);
-        radActRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+        radActRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
 
-        Button bSyncRad = makeBtn("↻ Buscar Radares Região", palette.btnBg, palette.accent);
-        bSyncRad.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        Button bSyncRad = makeBtn("↻ Buscar Radares (25 km)", palette.btnBg, palette.accent);
+        bSyncRad.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         bSyncRad.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         bSyncRad.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 radarManager.reloadOfflineFiles();
                 double lat = -16.6869, lon = -49.2648; // Goiânia default if GPS unavailable
+                boolean hasRealGps = false;
                 try {
                     android.location.LocationManager lm = (android.location.LocationManager) getSystemService(Context.LOCATION_SERVICE);
                     if (lm != null) {
                         android.location.Location loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER);
                         if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER);
-                        if (loc != null) { lat = loc.getLatitude(); lon = loc.getLongitude(); }
+                        if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.PASSIVE_PROVIDER);
+                        if (loc != null) { lat = loc.getLatitude(); lon = loc.getLongitude(); hasRealGps = true; }
                     }
                 } catch (Exception ignored) {}
-                tvRadMeta.setText("Buscando radares num raio de 15 km ao redor do GPS...");
+                tvRadMeta.setText("Buscando radares, lombadas eletrônicas e semáforos num raio de 25 km ("
+                        + (hasRealGps ? String.format(Locale.US, "%.4f, %.4f", lat, lon) : "sem GPS — usando Goiânia/BR teste") + ")...");
                 radarManager.fetchNearbyRadarsAsync(lat, lon, true, new RadarManager.SyncCallback() {
                     @Override public void onSyncFinished(final boolean ok, final int total, final String msg) {
                         uiHandler.post(new Runnable() {
                             @Override public void run() {
-                                tvRadMeta.setText(msg);
+                                tvRadMeta.setText(msg + "\nArquivos MapaRadar: " + radarManager.getLoadedCustomFilesSummary());
                                 Toast.makeText(ConfigActivity.this, msg, Toast.LENGTH_LONG).show();
                             }
                         });
@@ -4234,34 +4282,56 @@ public class ConfigActivity extends Activity {
         });
         radActRow.addView(bSyncRad);
 
-        Button bAddRad = makeBtn("+ Marcar Radar Aqui", palette.btnBg, Color.parseColor("#2EE59D"));
-        bAddRad.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        Button bAddRad = makeBtn("+ Marcar Radar / Lombada", palette.btnBg, Color.parseColor("#2EE59D"));
+        bAddRad.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         LinearLayout.LayoutParams arLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         arLp.leftMargin = dp(6);
         bAddRad.setLayoutParams(arLp);
         bAddRad.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                final int[] lims = new int[]{40, 50, 60, 70, 80, 90, 100, 110};
-                String[] lbls = new String[]{"40 km/h", "50 km/h", "60 km/h", "70 km/h", "80 km/h", "90 km/h", "100 km/h", "110 km/h"};
+                final String[] types = new String[]{
+                        "Radar Fixo",
+                        "Lombada Eletrônica",
+                        "Semáforo c/ Radar",
+                        "Radar Móvel",
+                        "Polícia Rodoviária",
+                        "Lombada Física"
+                };
                 new AlertDialog.Builder(ConfigActivity.this)
-                        .setTitle("Cadastrar Radar na Posição GPS Atual")
-                        .setItems(lbls, new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int which) {
-                                double lat = 0, lon = 0;
-                                try {
-                                    android.location.LocationManager lm = (android.location.LocationManager) getSystemService(Context.LOCATION_SERVICE);
-                                    if (lm != null) {
-                                        android.location.Location loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER);
-                                        if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER);
-                                        if (loc != null) { lat = loc.getLatitude(); lon = loc.getLongitude(); }
-                                    }
-                                } catch (Exception ignored) {}
-                                if (radarManager.addUserRadar(lat, lon, lims[which], "Radar Cadastrado")) {
-                                    Toast.makeText(ConfigActivity.this, "Radar de " + lims[which] + " km/h salvo no GPS atual!", Toast.LENGTH_LONG).show();
-                                    selectTab(TAB_SYSTEM);
-                                } else {
-                                    Toast.makeText(ConfigActivity.this, "Aguardando sinal GPS para marcar a coordenada exata!", Toast.LENGTH_LONG).show();
-                                }
+                        .setTitle("1/2 — Tipo de Alerta na Posição GPS Atual")
+                        .setItems(types, new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d1, final int typeIdx) {
+                                final String chosenType = types[typeIdx];
+                                final int[] lims = new int[]{30, 40, 50, 60, 70, 80, 90, 100, 110, 120};
+                                String[] lbls = new String[]{"30 km/h", "40 km/h", "50 km/h", "60 km/h", "70 km/h", "80 km/h", "90 km/h", "100 km/h", "110 km/h", "120 km/h"};
+                                new AlertDialog.Builder(ConfigActivity.this)
+                                        .setTitle("2/2 — Limite de Velocidade (" + chosenType + ")")
+                                        .setItems(lbls, new DialogInterface.OnClickListener() {
+                                            @Override public void onClick(DialogInterface d2, int which) {
+                                                double lat = 0, lon = 0;
+                                                try {
+                                                    android.location.LocationManager lm = (android.location.LocationManager) getSystemService(Context.LOCATION_SERVICE);
+                                                    if (lm != null) {
+                                                        android.location.Location loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER);
+                                                        if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER);
+                                                        if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.PASSIVE_PROVIDER);
+                                                        if (loc != null) { lat = loc.getLatitude(); lon = loc.getLongitude(); }
+                                                    }
+                                                } catch (Exception ignored) {}
+                                                boolean share = radarManager.isCommunityShareEnabled();
+                                                if (radarManager.addUserRadar(lat, lon, lims[which], chosenType, share)) {
+                                                    Toast.makeText(ConfigActivity.this,
+                                                            chosenType + " de " + lims[which] + " km/h salvo"
+                                                                    + (share ? " e compartilhado na Rede REGISCAR!" : " localmente!"),
+                                                            Toast.LENGTH_LONG).show();
+                                                    selectTab(TAB_SYSTEM);
+                                                } else {
+                                                    Toast.makeText(ConfigActivity.this, "Aguardando sinal GPS para marcar a coordenada exata!", Toast.LENGTH_LONG).show();
+                                                }
+                                            }
+                                        })
+                                        .setNegativeButton("Cancelar", null)
+                                        .show();
                             }
                         })
                         .setNegativeButton("Cancelar", null)
@@ -4271,14 +4341,14 @@ public class ConfigActivity extends Activity {
         radActRow.addView(bAddRad);
 
         Button bTestRad = makeBtn("🚨 Testar na Home", Color.parseColor("#D32F2F"), Color.WHITE);
-        bTestRad.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        bTestRad.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.85f);
         trLp.leftMargin = dp(6);
         bTestRad.setLayoutParams(trLp);
         bTestRad.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 String[] levels = new String[]{
-                        "Nível 1 — Informativo (Radar 60 km/h a 420m • GPS 48 km/h)",
+                        "Nível 1 — Lombada Eletrônica 40 km/h a 380m • GPS 35 km/h",
                         "Nível 2 — Atenção Próximo do Limite (Radar 60 a 210m • GPS 57 km/h)",
                         "Nível 3 — CRÍTICO Acima do Limite (Radar 60 a 120m • GPS 76 km/h!)"
                 };
@@ -4288,12 +4358,12 @@ public class ConfigActivity extends Activity {
                             @Override public void onClick(DialogInterface d, int which) {
                                 RadarManager.AlertState st;
                                 if (which == 0) {
-                                    st = new RadarManager.AlertState(RadarManager.LEVEL_INFO, true, 60, 48, 420,
-                                            "RADAR FIXO À FRENTE", "Limite 60 km/h  •  a 420 m  •  GPS: 48 km/h",
-                                            "Av. Principal", 60, "demo:1");
+                                    st = new RadarManager.AlertState(RadarManager.LEVEL_INFO, true, 40, 35, 380,
+                                            "LOMBADA ELETRÔNICA À FRENTE", "Limite 40 km/h  •  a 380 m  •  GPS: 35 km/h",
+                                            "Av. Principal", 40, "demo:1");
                                 } else if (which == 1) {
                                     st = new RadarManager.AlertState(RadarManager.LEVEL_WARN_NEAR, true, 60, 57, 210,
-                                            "ATENÇÃO • PRÓXIMO DO LIMITE", "Radar Fixo de 60 km/h a 210 m  •  GPS: 57 km/h",
+                                            "ATENÇÃO • RADAR FIXO", "Limite 60 km/h a 210 m  •  GPS: 57 km/h",
                                             "Av. Principal", 60, "demo:2");
                                 } else {
                                     st = new RadarManager.AlertState(RadarManager.LEVEL_CRITICAL_OVER, true, 60, 76, 120,

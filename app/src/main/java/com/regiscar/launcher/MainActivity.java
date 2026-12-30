@@ -171,6 +171,9 @@ public class MainActivity extends Activity {
     private int curSpeedKmh = 0;
     private Double lastGpsLat = null;
     private Double lastGpsLon = null;
+    private double lastSpeedFixLat = Double.NaN;
+    private double lastSpeedFixLon = Double.NaN;
+    private long lastSpeedFixMs = 0L;
     private boolean weatherFetchedWithGps = false;
     private String weatherDisplay = "Carregando clima...";
     private String centerWeatherMain = "Carregando clima...";
@@ -326,9 +329,22 @@ public class MainActivity extends Activity {
                     }
                 });
             }
+            int computedKmh = -1;
             if (loc.hasSpeed()) {
-                int kmh = Math.max(0, Math.round(loc.getSpeed() * 3.6f));
-                if (kmh < 2) kmh = 0;
+                computedKmh = Math.max(0, Math.round(loc.getSpeed() * 3.6f));
+            } else if (!Double.isNaN(lastSpeedFixLat) && lastSpeedFixMs > 0L) {
+                long dtMs = System.currentTimeMillis() - lastSpeedFixMs;
+                if (dtMs >= 800L && dtMs <= 15000L) {
+                    double distM = RadarManager.haversineMeters(lastSpeedFixLat, lastSpeedFixLon, lastGpsLat, lastGpsLon);
+                    int est = (int) Math.round((distM / (dtMs / 1000.0)) * 3.6);
+                    if (est >= 0 && est <= 240) computedKmh = est;
+                }
+            }
+            lastSpeedFixLat = lastGpsLat;
+            lastSpeedFixLon = lastGpsLon;
+            lastSpeedFixMs = System.currentTimeMillis();
+            if (computedKmh >= 0) {
+                int kmh = computedKmh < 2 ? 0 : computedKmh;
                 curSpeedKmh = kmh;
                 if (tvSpeedValue != null) tvSpeedValue.setText(String.valueOf(curSpeedKmh));
                 if (speedoView != null) speedoView.setSpeedKmh(curSpeedKmh);
@@ -1115,6 +1131,11 @@ public class MainActivity extends Activity {
                     locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 20, gpsListener);
                     if (last == null) last = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
                 }
+                try {
+                    if (locationManager.isProviderEnabled(LocationManager.PASSIVE_PROVIDER)) {
+                        locationManager.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 1500, 2, gpsListener);
+                    }
+                } catch (Exception ignored) {}
                 if (last == null) {
                     try { last = locationManager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER); } catch (Exception ignored) {}
                 }
@@ -1123,6 +1144,9 @@ public class MainActivity extends Activity {
                     lastGpsLon = last.getLongitude();
                     if (vehicleTracker != null) {
                         vehicleTracker.updateKnownGps(lastGpsLat, lastGpsLon, 0, last.getBearing(), 0.0, 0L);
+                    }
+                    if (radarManager != null && (radarManager.isRadarAlertsEnabled() || radarManager.isRoadLimitAlertsEnabled())) {
+                        radarManager.fetchNearbyRadarsAsync(lastGpsLat, lastGpsLon, false, null);
                     }
                 }
             }
@@ -2662,6 +2686,9 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams roLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(132), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         radarOverlay.setLayoutParams(roLp);
+        if (Build.VERSION.SDK_INT >= 21) {
+            radarOverlay.setElevation(dp(24));
+        }
         radarOverlay.setDismissListener(new RadarAlertOverlayView.DismissListener() {
             @Override public void onDismissAlert(String radarId) {
                 if (radarManager != null) radarManager.dismissCurrentAlert(radarId);

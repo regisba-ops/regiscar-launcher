@@ -245,6 +245,11 @@ public class RegisCarCloudManager {
         ensureFreshIdTokenSync(false);
     }
 
+    public String getFreshIdTokenSync() {
+        ensureFreshIdTokenSync(false);
+        return prefs.getString(KEY_ID_TOKEN, "");
+    }
+
     private void ensureFreshIdTokenSync(boolean force) {
         String rt = prefs.getString(KEY_REFRESH_TOKEN, "");
         if (TextUtils.isEmpty(rt)) return;

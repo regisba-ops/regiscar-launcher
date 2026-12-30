@@ -21,7 +21,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -29,12 +32,18 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Real-time Speed Camera (Radar) & Road Speed Limit Engine for REGISCAR Launcher.
+ * Real-time Speed Camera (Radar), Lombada Eletrônica & Road Speed Limit Engine for REGISCAR Launcher v4.4.0.
  *
- * Data sources (100% open & offline-capable):
- * 1. OpenStreetMap Overpass API (speed cameras + live road maxspeed around GPS, cached offline)
- * 2. Brazilian community radar files in /sdcard/RegisCar/radares_custom.txt (MapaRadar / iGO format)
- * 3. User-marked radars saved directly from the head unit in /sdcard/RegisCar/radares_user.json
+ * 4 Data Sources (100% open, legal, free & offline-capable):
+ * 1. OpenStreetMap Overpass API (25 km radius across 4 mirrors):
+ *      - Speed cameras (node/way highway=speed_camera)
+ *      - Lombadas Eletrônicas / Redutores (node highway=speed_display)
+ *      - Enforcement RELATIONS (relation[type=enforcement] — primary format used in OSM Brazil!)
+ *      - Semáforos com Radar (enforcement=traffic_signals) & Velocidade Média (enforcement=average_speed)
+ *      - Optional physical speed bumps (traffic_calming=bump|hump|table)
+ * 2. Rede Colaborativa REGISCAR (Waze-style crowdsourcing via Firebase RTDB community_radars, cached offline)
+ * 3. Auto-imported MapaRadar / iGO / CSV files from /sdcard/RegisCar/ AND /sdcard/Download/
+ * 4. User-marked radars saved directly on the head unit (/sdcard/RegisCar/radares_user.json)
  *
  * Supports 3 progressive alert aggressiveness levels based on GPS speed vs limit:
  * - LEVEL_INFO (1): Safe speed below limit -> clean informative radar sign + gentle chime
@@ -54,22 +63,31 @@ public class RadarManager {
         public final double lat;
         public final double lon;
         public final int limitKmh;
-        public final String typeLabel; // "Radar Fixo", "Lombada Eletrônica", "Semáforo", "Radar Usuário"
+        public final String typeLabel; // "Radar Fixo", "Lombada Eletrônica", "Semáforo c/ Radar", "Radar Móvel", "Lombada Física"
         public final int directionDeg; // -1 = all directions
+        public final boolean bidirectional; // true = matches directionDeg AND directionDeg+180
+        public final boolean isPhysicalBump;
 
         public RadarPoint(String id, double lat, double lon, int limitKmh, String typeLabel, int directionDeg) {
+            this(id, lat, lon, limitKmh, typeLabel, directionDeg, false, false);
+        }
+
+        public RadarPoint(String id, double lat, double lon, int limitKmh, String typeLabel,
+                          int directionDeg, boolean bidirectional, boolean isPhysicalBump) {
             this.id = id;
             this.lat = lat;
             this.lon = lon;
-            this.limitKmh = limitKmh > 0 ? limitKmh : 60;
+            this.limitKmh = limitKmh > 0 ? limitKmh : (isPhysicalBump ? 30 : 60);
             this.typeLabel = TextUtils.isEmpty(typeLabel) ? "Radar Fixo" : typeLabel;
             this.directionDeg = directionDeg;
+            this.bidirectional = bidirectional;
+            this.isPhysicalBump = isPhysicalBump;
         }
     }
 
     public static class AlertState {
         public final int level;              // 0..3
-        public final boolean isRadar;        // true = speed camera ahead, false = road speed limit alert
+        public final boolean isRadar;        // true = speed camera / lombada ahead, false = road speed limit alert
         public final int limitKmh;
         public final int currentSpeedKmh;
         public final int distanceMeters;     // -1 when road limit only
@@ -108,15 +126,22 @@ public class RadarManager {
     private final Context ctx;
     private final SharedPreferences prefs;
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
+    private final ExecutorService audioBg = Executors.newSingleThreadExecutor();
 
     private final List<RadarPoint> osmRadars = new CopyOnWriteArrayList<RadarPoint>();
+    private final List<RadarPoint> communityRadars = new CopyOnWriteArrayList<RadarPoint>();
     private final List<RadarPoint> customRadars = new CopyOnWriteArrayList<RadarPoint>();
     private final List<RadarPoint> userRadars = new CopyOnWriteArrayList<RadarPoint>();
 
     private volatile double lastOsmFetchLat = Double.NaN;
     private volatile double lastOsmFetchLon = Double.NaN;
     private volatile long lastOsmFetchMs = 0L;
+    private volatile long lastOsmAttemptMs = 0L;
     private volatile boolean isFetchingOsm = false;
+    private volatile long lastCommunityFetchMs = 0L;
+
+    private volatile String lastSyncStatusMsg = "Aguardando sinal GPS para sincronizar radares da região...";
+    private volatile String loadedCustomFilesSummary = "Nenhum arquivo .txt encontrado";
 
     private volatile double lastRoadQueryLat = Double.NaN;
     private volatile double lastRoadQueryLon = Double.NaN;
@@ -147,6 +172,8 @@ public class RadarManager {
         this.ctx = ctx;
         this.prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         loadOfflineCaches();
+        // Pull collaborative REGISCAR community radars in background right on startup
+        fetchCommunityRadarsAsync();
     }
 
     // ---- SETTINGS ----
@@ -164,6 +191,22 @@ public class RadarManager {
 
     public void setRoadLimitAlertsEnabled(boolean enabled) {
         prefs.edit().putBoolean("road_limit_enabled", enabled).apply();
+    }
+
+    public boolean isPhysicalBumpsEnabled() {
+        return prefs.getBoolean("physical_bumps_enabled", false);
+    }
+
+    public void setPhysicalBumpsEnabled(boolean enabled) {
+        prefs.edit().putBoolean("physical_bumps_enabled", enabled).apply();
+    }
+
+    public boolean isCommunityShareEnabled() {
+        return prefs.getBoolean("community_share_enabled", true);
+    }
+
+    public void setCommunityShareEnabled(boolean enabled) {
+        prefs.edit().putBoolean("community_share_enabled", enabled).apply();
     }
 
     public boolean isSoundAlertsEnabled() {
@@ -199,14 +242,17 @@ public class RadarManager {
     }
 
     public int getTotalKnownRadarsCount() {
-        return osmRadars.size() + customRadars.size() + userRadars.size();
+        return osmRadars.size() + communityRadars.size() + customRadars.size() + userRadars.size();
     }
 
     public int getOsmRadarsCount() { return osmRadars.size(); }
+    public int getCommunityRadarsCount() { return communityRadars.size(); }
     public int getCustomRadarsCount() { return customRadars.size(); }
     public int getUserRadarsCount() { return userRadars.size(); }
     public int getCurrentRoadLimitKmh() { return currentRoadLimitKmh; }
     public String getCurrentRoadName() { return currentRoadName; }
+    public String getLastSyncStatusMessage() { return lastSyncStatusMsg; }
+    public String getLoadedCustomFilesSummary() { return loadedCustomFilesSummary; }
 
     public void dismissCurrentAlert(String radarId) {
         this.dismissedRadarId = radarId == null ? "" : radarId;
@@ -240,20 +286,31 @@ public class RadarManager {
             return AlertState.none(speedKmh, 0, "");
         }
 
-        // Trigger background OSM radar refresh every ~6 km or 20 min
+        // Trigger background OSM + Community radar refresh smartly:
+        // - Immediately on first GPS fix
+        // - Every 10 km driven (since we now load a 25 km radius!)
+        // - Fast 30-second retry whenever osmRadars is still empty (e.g. car booted before 4G/Wi-Fi connected!)
         if (Math.abs(lat) > 0.01 && Math.abs(lon) > 0.01) {
             long now = System.currentTimeMillis();
-            boolean needOsm = Double.isNaN(lastOsmFetchLat)
-                    || haversineMeters(lat, lon, lastOsmFetchLat, lastOsmFetchLon) > 6000.0
-                    || (now - lastOsmFetchMs > 20 * 60 * 1000L && osmRadars.isEmpty());
-            if (needOsm && !isFetchingOsm) {
+            boolean movedFar = !Double.isNaN(lastOsmFetchLat)
+                    && haversineMeters(lat, lon, lastOsmFetchLat, lastOsmFetchLon) > 10000.0;
+            boolean emptyRetry = osmRadars.isEmpty() && (now - lastOsmAttemptMs > 30000L);
+            boolean neverFetched = Double.isNaN(lastOsmFetchLat) && (now - lastOsmAttemptMs > 30000L);
+            boolean staleCache = (now - lastOsmFetchMs > 60L * 60L * 1000L) && (now - lastOsmAttemptMs > 60000L);
+
+            if ((neverFetched || movedFar || emptyRetry || staleCache) && !isFetchingOsm) {
                 fetchNearbyRadarsAsync(lat, lon, false, null);
             }
 
-            // Refresh current road maxspeed every ~120m and at most every 12s when moving
+            // Refresh REGISCAR community radars every 15 minutes
+            if (now - lastCommunityFetchMs > 15L * 60L * 1000L) {
+                fetchCommunityRadarsAsync();
+            }
+
+            // Refresh current road maxspeed every ~150m and at most every 15s when moving
             boolean needRoad = isRoadLimitAlertsEnabled() && (Double.isNaN(lastRoadQueryLat)
-                    || (haversineMeters(lat, lon, lastRoadQueryLat, lastRoadQueryLon) > 120.0
-                    && now - lastRoadQueryMs > 12000L));
+                    || (haversineMeters(lat, lon, lastRoadQueryLat, lastRoadQueryLon) > 150.0
+                    && now - lastRoadQueryMs > 15000L));
             if (needRoad) {
                 fetchRoadSpeedLimitAsync(lat, lon);
             }
@@ -261,26 +318,39 @@ public class RadarManager {
 
         int maxDist = getAlertDistanceMeters();
         int tol = getSpeedToleranceKmh();
+        boolean bumpsEnabled = isPhysicalBumpsEnabled();
+        // Treat bearing == 0.0 on slow/cheap GPS units carefully
+        boolean reliableBearing = hasBearing && speedKmh >= 15 && Math.abs(bearingDeg) > 0.01f;
 
-        // 1. Find closest speed camera ahead within alert radius
+        // 1. Find closest speed camera / lombada eletrônica ahead within alert radius
         if (isRadarAlertsEnabled()) {
             RadarPoint best = null;
             double bestDist = Double.MAX_VALUE;
             List<RadarPoint> all = getAllRadarsSnapshot();
             for (RadarPoint rp : all) {
+                if (rp.isPhysicalBump && !bumpsEnabled) continue;
+                int pointMaxDist = rp.isPhysicalBump ? Math.min(250, maxDist) : maxDist;
                 double dist = haversineMeters(lat, lon, rp.lat, rp.lon);
-                if (dist > maxDist) continue;
-                // If driving (>12 km/h) with valid GPS bearing, ignore cameras clearly behind us (>105° off heading) unless <90m
-                if (speedKmh >= 12 && hasBearing && dist > 90.0) {
+                if (dist > pointMaxDist) continue;
+
+                // If driving (>=15 km/h) with valid GPS bearing, ignore cameras clearly behind us (>115° off heading) unless <100m
+                if (reliableBearing && dist > 100.0) {
                     double toCam = bearingDegrees(lat, lon, rp.lat, rp.lon);
                     double diff = angleDiffDeg(bearingDeg, toCam);
-                    if (diff > 105.0) continue;
+                    if (diff > 115.0) continue;
                 }
-                // Check optional directional radar cone
-                if (rp.directionDeg >= 0 && hasBearing && speedKmh >= 12) {
+
+                // Check optional directional radar cone (only from explicit MapaRadar/iGO direction metadata)
+                if (rp.directionDeg >= 0 && reliableBearing && dist > 80.0) {
                     double dDiff = angleDiffDeg(bearingDeg, rp.directionDeg);
-                    if (dDiff > 75.0) continue;
+                    double oppDiff = angleDiffDeg(bearingDeg, (rp.directionDeg + 180) % 360);
+                    if (rp.bidirectional) {
+                        if (Math.min(dDiff, oppDiff) > 85.0) continue;
+                    } else {
+                        if (dDiff > 85.0) continue;
+                    }
                 }
+
                 if (dist < bestDist) {
                     bestDist = dist;
                     best = rp;
@@ -304,8 +374,8 @@ public class RadarManager {
                     sub = best.typeLabel + " a " + distM + " m  •  GPS: " + speedKmh + " km/h";
                 } else if (speedKmh >= Math.max(20, lim - 10)) {
                     level = LEVEL_WARN_NEAR;
-                    title = "ATENÇÃO • PRÓXIMO DO LIMITE";
-                    sub = best.typeLabel + " de " + lim + " km/h a " + distM + " m  •  GPS: " + speedKmh + " km/h";
+                    title = "ATENÇÃO • " + best.typeLabel.toUpperCase(Locale.US);
+                    sub = "Limite " + lim + " km/h a " + distM + " m  •  GPS: " + speedKmh + " km/h";
                 } else {
                     level = LEVEL_INFO;
                     title = best.typeLabel.toUpperCase(Locale.US) + " À FRENTE";
@@ -368,21 +438,29 @@ public class RadarManager {
             if (forceNow || levelEscalated || (now - lastVoiceMs >= voiceCooldown)) {
                 lastVoiceMs = now;
                 lastVoicedKey = key;
+                String spokenType = "radar";
+                String upper = (st.title + " " + st.subtitle).toUpperCase(Locale.US);
+                if (upper.contains("LOMBADA ELETR")) spokenType = "lombada eletrônica";
+                else if (upper.contains("LOMBADA F")) spokenType = "lombada";
+                else if (upper.contains("SEMÁFORO") || upper.contains("SEMAFORO")) spokenType = "semáforo com radar";
+                else if (upper.contains("MÓVEL") || upper.contains("MOVEL")) spokenType = "radar móvel";
+                else if (upper.contains("POLÍCIA") || upper.contains("POLICIA")) spokenType = "posto policial";
+
                 String phrase;
                 if (st.level == LEVEL_CRITICAL_OVER) {
                     if (st.isRadar) {
-                        phrase = "Atenção! Velocidade acima do limite do radar de " + st.limitKmh + " quilômetros por hora! Reduza agora!";
+                        phrase = "Atenção! Velocidade acima do limite da " + spokenType + " de " + st.limitKmh + " quilômetros por hora! Reduza agora!";
                     } else {
                         phrase = "Atenção! Você está acima do limite da via de " + st.limitKmh + " quilômetros por hora!";
                     }
                 } else if (st.level == LEVEL_WARN_NEAR) {
                     if (st.isRadar) {
-                        phrase = "Atenção, radar de " + st.limitKmh + " à frente, próximo do limite.";
+                        phrase = "Atenção, " + spokenType + " de " + st.limitKmh + " à frente, próximo do limite.";
                     } else {
                         phrase = "Atenção, próximo do limite de " + st.limitKmh + " quilômetros por hora.";
                     }
                 } else {
-                    phrase = "Radar de " + st.limitKmh + " quilômetros por hora a " + st.distanceMeters + " metros.";
+                    phrase = "Atenção, " + spokenType + " de " + st.limitKmh + " quilômetros por hora a " + st.distanceMeters + " metros.";
                 }
                 try {
                     VoiceAssistant.getInstance(ctx).speakNow(phrase, st.level == LEVEL_CRITICAL_OVER);
@@ -392,26 +470,23 @@ public class RadarManager {
     }
 
     private void playAlertTone(final int level) {
-        bg.execute(new Runnable() {
+        audioBg.execute(new Runnable() {
             @Override public void run() {
                 try {
                     if (toneGen == null) {
                         toneGen = new ToneGenerator(AudioManager.STREAM_MUSIC, 90);
                     }
                     if (level == LEVEL_CRITICAL_OVER) {
-                        // Urgent triple high-pitched alarm!
                         toneGen.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 160);
                         Thread.sleep(210);
                         toneGen.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 160);
                         Thread.sleep(210);
                         toneGen.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 200);
                     } else if (level == LEVEL_WARN_NEAR) {
-                        // Distinct double warning beep
                         toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 180);
                         Thread.sleep(230);
                         toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 180);
                     } else {
-                        // Soft single informative chime
                         toneGen.startTone(ToneGenerator.TONE_PROP_ACK, 140);
                     }
                 } catch (Exception ignored) {}
@@ -419,42 +494,172 @@ public class RadarManager {
         });
     }
 
-    // ---- ONLINE SYNC (OPENSTREETMAP OVERPASS API) ----
+    // ---- ONLINE SYNC (OPENSTREETMAP OVERPASS API + REGISCAR COMMUNITY FIREBASE) ----
     public void fetchNearbyRadarsAsync(final double lat, final double lon, final boolean force, final SyncCallback cb) {
         if (isFetchingOsm && !force) return;
         isFetchingOsm = true;
+        lastOsmAttemptMs = System.currentTimeMillis();
         bg.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    // 15 km radius speed cameras & maxspeed enforcements
-                    String query = "[out:json][timeout:14];("
-                            + "node[\"highway\"=\"speed_camera\"](around:15000," + lat + "," + lon + ");"
-                            + "node[\"enforcement\"=\"maxspeed\"](around:15000," + lat + "," + lon + ");"
-                            + ");out body;";
-                    String resp = postOverpass(query);
-                    if (!TextUtils.isEmpty(resp)) {
-                        List<RadarPoint> parsed = parseOverpassRadars(resp);
+                    // Always refresh community radars too when syncing
+                    fetchCommunityRadarsSync();
+
+                    // 25 km radius: speed cameras + lombadas eletrônicas (speed_display) + enforcement RELATIONS (crucial in Brazil!) + traffic_signals!
+                    StringBuilder q = new StringBuilder();
+                    q.append("[out:json][timeout:20];(");
+                    q.append("node[\"highway\"=\"speed_camera\"](around:25000,").append(lat).append(",").append(lon).append(");");
+                    q.append("way[\"highway\"=\"speed_camera\"](around:25000,").append(lat).append(",").append(lon).append(");");
+                    q.append("node[\"highway\"=\"speed_display\"](around:25000,").append(lat).append(",").append(lon).append(");");
+                    q.append("node[\"camera:type\"=\"speed\"](around:25000,").append(lat).append(",").append(lon).append(");");
+                    q.append("node[\"enforcement\"~\"maxspeed|traffic_signals|average_speed\"](around:25000,").append(lat).append(",").append(lon).append(");");
+                    q.append("relation[\"type\"=\"enforcement\"][\"enforcement\"~\"maxspeed|traffic_signals|average_speed\"](around:25000,").append(lat).append(",").append(lon).append(");");
+                    if (isPhysicalBumpsEnabled()) {
+                        q.append("node[\"traffic_calming\"~\"bump|hump|table|rumble_strip\"](around:6000,").append(lat).append(",").append(lon).append(");");
+                    }
+                    q.append(");out center;");
+
+                    OverpassResult res = postOverpass(q.toString());
+                    String timeStr = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
+                    if (res != null && !TextUtils.isEmpty(res.body)) {
+                        List<RadarPoint> parsed = parseOverpassRadars(res.body);
                         osmRadars.clear();
                         osmRadars.addAll(parsed);
                         lastOsmFetchLat = lat;
                         lastOsmFetchLon = lon;
                         lastOsmFetchMs = System.currentTimeMillis();
                         saveOsmCache(lat, lon, parsed);
-                        if (cb != null) {
-                            cb.onSyncFinished(true, getTotalKnownRadarsCount(),
-                                    "Sincronizado! " + parsed.size() + " radar(es) no raio de 15 km (+ "
-                                            + (customRadars.size() + userRadars.size()) + " offline).");
-                        }
-                    } else if (cb != null) {
-                        cb.onSyncFinished(false, getTotalKnownRadarsCount(),
-                                "Sem resposta do servidor de radares. Usando base offline (" + getTotalKnownRadarsCount() + ").");
+
+                        String msg = "Sincronizado às " + timeStr + " (" + res.mirrorHost + "): "
+                                + parsed.size() + " radares/lombadas OSM (25 km) + "
+                                + communityRadars.size() + " Comunidade + "
+                                + customRadars.size() + " MapaRadar + "
+                                + userRadars.size() + " seus.";
+                        lastSyncStatusMsg = msg;
+                        if (cb != null) cb.onSyncFinished(true, getTotalKnownRadarsCount(), msg);
+                    } else {
+                        String msg = "Sem resposta do OpenStreetMap às " + timeStr
+                                + " (sem internet ou servidor ocupado). Usando "
+                                + getTotalKnownRadarsCount() + " pontos em cache/offline.";
+                        lastSyncStatusMsg = msg;
+                        if (cb != null) cb.onSyncFinished(false, getTotalKnownRadarsCount(), msg);
                     }
                 } catch (Exception e) {
-                    if (cb != null) {
-                        cb.onSyncFinished(false, getTotalKnownRadarsCount(), "Falha na busca online. Base offline ativa.");
-                    }
+                    String msg = "Falha na busca online (" + e.getClass().getSimpleName() + "). Base offline ativa (" + getTotalKnownRadarsCount() + ").";
+                    lastSyncStatusMsg = msg;
+                    if (cb != null) cb.onSyncFinished(false, getTotalKnownRadarsCount(), msg);
                 } finally {
                     isFetchingOsm = false;
+                }
+            }
+        });
+    }
+
+    /**
+     * Fetches Waze-style collaborative REGISCAR community radars from Firebase RTDB (cached offline).
+     */
+    public void fetchCommunityRadarsAsync() {
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                fetchCommunityRadarsSync();
+            }
+        });
+    }
+
+    private void fetchCommunityRadarsSync() {
+        lastCommunityFetchMs = System.currentTimeMillis();
+        HttpURLConnection conn = null;
+        try {
+            String base = RegisCarCloudManager.DEFAULT_FIREBASE_DB_URL;
+            try {
+                String cfg = RegisCarCloudManager.getInstance(ctx).getAccount().firebaseDbUrl;
+                if (!TextUtils.isEmpty(cfg) && cfg.startsWith("https://")) base = cfg;
+            } catch (Throwable ignored) {}
+            URL url = new URL(base + "/community_radars.json");
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(7000);
+            conn.setReadTimeout(9000);
+            if (conn.getResponseCode() == 200) {
+                String raw = readStream(conn.getInputStream());
+                if (!TextUtils.isEmpty(raw) && !"null".equals(raw.trim())) {
+                    List<RadarPoint> parsed = parseCommunityJson(raw);
+                    if (!parsed.isEmpty()) {
+                        communityRadars.clear();
+                        communityRadars.addAll(parsed);
+                        writeFileStr(getRegisFile("radar_community_cache.json"), raw);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private List<RadarPoint> parseCommunityJson(String raw) {
+        List<RadarPoint> out = new ArrayList<RadarPoint>();
+        try {
+            JSONObject obj = new JSONObject(raw);
+            Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                JSONObject item = obj.optJSONObject(k);
+                if (item == null) continue;
+                double lat = item.optDouble("lat", Double.NaN);
+                double lon = item.optDouble("lon", Double.NaN);
+                if (Double.isNaN(lat) || Double.isNaN(lon)) continue;
+                int lim = item.optInt("limit", 60);
+                String type = item.optString("type", "Radar Comunidade");
+                boolean isBump = type.toLowerCase(Locale.US).contains("física") || type.toLowerCase(Locale.US).contains("quebra");
+                out.add(new RadarPoint("com:" + k, lat, lon, lim, type, -1, false, isBump));
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private void publishCommunityRadarAsync(final RadarPoint rp) {
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                HttpURLConnection conn = null;
+                try {
+                    RegisCarCloudManager cm = RegisCarCloudManager.getInstance(ctx);
+                    RegisCarCloudManager.CloudAccount acc = cm.getAccount();
+                    String base = (!TextUtils.isEmpty(acc.firebaseDbUrl) && acc.firebaseDbUrl.startsWith("https://"))
+                            ? acc.firebaseDbUrl : RegisCarCloudManager.DEFAULT_FIREBASE_DB_URL;
+                    String token = cm.getFreshIdTokenSync();
+                    String key = "r_" + System.currentTimeMillis() + "_" + Math.abs((rp.lat + "," + rp.lon).hashCode() % 9999);
+                    String endpoint = base + "/community_radars/" + key + ".json";
+                    if (!TextUtils.isEmpty(token)) {
+                        endpoint += "?auth=" + URLEncoder.encode(token, "UTF-8");
+                    }
+
+                    JSONObject payload = new JSONObject();
+                    payload.put("lat", rp.lat);
+                    payload.put("lon", rp.lon);
+                    payload.put("limit", rp.limitKmh);
+                    payload.put("type", rp.typeLabel);
+                    payload.put("by", !TextUtils.isEmpty(acc.userName) ? acc.userName : "Motorista REGISCAR");
+                    payload.put("ts", System.currentTimeMillis());
+
+                    URL url = new URL(endpoint);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setRequestMethod("PUT");
+                    conn.setDoOutput(true);
+                    conn.setConnectTimeout(8000);
+                    conn.setReadTimeout(8000);
+                    conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                    OutputStream os = conn.getOutputStream();
+                    os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                    os.close();
+                    int code = conn.getResponseCode();
+                    if (code >= 200 && code < 300) {
+                        communityRadars.add(new RadarPoint("com:" + key, rp.lat, rp.lon, rp.limitKmh, rp.typeLabel, -1, false, rp.isPhysicalBump));
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (conn != null) conn.disconnect();
                 }
             }
         });
@@ -467,11 +672,11 @@ public class RadarManager {
         bg.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    String query = "[out:json][timeout:8];way[\"highway\"][\"maxspeed\"](around:50,"
+                    String query = "[out:json][timeout:8];way[\"highway\"][\"maxspeed\"](around:60,"
                             + lat + "," + lon + ");out tags 5;";
-                    String resp = postOverpass(query);
-                    if (TextUtils.isEmpty(resp)) return;
-                    JSONObject root = new JSONObject(resp);
+                    OverpassResult res = postOverpass(query);
+                    if (res == null || TextUtils.isEmpty(res.body)) return;
+                    JSONObject root = new JSONObject(res.body);
                     JSONArray elems = root.optJSONArray("elements");
                     if (elems == null || elems.length() == 0) {
                         currentRoadLimitKmh = 0;
@@ -494,10 +699,21 @@ public class RadarManager {
         });
     }
 
-    private String postOverpass(String ql) {
+    private static class OverpassResult {
+        final String body;
+        final String mirrorHost;
+        OverpassResult(String body, String mirrorHost) {
+            this.body = body;
+            this.mirrorHost = mirrorHost;
+        }
+    }
+
+    private OverpassResult postOverpass(String ql) {
         String[] endpoints = new String[]{
                 "https://overpass-api.de/api/interpreter",
-                "https://overpass.kumi.systems/api/interpreter"
+                "https://overpass.private.coffee/api/interpreter",
+                "https://lz4.overpass-api.de/api/interpreter",
+                "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
         };
         for (String ep : endpoints) {
             HttpURLConnection conn = null;
@@ -505,24 +721,21 @@ public class RadarManager {
                 URL url = new URL(ep);
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
-                conn.setConnectTimeout(9000);
-                conn.setReadTimeout(12000);
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(16000);
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
-                conn.setRequestProperty("User-Agent", "RegisCarLauncher/3.15 (Automotive GPS Alert)");
+                conn.setRequestProperty("User-Agent", "RegisCarLauncher/4.4.0 (Automotive GPS Radar Alert)");
                 byte[] body = ("data=" + URLEncoder.encode(ql, "UTF-8")).getBytes(StandardCharsets.UTF_8);
                 OutputStream os = conn.getOutputStream();
                 os.write(body);
                 os.flush();
                 os.close();
                 if (conn.getResponseCode() == 200) {
-                    InputStream is = conn.getInputStream();
-                    BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = br.readLine()) != null) sb.append(line);
-                    br.close();
-                    return sb.toString();
+                    String txt = readStream(conn.getInputStream());
+                    if (!TextUtils.isEmpty(txt) && txt.contains("\"elements\"")) {
+                        return new OverpassResult(txt, url.getHost());
+                    }
                 }
             } catch (Exception ignored) {
             } finally {
@@ -543,36 +756,126 @@ public class RadarManager {
                 if (el == null) continue;
                 double lat = el.optDouble("lat", Double.NaN);
                 double lon = el.optDouble("lon", Double.NaN);
-                if (Double.isNaN(lat) || Double.isNaN(lon)) continue;
-                long id = el.optLong("id", i);
-                JSONObject tags = el.optJSONObject("tags");
-                int spd = 60;
-                String type = "Radar Fixo";
-                int dir = -1;
-                if (tags != null) {
-                    int parsedSpd = parseSpeedKmh(tags.optString("maxspeed", ""));
-                    if (parsedSpd >= 20) spd = parsedSpd;
-                    String enf = tags.optString("enforcement", "");
-                    if ("traffic_signals".equalsIgnoreCase(enf)) type = "Semáforo c/ Radar";
-                    else if (tags.has("ref")) type = "Radar " + tags.optString("ref", "");
-                    String dStr = tags.optString("direction", "");
-                    if (!dStr.isEmpty()) {
-                        try { dir = Integer.parseInt(dStr.replaceAll("[^0-9]", "")); } catch (Exception ignored) {}
+                // Relations & ways returned with `out center;` store coords inside "center"!
+                if (Double.isNaN(lat) || Double.isNaN(lon)) {
+                    JSONObject center = el.optJSONObject("center");
+                    if (center != null) {
+                        lat = center.optDouble("lat", Double.NaN);
+                        lon = center.optDouble("lon", Double.NaN);
                     }
                 }
-                out.add(new RadarPoint("osm:" + id, lat, lon, spd, type, dir));
+                if (Double.isNaN(lat) || Double.isNaN(lon)) continue;
+
+                long id = el.optLong("id", i);
+                String elType = el.optString("type", "node");
+                JSONObject tags = el.optJSONObject("tags");
+                int spd = 0;
+                String type = "Radar Fixo";
+                boolean isBump = false;
+
+                if (tags != null) {
+                    String hw = tags.optString("highway", "");
+                    String enf = tags.optString("enforcement", "");
+                    String calming = tags.optString("traffic_calming", "");
+                    String nameDesc = (tags.optString("name", "") + " " + tags.optString("description", "")).toLowerCase(Locale.US);
+
+                    if (!TextUtils.isEmpty(calming)) {
+                        isBump = true;
+                        type = "Lombada Física";
+                    } else if ("speed_display".equalsIgnoreCase(hw)
+                            || nameDesc.contains("lombada") || nameDesc.contains("redutor") || nameDesc.contains("eletr")) {
+                        type = "Lombada Eletrônica";
+                    } else if ("traffic_signals".equalsIgnoreCase(enf)) {
+                        type = "Semáforo c/ Radar";
+                    } else if ("average_speed".equalsIgnoreCase(enf)) {
+                        type = "Radar Vel. Média";
+                    } else if (tags.has("ref") && !TextUtils.isEmpty(tags.optString("ref", ""))) {
+                        type = "Radar " + tags.optString("ref", "");
+                    }
+
+                    // Try all standard OSM speed tags in priority order
+                    String[] spdKeys = new String[]{"maxspeed", "maxspeed:forward", "maxspeed:backward", "maxspeed:advisory", "speed_limit"};
+                    for (String sk : spdKeys) {
+                        int parsed = parseSpeedKmh(tags.optString(sk, ""));
+                        if (parsed >= 20 && parsed <= 140) {
+                            spd = parsed;
+                            break;
+                        }
+                    }
+                    if (spd == 0 && !TextUtils.isEmpty(nameDesc)) {
+                        int parsed = parseSpeedKmh(nameDesc);
+                        if (parsed >= 20 && parsed <= 120) spd = parsed;
+                    }
+                }
+
+                if (spd == 0) {
+                    if (isBump) spd = 30;
+                    else if ("Lombada Eletrônica".equals(type)) spd = 40;
+                    else spd = 60;
+                }
+
+                // Deduplicate overlapping node + relation mapped at the same pole (within 30m)
+                boolean dup = false;
+                for (int j = 0; j < out.size(); j++) {
+                    RadarPoint prev = out.get(j);
+                    if (prev.isPhysicalBump == isBump && haversineMeters(lat, lon, prev.lat, prev.lon) < 30.0) {
+                        // Prefer the entry with an explicit non-default speed or richer type
+                        if (spd != 60 && prev.limitKmh == 60) {
+                            out.set(j, new RadarPoint("osm:" + elType + ":" + id, lat, lon, spd, type, -1, false, isBump));
+                        }
+                        dup = true;
+                        break;
+                    }
+                }
+                if (!dup) {
+                    // Do NOT restrict OSM directionDeg: OSM Brazil often stores camera-facing azimuth (180° opposite to car!)
+                    out.add(new RadarPoint("osm:" + elType + ":" + id, lat, lon, spd, type, -1, false, isBump));
+                }
             }
         } catch (Exception ignored) {}
         return out;
     }
 
-    // ---- USER RADARS + OFFLINE MAPARADAR / IGO IMPORT ----
+    // ---- USER RADARS + OFFLINE MAPARADAR / IGO AUTO-IMPORT ----
     public boolean addUserRadar(double lat, double lon, int limitKmh, String typeLabel) {
+        return addUserRadar(lat, lon, limitKmh, typeLabel, isCommunityShareEnabled());
+    }
+
+    public boolean addUserRadar(double lat, double lon, int limitKmh, String typeLabel, boolean shareWithCommunity) {
         if (Math.abs(lat) < 0.001 && Math.abs(lon) < 0.001) return false;
-        RadarPoint rp = new RadarPoint("usr:" + System.currentTimeMillis(), lat, lon, limitKmh, typeLabel, -1);
+        boolean isBump = typeLabel != null && (typeLabel.toLowerCase(Locale.US).contains("física") || typeLabel.toLowerCase(Locale.US).contains("quebra"));
+        RadarPoint rp = new RadarPoint("usr:" + System.currentTimeMillis(), lat, lon, limitKmh, typeLabel, -1, false, isBump);
         userRadars.add(rp);
         saveUserRadarsFile();
+        if (shareWithCommunity) {
+            publishCommunityRadarAsync(rp);
+        }
         return true;
+    }
+
+    /**
+     * Imports a user-selected MapaRadar / iGO speedcam.txt file into /sdcard/RegisCar/radares_custom.txt
+     * and immediately reloads all offline radar files!
+     */
+    public int importMapaRadarFile(File srcFile) {
+        if (srcFile == null || !srcFile.exists() || !srcFile.isFile()) return 0;
+        try {
+            File dst = getRegisFile("radares_custom.txt");
+            if (!srcFile.getAbsolutePath().equalsIgnoreCase(dst.getAbsolutePath())) {
+                FileInputStream fis = new FileInputStream(srcFile);
+                FileOutputStream fos = new FileOutputStream(dst);
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = fis.read(buf)) > 0) fos.write(buf, 0, n);
+                fos.flush();
+                fos.close();
+                fis.close();
+            }
+            loadOfflineCustomFiles();
+            return customRadars.size();
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     public void reloadOfflineFiles() {
@@ -587,6 +890,7 @@ public class RadarManager {
                 JSONObject root = new JSONObject(readFileStr(f));
                 lastOsmFetchLat = root.optDouble("centerLat", Double.NaN);
                 lastOsmFetchLon = root.optDouble("centerLon", Double.NaN);
+                lastOsmFetchMs = root.optLong("fetchedAt", 0L);
                 JSONArray arr = root.optJSONArray("radars");
                 if (arr != null) {
                     osmRadars.clear();
@@ -598,13 +902,27 @@ public class RadarManager {
                                 o.optDouble("lat"), o.optDouble("lon"),
                                 o.optInt("limit", 60),
                                 o.optString("type", "Radar Fixo"),
-                                o.optInt("dir", -1)));
+                                o.optInt("dir", -1),
+                                o.optBoolean("bidir", false),
+                                o.optBoolean("bump", false)));
                     }
                 }
             }
         } catch (Exception ignored) {}
 
-        // 2. User-marked radars
+        // 2. Cached REGISCAR community radars
+        try {
+            File f = getRegisFile("radar_community_cache.json");
+            if (f.exists() && f.length() > 4) {
+                List<RadarPoint> parsed = parseCommunityJson(readFileStr(f));
+                if (!parsed.isEmpty()) {
+                    communityRadars.clear();
+                    communityRadars.addAll(parsed);
+                }
+            }
+        } catch (Exception ignored) {}
+
+        // 3. User-marked radars
         try {
             File f = getRegisFile("radares_user.json");
             if (f.exists() && f.length() > 4) {
@@ -613,50 +931,110 @@ public class RadarManager {
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject o = arr.optJSONObject(i);
                     if (o == null) continue;
+                    String t = o.optString("type", "Radar Cadastrado");
+                    boolean isBump = t.toLowerCase(Locale.US).contains("física") || t.toLowerCase(Locale.US).contains("quebra");
                     userRadars.add(new RadarPoint(
                             o.optString("id", "u:" + i),
                             o.optDouble("lat"), o.optDouble("lon"),
                             o.optInt("limit", 60),
-                            o.optString("type", "Radar Cadastrado"),
-                            o.optInt("dir", -1)));
+                            t,
+                            o.optInt("dir", -1),
+                            false, isBump));
                 }
             }
         } catch (Exception ignored) {}
 
-        // 3. Community MapaRadar / iGO offline file (/sdcard/RegisCar/radares_custom.txt)
-        // Format: X(lon),Y(lat),TYPE,SPEED,DirType,Direction
-        try {
-            File f = getRegisFile("radares_custom.txt");
-            if (f.exists() && f.length() > 10) {
-                List<RadarPoint> parsed = new ArrayList<RadarPoint>();
+        // 4. Auto-scan MapaRadar / iGO / CSV files in /sdcard/RegisCar/ AND /sdcard/Download/!
+        loadOfflineCustomFiles();
+    }
+
+    private void loadOfflineCustomFiles() {
+        List<File> candidates = new ArrayList<File>();
+        File ext = Environment.getExternalStorageDirectory();
+        File[] dirs = new File[]{
+                new File(ext, "RegisCar"),
+                new File(ext, "Download"),
+                new File(ext, "Downloads")
+        };
+        for (File dir : dirs) {
+            if (dir == null || !dir.exists() || !dir.isDirectory()) continue;
+            File[] files = dir.listFiles();
+            if (files == null) continue;
+            for (File f : files) {
+                if (f == null || !f.isFile() || f.length() < 12) continue;
+                String low = f.getName().toLowerCase(Locale.US);
+                if ((low.endsWith(".txt") || low.endsWith(".csv"))
+                        && (low.contains("radar") || low.contains("speedcam") || low.contains("maparadar") || low.contains("lombada"))) {
+                    candidates.add(f);
+                }
+            }
+        }
+
+        List<RadarPoint> parsed = new ArrayList<RadarPoint>();
+        StringBuilder names = new StringBuilder();
+        int idx = 0;
+        for (File f : candidates) {
+            int before = parsed.size();
+            try {
                 BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8));
                 String line;
-                int idx = 0;
                 while ((line = br.readLine()) != null) {
+                    // Strip UTF-8 BOM if present
+                    if (line.length() > 0 && line.charAt(0) == '\uFEFF') line = line.substring(1);
                     line = line.trim();
-                    if (line.isEmpty() || line.startsWith("#") || line.toUpperCase(Locale.US).startsWith("X,Y")) continue;
-                    String[] p = line.split(",");
+                    if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue;
+                    String up = line.toUpperCase(Locale.US);
+                    if (up.startsWith("X,Y") || up.startsWith("X;Y") || up.startsWith("LON") || up.startsWith("LAT")) continue;
+
+                    String sep = (line.indexOf(';') >= 0 && line.indexOf(',') < 0) ? ";" : ",";
+                    String[] p = line.split(sep);
                     if (p.length >= 4) {
                         try {
-                            double v0 = Double.parseDouble(p[0].trim());
-                            double v1 = Double.parseDouble(p[1].trim());
-                            // Auto-detect X=lon,Y=lat (iGO/MapaRadar Brazil: lon ~ -74..-34, lat ~ -34..+5)
-                            double lon = v0;
-                            double lat = v1;
-                            int typeCode = Integer.parseInt(p[2].trim());
-                            int spd = Integer.parseInt(p[3].trim());
-                            int dir = (p.length >= 6 && !"0".equals(p[4].trim())) ? Integer.parseInt(p[5].trim()) : -1;
-                            String tName = (typeCode == 2 || typeCode == 3) ? "Semáforo c/ Radar"
-                                    : (typeCode == 5 ? "Radar Móvel" : "Radar Fixo");
-                            parsed.add(new RadarPoint("mr:" + (idx++), lat, lon, spd > 0 ? spd : 60, tName, dir));
+                            double v0 = Double.parseDouble(p[0].trim().replace("\"", ""));
+                            double v1 = Double.parseDouble(p[1].trim().replace("\"", ""));
+                            // Auto-detect Brazil X=lon (-75..-33), Y=lat (-35..+6) vs swapped lat,lon!
+                            double lon, lat;
+                            if (v0 < -32.0 && v0 > -76.0 && v1 >= -35.0 && v1 <= 6.0) {
+                                lon = v0; lat = v1;
+                            } else if (v1 < -32.0 && v1 > -76.0 && v0 >= -35.0 && v0 <= 6.0) {
+                                lat = v0; lon = v1;
+                            } else {
+                                lon = v0; lat = v1;
+                            }
+                            int typeCode = Integer.parseInt(p[2].trim().replaceAll("[^0-9]", ""));
+                            int spd = parseSpeedKmh(p[3].trim());
+                            int dirType = (p.length >= 5) ? parseIntSafe(p[4].trim(), 0) : 0;
+                            int dirVal = (p.length >= 6 && dirType > 0) ? parseIntSafe(p[5].trim(), -1) : -1;
+                            boolean bidir = (dirType == 2);
+
+                            String tName;
+                            boolean isBump = false;
+                            switch (typeCode) {
+                                case 2: tName = "Semáforo c/ Câmera"; break;
+                                case 3: tName = "Semáforo c/ Radar"; break;
+                                case 4: tName = "Polícia Rodoviária"; break;
+                                case 5: tName = "Radar Móvel"; break;
+                                case 6: tName = "Lombada Eletrônica"; break;
+                                case 7: tName = "Lombada Física"; isBump = true; break;
+                                case 8: tName = "Pedágio"; break;
+                                default: tName = "Radar Fixo"; break;
+                            }
+                            int finalSpd = spd > 0 ? spd : (isBump ? 30 : (typeCode == 6 ? 40 : 60));
+                            parsed.add(new RadarPoint("mr:" + (idx++), lat, lon, finalSpd, tName, dirVal, bidir, isBump));
                         } catch (Exception ignoredLine) {}
                     }
                 }
                 br.close();
-                customRadars.clear();
-                customRadars.addAll(parsed);
+            } catch (Exception ignored) {}
+            int added = parsed.size() - before;
+            if (added > 0) {
+                if (names.length() > 0) names.append(", ");
+                names.append(f.getName()).append(" (").append(added).append(")");
             }
-        } catch (Exception ignored) {}
+        }
+        customRadars.clear();
+        customRadars.addAll(parsed);
+        loadedCustomFilesSummary = names.length() > 0 ? names.toString() : "Nenhum arquivo .txt em /RegisCar ou /Download";
     }
 
     private void saveOsmCache(double lat, double lon, List<RadarPoint> list) {
@@ -664,6 +1042,7 @@ public class RadarManager {
             JSONObject root = new JSONObject();
             root.put("centerLat", lat);
             root.put("centerLon", lon);
+            root.put("fetchedAt", System.currentTimeMillis());
             JSONArray arr = new JSONArray();
             for (RadarPoint rp : list) {
                 JSONObject o = new JSONObject();
@@ -673,6 +1052,8 @@ public class RadarManager {
                 o.put("limit", rp.limitKmh);
                 o.put("type", rp.typeLabel);
                 o.put("dir", rp.directionDeg);
+                o.put("bidir", rp.bidirectional);
+                o.put("bump", rp.isPhysicalBump);
                 arr.put(o);
             }
             root.put("radars", arr);
@@ -698,26 +1079,48 @@ public class RadarManager {
     }
 
     private List<RadarPoint> getAllRadarsSnapshot() {
-        List<RadarPoint> all = new ArrayList<RadarPoint>(osmRadars.size() + customRadars.size() + userRadars.size());
+        List<RadarPoint> all = new ArrayList<RadarPoint>(
+                userRadars.size() + communityRadars.size() + customRadars.size() + osmRadars.size());
         all.addAll(userRadars);
+        all.addAll(communityRadars);
         all.addAll(customRadars);
         all.addAll(osmRadars);
         return all;
+    }
+
+    private static int parseIntSafe(String raw, int fallback) {
+        if (TextUtils.isEmpty(raw)) return fallback;
+        String d = raw.replaceAll("[^0-9-]", "");
+        if (d.isEmpty()) return fallback;
+        try { return Integer.parseInt(d); } catch (Exception e) { return fallback; }
     }
 
     private static int parseSpeedKmh(String raw) {
         if (TextUtils.isEmpty(raw)) return 0;
         String s = raw.trim().toLowerCase(Locale.US);
         boolean mph = s.contains("mph");
-        String digits = s.replaceAll("[^0-9]", "");
-        if (digits.isEmpty()) return 0;
-        try {
-            int val = Integer.parseInt(digits);
-            if (mph) val = (int) Math.round(val * 1.60934);
-            return val;
-        } catch (Exception e) {
-            return 0;
+        // Extract first 2-3 digit number (handles "60 km/h", "BR:urban", "Lombada 40 km/h")
+        int len = s.length();
+        int val = 0;
+        int i = 0;
+        while (i < len) {
+            if (Character.isDigit(s.charAt(i))) {
+                int start = i;
+                while (i < len && Character.isDigit(s.charAt(i))) i++;
+                try {
+                    int cand = Integer.parseInt(s.substring(start, i));
+                    if (cand >= 20 && cand <= 140) {
+                        val = cand;
+                        break;
+                    }
+                } catch (Exception ignored) {}
+            } else {
+                i++;
+            }
         }
+        if (val == 0) return 0;
+        if (mph) val = (int) Math.round(val * 1.60934);
+        return val;
     }
 
     public static double haversineMeters(double lat1, double lon1, double lat2, double lon2) {
@@ -748,9 +1151,18 @@ public class RadarManager {
         return new File(dir, name);
     }
 
+    private static String readStream(InputStream is) throws Exception {
+        BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder();
+        String line;
+        while ((line = br.readLine()) != null) sb.append(line);
+        br.close();
+        return sb.toString();
+    }
+
     private static String readFileStr(File f) throws Exception {
         FileInputStream fis = new FileInputStream(f);
-        byte[] buf = new byte[(int) Math.min(f.length(), 2 * 1024 * 1024)];
+        byte[] buf = new byte[(int) Math.min(f.length(), 4 * 1024 * 1024)];
         int n = fis.read(buf);
         fis.close();
         return n > 0 ? new String(buf, 0, n, StandardCharsets.UTF_8) : "";
