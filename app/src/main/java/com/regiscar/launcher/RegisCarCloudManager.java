@@ -126,6 +126,17 @@ public class RegisCarCloudManager {
     private Thread pairingWatchThread = null;
     private volatile int lastHttpCode = 0;
 
+    // Geofence & Parking Guard autonomous state (synced from Portal /users/<uid>/vehicles/<devId>/geofence)
+    private volatile boolean gfEnabled = false;
+    private volatile String gfLabel = "Área Segura";
+    private volatile double gfLat = 0.0;
+    private volatile double gfLon = 0.0;
+    private volatile int gfRadiusM = 150;
+    private volatile int gfMaxSpeedKmh = 0;
+    private volatile long lastGfExitAlertMs = 0L;
+    private volatile long lastGfSpeedAlertMs = 0L;
+    private volatile long lastGfConfigFetchMs = 0L;
+
     public static synchronized RegisCarCloudManager getInstance(Context ctx) {
         if (instance == null) {
             instance = new RegisCarCloudManager(ctx.getApplicationContext());
@@ -137,6 +148,123 @@ public class RegisCarCloudManager {
         this.ctx = ctx.getApplicationContext();
         this.prefs = this.ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         ensureDeviceId();
+        loadCachedGeofence();
+    }
+
+    private void loadCachedGeofence() {
+        gfEnabled = prefs.getBoolean("gf_enabled", false);
+        gfLabel = prefs.getString("gf_label", "Área Segura");
+        gfLat = Double.longBitsToDouble(prefs.getLong("gf_lat_bits", Double.doubleToRawLongBits(0.0)));
+        gfLon = Double.longBitsToDouble(prefs.getLong("gf_lon_bits", Double.doubleToRawLongBits(0.0)));
+        gfRadiusM = prefs.getInt("gf_radius_m", 150);
+        gfMaxSpeedKmh = prefs.getInt("gf_max_speed_kmh", 0);
+    }
+
+    private void saveCachedGeofence() {
+        prefs.edit()
+                .putBoolean("gf_enabled", gfEnabled)
+                .putString("gf_label", gfLabel != null ? gfLabel : "Área Segura")
+                .putLong("gf_lat_bits", Double.doubleToRawLongBits(gfLat))
+                .putLong("gf_lon_bits", Double.doubleToRawLongBits(gfLon))
+                .putInt("gf_radius_m", gfRadiusM)
+                .putInt("gf_max_speed_kmh", gfMaxSpeedKmh)
+                .apply();
+    }
+
+    public boolean isGeofenceEnabled() {
+        return gfEnabled;
+    }
+
+    public String getGeofenceSummary() {
+        if (!gfEnabled) return "Cerca Virtual desligada";
+        return gfLabel + " (" + gfRadiusM + "m" + (gfMaxSpeedKmh > 0 ? " • máx " + gfMaxSpeedKmh + " km/h" : "") + ")";
+    }
+
+    private void fetchGeofenceConfigSync(CloudAccount acc) {
+        long now = System.currentTimeMillis();
+        if (now - lastGfConfigFetchMs < 20000L) return;
+        lastGfConfigFetchMs = now;
+        try {
+            String raw = httpGet(buildVehiclePath(acc, "/geofence"));
+            if (TextUtils.isEmpty(raw) || "null".equals(raw.trim())) {
+                if (gfEnabled) {
+                    gfEnabled = false;
+                    saveCachedGeofence();
+                }
+                return;
+            }
+            JSONObject o = new JSONObject(raw);
+            gfEnabled = o.optBoolean("enabled", false);
+            gfLabel = o.optString("label", "Área Segura");
+            gfLat = o.optDouble("lat", 0.0);
+            gfLon = o.optDouble("lon", 0.0);
+            gfRadiusM = Math.max(30, o.optInt("radiusM", 150));
+            gfMaxSpeedKmh = Math.max(0, o.optInt("maxSpeedKmh", 0));
+            saveCachedGeofence();
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * Evaluates live GPS against active Geofence / Parking Guard autonomously on the head unit
+     * and pushes instant alerts to Firebase RTDB even when the driver's phone browser is closed!
+     */
+    public void checkGeofenceOnGps(final double lat, final double lon, final int speedKmh) {
+        if (!gfEnabled) return;
+        if (Math.abs(lat) < 0.0001 && Math.abs(lon) < 0.0001) return;
+        final CloudAccount acc = getAccount();
+        if (!acc.isRegistered() || !acc.hasCloudBackend() || !acc.allowTracking) return;
+
+        final long now = System.currentTimeMillis();
+        final boolean hasCenter = (Math.abs(gfLat) > 0.0001 || Math.abs(gfLon) > 0.0001);
+        final int distM = hasCenter ? (int) Math.round(RadarManager.haversineMeters(lat, lon, gfLat, gfLon)) : 0;
+
+        if (hasCenter && gfRadiusM >= 30 && distM > gfRadiusM + 10 && (now - lastGfExitAlertMs > 90000L)) {
+            lastGfExitAlertMs = now;
+            final String title = "🚨 Carro saiu da Cerca Virtual!";
+            final String msg = "Fora de " + gfLabel + " (a " + distM + " m • limite " + gfRadiusM + " m) • " + speedKmh + " km/h";
+            pushGeofenceAlertAsync("EXIT_ZONE", title, msg, lat, lon, speedKmh, distM);
+        }
+
+        if (gfMaxSpeedKmh >= 20 && speedKmh > gfMaxSpeedKmh + 2 && (now - lastGfSpeedAlertMs > 90000L)) {
+            lastGfSpeedAlertMs = now;
+            final String title = "⚡ Excesso de Velocidade (" + speedKmh + " km/h)!";
+            final String msg = "Ultrapassou o limite definido de " + gfMaxSpeedKmh + " km/h (" + gfLabel + ")";
+            pushGeofenceAlertAsync("SPEED_LIMIT", title, msg, lat, lon, speedKmh, distM);
+        }
+    }
+
+    private void pushGeofenceAlertAsync(final String type, final String title, final String msg,
+                                         final double lat, final double lon, final int speedKmh, final int distM) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    ensureFreshIdTokenSync();
+                    CloudAccount acc = getAccount();
+                    if (!acc.isRegistered() || !acc.hasCloudBackend()) return;
+                    long ts = System.currentTimeMillis();
+                    JSONObject alert = new JSONObject();
+                    alert.put("type", type);
+                    alert.put("title", title);
+                    alert.put("message", msg);
+                    alert.put("lat", Math.round(lat * 100000.0) / 100000.0);
+                    alert.put("lon", Math.round(lon * 100000.0) / 100000.0);
+                    alert.put("speedKmh", speedKmh);
+                    alert.put("distanceM", distM);
+                    alert.put("label", gfLabel);
+                    alert.put("ts", ts);
+                    alert.put("source", "headunit");
+                    httpPutJson(buildVehiclePath(acc, "/geofence_alerts/alert_" + ts), alert.toString());
+
+                    // Also immediately refresh live GPS so the Portal map moves right away!
+                    JSONObject gps = new JSONObject();
+                    gps.put("lat", lat);
+                    gps.put("lon", lon);
+                    gps.put("speedKmh", speedKmh);
+                    gps.put("updatedAt", ts);
+                    httpPatchJson(buildVehiclePath(acc, "/gps_live"), gps.toString());
+                } catch (Throwable ignored) {}
+            }
+        }, "RegisCarGeofenceAlert").start();
     }
 
     public void setRemoteEventListener(RemoteEventListener l) {
@@ -469,7 +597,7 @@ public class RegisCarCloudManager {
             JSONObject dev = new JSONObject();
             dev.put("deviceId", acc.deviceId);
             dev.put("deviceModel", Build.MANUFACTURER + " " + Build.MODEL);
-            dev.put("appVersion", "4.6.0");
+            dev.put("appVersion", "4.7.0");
             dev.put("online", true);
             dev.put("lastSeen", System.currentTimeMillis());
             dev.put("lastSeenIso", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(new Date()));
@@ -654,6 +782,7 @@ public class RegisCarCloudManager {
         ensureFreshIdTokenSync();
         CloudAccount acc = getAccount();
         if (!acc.isRegistered() || !acc.hasCloudBackend()) return;
+        fetchGeofenceConfigSync(acc);
         try {
             String raw = httpGet(buildVehiclePath(acc, "/commands"));
             if (TextUtils.isEmpty(raw) || "null".equals(raw.trim())) return;

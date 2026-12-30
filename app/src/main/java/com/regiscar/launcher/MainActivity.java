@@ -366,6 +366,9 @@ public class MainActivity extends Activity {
                         tripTracker != null ? tripTracker.getCurrentDistanceKm() : 0.0,
                         tripTracker != null ? tripTracker.getCurrentDurationSec() : 0L);
             }
+            if (cloudManager != null) {
+                cloudManager.checkGeofenceOnGps(lastGpsLat, lastGpsLon, curSpeedKmh);
+            }
             if (valetManager != null && valetManager.isActive()) {
                 valetManager.recordGpsUpdate(lastGpsLat, lastGpsLon, curSpeedKmh);
                 refreshValetStatsText();

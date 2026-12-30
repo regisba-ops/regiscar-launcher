@@ -203,6 +203,34 @@
     }
     .rc-pin.start { background: #2ee59d; }
     .rc-pin.end { background: #ff5c6c; color: #fff; }
+    .rc-pin.warn { background: #ffb74d; color: #091018; }
+    .gf-alert-banner {
+      display: none; background: linear-gradient(135deg, rgba(255,59,78,.28), rgba(140,18,34,.45));
+      border: 2px solid var(--red); border-radius: 14px; padding: 13px 14px; margin-bottom: 12px;
+      box-shadow: 0 0 24px rgba(255,92,108,.32); animation: gfPulse 1.6s infinite;
+    }
+    @keyframes gfPulse {
+      0%, 100% { border-color: #ff5c6c; box-shadow: 0 0 18px rgba(255,92,108,.28); }
+      50% { border-color: #ffb3ba; box-shadow: 0 0 30px rgba(255,92,108,.55); }
+    }
+    .gf-pill-grid {
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 10px;
+    }
+    @media (max-width: 560px) {
+      .gf-pill-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+    .gf-pill {
+      padding: 9px 6px; border-radius: 10px; border: 1px solid var(--stroke);
+      background: var(--bg2); color: var(--txt2); font-weight: 700; font-size: 12px;
+      cursor: pointer; text-align: center;
+    }
+    .gf-pill.active { background: #103227; color: var(--green); border-color: var(--green); }
+    .gf-pill.warn-active { background: #36250f; color: var(--amber); border-color: var(--amber); }
+    .gf-pick-hint {
+      display: none; background: rgba(0,212,255,.15); border: 1px dashed var(--accent);
+      color: var(--accent); border-radius: 11px; padding: 9px 12px; margin-bottom: 9px;
+      font-size: 13px; font-weight: 700; text-align: center;
+    }
     .badge {
       display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800;
     }
@@ -313,6 +341,17 @@
 
         <!-- ABA 1: RASTREAR AO VIVO -->
         <div id="tab-track" class="panel active">
+          <!-- Banner Pulsante de Violação de Cerca Virtual / Velocidade -->
+          <div id="gfBreachBanner" class="gf-alert-banner">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+              <div>
+                <div id="gfBreachTitle" style="font-size:15px; font-weight:800; color:#fff;">🚨 ALERTA DE CERCA VIRTUAL!</div>
+                <div id="gfBreachMsg" style="font-size:13px; color:#ffd6da; margin-top:2px;"></div>
+              </div>
+              <button class="btn sm danger" onclick="ackGeofenceBanner()">✓ Ciente</button>
+            </div>
+          </div>
+
           <div class="card">
             <div class="grid-3">
               <div class="stat">
@@ -327,6 +366,10 @@
                 <div class="stat-k">Atualizado</div>
                 <div id="stUpdated" class="stat-v" style="font-size:15px;">—</div>
               </div>
+            </div>
+
+            <div id="gfMapPickHint" class="gf-pick-hint">
+              📍 Modo marcação ativo: toque em qualquer ponto do mapa abaixo para definir o centro da Cerca Virtual!
             </div>
 
             <div id="activeRouteBanner" class="route-banner">
@@ -358,6 +401,72 @@
               <button class="btn" onclick="sendRemoteCommand('PING_TELEMETRY', {})">
                 🔄 Atualizar Posição &amp; Bordo Agora
               </button>
+            </div>
+          </div>
+
+          <!-- CARD CERCA VIRTUAL (GEOFENCE) & ALERTA DE ESTACIONAMENTO -->
+          <div class="card">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+              <h2 style="margin:0; color:var(--green);">🛡 Cerca Virtual &amp; Alerta de Estacionamento</h2>
+              <span id="gfStatusBadge" class="badge">○ Desativada</span>
+            </div>
+
+            <p id="gfLiveSummary" class="muted" style="font-size:12px; margin-bottom:10px;">
+              Defina um raio seguro no mapa (casa, estacionamento ou manobrista) e receba alerta instantâneo se o carro sair da área ou exceder a velocidade limite.
+            </p>
+
+            <button class="btn green" style="margin-bottom:10px;" onclick="activateQuickParkingGuard()">
+              🅿 Ativar Alerta de Estacionamento no Local Atual do Carro
+            </button>
+
+            <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-bottom:8px;">
+              <button class="gf-pill" onclick="setGfPreset('🏠 Casa', 150, 0)">🏠 Casa</button>
+              <button class="gf-pill" onclick="setGfPreset('🅿 Estacionamento', 80, 40)">🅿 Estac.</button>
+              <button class="gf-pill" onclick="setGfPreset('🔑 Manobrista', 150, 40)">🔑 Manob.</button>
+              <button class="gf-pill" onclick="setGfPreset('🏢 Trabalho', 250, 0)">🏢 Trab.</button>
+            </div>
+
+            <label>Nome da área segura:</label>
+            <input id="gfLabelInput" placeholder="Ex: Estacionamento Shopping, Casa, Manobrista..." value="Estacionamento" oninput="gfUserDirty=true" />
+
+            <div class="grid-2" style="margin-top:8px;">
+              <button id="btnGfPickMap" class="btn sm" onclick="toggleGfMapPick()">📍 Marcar Centro no Mapa</button>
+              <button class="btn sm" onclick="useCarPosForGeofence()">🎯 Centralizar no Carro</button>
+            </div>
+            <div id="gfCenterCoordTxt" class="muted" style="font-size:11px; margin-top:6px;">Centro: não definido (toque no mapa ou use a posição do carro)</div>
+
+            <label>Raio seguro permitido:</label>
+            <div class="gf-pill-grid" id="gfRadiusPills">
+              <button class="gf-pill" data-r="50" onclick="selectGfRadius(50)">50 m</button>
+              <button class="gf-pill active" data-r="150" onclick="selectGfRadius(150)">150 m</button>
+              <button class="gf-pill" data-r="300" onclick="selectGfRadius(300)">300 m</button>
+              <button class="gf-pill" data-r="500" onclick="selectGfRadius(500)">500 m</button>
+              <button class="gf-pill" data-r="1000" onclick="selectGfRadius(1000)">1 km</button>
+            </div>
+
+            <label>Alerta se exceder velocidade:</label>
+            <div class="gf-pill-grid" id="gfSpeedPills">
+              <button class="gf-pill warn-active" data-s="0" onclick="selectGfMaxSpeed(0)">Deslig.</button>
+              <button class="gf-pill" data-s="40" onclick="selectGfMaxSpeed(40)">40 km/h</button>
+              <button class="gf-pill" data-s="60" onclick="selectGfMaxSpeed(60)">60 km/h</button>
+              <button class="gf-pill" data-s="80" onclick="selectGfMaxSpeed(80)">80 km/h</button>
+              <button class="gf-pill" data-s="100" onclick="selectGfMaxSpeed(100)">100 km/h</button>
+            </div>
+
+            <div class="grid-2" style="margin-top:8px;">
+              <button class="btn primary" onclick="saveGeofence(true)">🛡 Salvar &amp; Ativar Cerca</button>
+              <button class="btn danger" onclick="saveGeofence(false)">⏹ Desativar Cerca</button>
+            </div>
+
+            <div style="border-top:1px solid var(--stroke); margin-top:14px; padding-top:12px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                <b style="font-size:13px; color:var(--amber);">🚨 Alertas Registrados</b>
+                <div style="display:flex; gap:6px;">
+                  <button class="btn sm" onclick="requestBrowserNotifications()">🔔 Notificações</button>
+                  <button class="btn sm" onclick="clearGeofenceAlerts()">🗑 Limpar</button>
+                </div>
+              </div>
+              <div id="gfAlertsBox"><p class="muted" style="font-size:12px;">Nenhum alerta registrado. Tudo tranquilo!</p></div>
             </div>
           </div>
 
@@ -581,9 +690,19 @@
     let map = null;
     let carMarker = null;
     let routeLayerGroup = null;
+    let geofenceLayerGroup = null;
+    let alertPinLayer = null;
     let selectedTripIdx = -1;
     let currentVehicleTrips = [];
     let autoPairedThisSession = false;
+
+    // Geofence interactive editor & alert state
+    let gfPickMode = false;
+    let gfUserDirty = false;
+    let gfDraft = { enabled: false, label: 'Estacionamento', lat: 0, lon: 0, radiusM: 150, maxSpeedKmh: 0 };
+    let lastPortalGfAlertTs = 0;
+    let lastNotifiedAlertKey = '';
+    let acknowledgedBreachKey = '';
 
     // Live camera stream UI state
     let selectedCamChannel = 'front';
@@ -912,6 +1031,8 @@
     function onVehicleChanged() {
       stopCameraStreamLocalOnly();
       selectedTripIdx = -1;
+      gfUserDirty = false;
+      gfPickMode = false;
       clearRouteOverlay(true);
       selectedDeviceId = document.getElementById('vehicleSelect').value;
       renderActiveVehicle();
@@ -952,6 +1073,9 @@
         gBtn.href = '#';
         gBtn.style.opacity = '0.5';
       }
+
+      // Geofence & Parking Guard
+      renderGeofenceUI(v);
 
       // Live Camera Stream feed
       renderLiveStream(v.live_stream || null);
@@ -1302,6 +1426,399 @@
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19, attribution: '© OpenStreetMap'
       }).addTo(map);
+      map.on('click', function(e) {
+        if (!gfPickMode || !e || !e.latlng) return;
+        gfDraft.lat = Number(e.latlng.lat.toFixed(6));
+        gfDraft.lon = Number(e.latlng.lng.toFixed(6));
+        gfUserDirty = true;
+        toggleGfMapPick(false);
+        drawGeofenceCircleOnMap(gfDraft, false);
+        updateGfFormDisplay();
+        showToast('📍 Centro marcado no mapa! Toque em "Salvar & Ativar Cerca".');
+      });
+    }
+
+    // ---- GEOFENCE (CERCA VIRTUAL) & PARKING GUARD ----
+    function haversineM(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+        + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180)
+        * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function setGfPreset(label, radiusM, maxSpeedKmh) {
+      gfUserDirty = true;
+      gfDraft.label = label;
+      gfDraft.radiusM = radiusM;
+      gfDraft.maxSpeedKmh = maxSpeedKmh;
+      const inp = document.getElementById('gfLabelInput');
+      if (inp) inp.value = label;
+      updateGfFormDisplay();
+      if (gfDraft.lat && gfDraft.lon) drawGeofenceCircleOnMap(gfDraft, false);
+    }
+
+    function selectGfRadius(r) {
+      gfUserDirty = true;
+      gfDraft.radiusM = r;
+      updateGfFormDisplay();
+      if (gfDraft.lat && gfDraft.lon) drawGeofenceCircleOnMap(gfDraft, false);
+    }
+
+    function selectGfMaxSpeed(s) {
+      gfUserDirty = true;
+      gfDraft.maxSpeedKmh = s;
+      updateGfFormDisplay();
+    }
+
+    function toggleGfMapPick(forceState) {
+      gfPickMode = (typeof forceState === 'boolean') ? forceState : !gfPickMode;
+      const hint = document.getElementById('gfMapPickHint');
+      const btn = document.getElementById('btnGfPickMap');
+      if (hint) hint.style.display = gfPickMode ? 'block' : 'none';
+      if (btn) {
+        btn.textContent = gfPickMode ? '✕ Cancelar Marcação' : '📍 Marcar Centro no Mapa';
+        btn.className = gfPickMode ? 'btn sm primary' : 'btn sm';
+      }
+      if (gfPickMode) {
+        const mapEl = document.getElementById('map');
+        if (mapEl && mapEl.scrollIntoView) mapEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+
+    function useCarPosForGeofence() {
+      const v = vehiclesMap[selectedDeviceId];
+      const gps = (v && v.gps_live) ? v.gps_live : null;
+      if (!gps || !gps.lat || !gps.lon || (Math.abs(gps.lat) < 0.0001 && Math.abs(gps.lon) < 0.0001)) {
+        showToast('Sem GPS do carro no momento. Toque em "Marcar Centro no Mapa" para escolher manualmente.');
+        return;
+      }
+      gfDraft.lat = Number(Number(gps.lat).toFixed(6));
+      gfDraft.lon = Number(Number(gps.lon).toFixed(6));
+      gfUserDirty = true;
+      updateGfFormDisplay();
+      drawGeofenceCircleOnMap(gfDraft, false);
+      showToast('🎯 Centro definido na posição atual do carro!');
+    }
+
+    async function activateQuickParkingGuard() {
+      const v = vehiclesMap[selectedDeviceId];
+      const gps = (v && v.gps_live) ? v.gps_live : null;
+      if (!gps || !gps.lat || !gps.lon || (Math.abs(gps.lat) < 0.0001 && Math.abs(gps.lon) < 0.0001)) {
+        showToast('Aguardando GPS do carro. Você também pode marcar o local no mapa manualmente.');
+        toggleGfMapPick(true);
+        return;
+      }
+      gfDraft.lat = Number(Number(gps.lat).toFixed(6));
+      gfDraft.lon = Number(Number(gps.lon).toFixed(6));
+      gfDraft.label = '🅿 Estacionamento';
+      gfDraft.radiusM = gfDraft.radiusM || 100;
+      if (gfDraft.radiusM > 200) gfDraft.radiusM = 100;
+      const inp = document.getElementById('gfLabelInput');
+      if (inp) inp.value = gfDraft.label;
+      await saveGeofence(true);
+    }
+
+    async function saveGeofence(enable) {
+      if (!currentUser || !fbDb || !selectedDeviceId) {
+        showToast('Conecte um carro primeiro.');
+        return;
+      }
+      const inp = document.getElementById('gfLabelInput');
+      const label = ((inp ? inp.value : '') || gfDraft.label || 'Área Segura').trim();
+      if (enable && (!gfDraft.lat || !gfDraft.lon || (Math.abs(gfDraft.lat) < 0.0001 && Math.abs(gfDraft.lon) < 0.0001))) {
+        const v = vehiclesMap[selectedDeviceId];
+        const gps = (v && v.gps_live) ? v.gps_live : null;
+        if (gps && gps.lat && gps.lon && (Math.abs(gps.lat) > 0.0001 || Math.abs(gps.lon) > 0.0001)) {
+          gfDraft.lat = Number(Number(gps.lat).toFixed(6));
+          gfDraft.lon = Number(Number(gps.lon).toFixed(6));
+        } else {
+          showToast('Marque o centro da cerca no mapa primeiro!');
+          toggleGfMapPick(true);
+          return;
+        }
+      }
+      const payload = {
+        enabled: !!enable,
+        label: label,
+        lat: gfDraft.lat || 0,
+        lon: gfDraft.lon || 0,
+        radiusM: gfDraft.radiusM || 150,
+        maxSpeedKmh: gfDraft.maxSpeedKmh || 0,
+        updatedAt: Date.now()
+      };
+      try {
+        await fbDb.ref('users/' + currentUser.uid + '/vehicles/' + selectedDeviceId + '/geofence').set(payload);
+        gfUserDirty = false;
+        toggleGfMapPick(false);
+        acknowledgedBreachKey = '';
+        showToast(enable
+          ? ('🛡 Cerca Virtual ATIVADA: ' + label + ' (' + payload.radiusM + 'm)!')
+          : '⏹ Cerca Virtual desativada.');
+      } catch (e) {
+        showToast('Erro ao salvar cerca: ' + (e.message || e));
+      }
+    }
+
+    function updateGfFormDisplay() {
+      document.querySelectorAll('#gfRadiusPills .gf-pill').forEach(b => {
+        b.classList.toggle('active', Number(b.dataset.r) === Number(gfDraft.radiusM));
+      });
+      document.querySelectorAll('#gfSpeedPills .gf-pill').forEach(b => {
+        b.classList.toggle('warn-active', Number(b.dataset.s) === Number(gfDraft.maxSpeedKmh));
+      });
+      const coordEl = document.getElementById('gfCenterCoordTxt');
+      if (coordEl) {
+        if (gfDraft.lat && gfDraft.lon && (Math.abs(gfDraft.lat) > 0.0001 || Math.abs(gfDraft.lon) > 0.0001)) {
+          coordEl.textContent = 'Centro: ' + Number(gfDraft.lat).toFixed(5) + ', ' + Number(gfDraft.lon).toFixed(5)
+            + '  •  Raio: ' + gfDraft.radiusM + ' m'
+            + (gfDraft.maxSpeedKmh > 0 ? ('  •  Vel. máx: ' + gfDraft.maxSpeedKmh + ' km/h') : '');
+        } else {
+          coordEl.textContent = 'Centro: não definido (toque no mapa ou use a posição do carro)';
+        }
+      }
+    }
+
+    function drawGeofenceCircleOnMap(gf, isBreached) {
+      initMapIfNeeded();
+      if (!geofenceLayerGroup) geofenceLayerGroup = L.layerGroup().addTo(map);
+      geofenceLayerGroup.clearLayers();
+      if (!gf || !gf.lat || !gf.lon || (Math.abs(gf.lat) < 0.0001 && Math.abs(gf.lon) < 0.0001)) return;
+      if (!gf.enabled && !gfUserDirty) return;
+
+      const color = isBreached ? '#ff5c6c' : (gf.enabled ? '#2ee59d' : '#00d4ff');
+      L.circle([gf.lat, gf.lon], {
+        radius: gf.radiusM || 150,
+        color: color,
+        weight: isBreached ? 3 : 2.5,
+        dashArray: gf.enabled ? '7 6' : '4 6',
+        fillColor: color,
+        fillOpacity: isBreached ? 0.22 : 0.14
+      }).addTo(geofenceLayerGroup);
+
+      const shieldIcon = L.divIcon({
+        className: '',
+        html: '<div class="rc-pin ' + (isBreached ? 'end' : 'start') + '" style="font-size:12px;">🛡</div>',
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+      });
+      L.marker([gf.lat, gf.lon], { icon: shieldIcon })
+        .bindPopup('<b>🛡 ' + esc(gf.label || 'Cerca Virtual') + '</b><br/>Raio: ' + (gf.radiusM || 150) + ' m'
+          + (gf.maxSpeedKmh > 0 ? ('<br/>Limite velocidade: ' + gf.maxSpeedKmh + ' km/h') : ''))
+        .addTo(geofenceLayerGroup);
+    }
+
+    function renderGeofenceUI(v) {
+      const gf = v.geofence || null;
+      const gps = v.gps_live || {};
+      if (!gfUserDirty) {
+        if (gf) {
+          gfDraft = {
+            enabled: !!gf.enabled,
+            label: gf.label || 'Área Segura',
+            lat: gf.lat || 0,
+            lon: gf.lon || 0,
+            radiusM: gf.radiusM || 150,
+            maxSpeedKmh: gf.maxSpeedKmh || 0
+          };
+          const inp = document.getElementById('gfLabelInput');
+          if (inp && document.activeElement !== inp) inp.value = gfDraft.label;
+        } else {
+          gfDraft.enabled = false;
+        }
+        updateGfFormDisplay();
+      }
+
+      const badge = document.getElementById('gfStatusBadge');
+      const sumEl = document.getElementById('gfLiveSummary');
+      const banner = document.getElementById('gfBreachBanner');
+      let breached = false;
+      let breachTitle = '';
+      let breachMsg = '';
+      let breachType = '';
+      let distM = 0;
+
+      if (gf && gf.enabled && gf.lat && gf.lon) {
+        const hasGps = gps.lat && gps.lon && (Math.abs(gps.lat) > 0.0001 || Math.abs(gps.lon) > 0.0001);
+        const spd = Number(gps.speedKmh || 0);
+        if (hasGps) {
+          distM = Math.round(haversineM(gps.lat, gps.lon, gf.lat, gf.lon));
+          if (distM > (gf.radiusM || 150) + 10) {
+            breached = true;
+            breachType = 'EXIT_ZONE';
+            breachTitle = '🚨 CARRO SAIU DA CERCA VIRTUAL!';
+            breachMsg = (gf.label || 'Área Segura') + ' • Distância atual: ' + distM + ' m (raio ' + gf.radiusM + ' m) • ' + spd + ' km/h';
+          } else if (gf.maxSpeedKmh > 0 && spd > gf.maxSpeedKmh + 2) {
+            breached = true;
+            breachType = 'SPEED_LIMIT';
+            breachTitle = '⚡ EXCESSO DE VELOCIDADE (' + spd + ' km/h)!';
+            breachMsg = 'Ultrapassou o limite definido de ' + gf.maxSpeedKmh + ' km/h em ' + (gf.label || 'Cerca Virtual');
+          }
+        }
+
+        if (breached) {
+          badge.className = 'badge err';
+          badge.textContent = breachType === 'EXIT_ZONE' ? ('🚨 FORA (' + distM + 'm)') : ('⚡ ' + spd + ' km/h!');
+          sumEl.textContent = breachMsg;
+          const bKey = breachType + ':' + Math.floor((gps.updatedAt || Date.now()) / 60000);
+          if (acknowledgedBreachKey !== bKey) {
+            banner.style.display = 'block';
+            document.getElementById('gfBreachTitle').textContent = breachTitle;
+            document.getElementById('gfBreachMsg').textContent = breachMsg;
+          }
+          // Record alert in Firebase if head unit hasn't logged one in last 90s (also covers older app versions!)
+          recordPortalGeofenceBreachIfNeeded(v, breachType, breachTitle, breachMsg, gps.lat, gps.lon, spd, distM, gf.label);
+        } else {
+          badge.className = 'badge ok';
+          badge.textContent = hasGps ? ('● Dentro (' + distM + 'm)') : '● Ativa';
+          sumEl.textContent = '🛡 Monitorando "' + (gf.label || 'Área Segura') + '" (raio ' + gf.radiusM + ' m'
+            + (gf.maxSpeedKmh > 0 ? (' • máx ' + gf.maxSpeedKmh + ' km/h') : '') + ').'
+            + (hasGps ? (' Carro está a ' + distM + ' m do centro.') : ' Aguardando GPS do carro.');
+          banner.style.display = 'none';
+        }
+        drawGeofenceCircleOnMap(gf, breached);
+      } else {
+        badge.className = 'badge';
+        badge.textContent = '○ Desativada';
+        sumEl.textContent = 'Defina um raio seguro no mapa (casa, estacionamento ou manobrista) e receba alerta instantâneo se o carro sair da área ou exceder a velocidade limite.';
+        banner.style.display = 'none';
+        drawGeofenceCircleOnMap(gfDraft, false);
+      }
+
+      renderGeofenceAlertsList(v.geofence_alerts || {});
+    }
+
+    function recordPortalGeofenceBreachIfNeeded(v, type, title, msg, lat, lon, spd, distM, label) {
+      const now = Date.now();
+      if (now - lastPortalGfAlertTs < 90000) return;
+      const existing = v.geofence_alerts ? Object.values(v.geofence_alerts) : [];
+      const hasRecent = existing.some(a => a && a.type === type && a.ts && (now - a.ts) < 85000);
+      if (hasRecent) return;
+      lastPortalGfAlertTs = now;
+      if (currentUser && fbDb && selectedDeviceId) {
+        fbDb.ref('users/' + currentUser.uid + '/vehicles/' + selectedDeviceId + '/geofence_alerts/alert_' + now).set({
+          type: type, title: title, message: msg,
+          lat: Number(Number(lat).toFixed(5)), lon: Number(Number(lon).toFixed(5)),
+          speedKmh: spd, distanceM: distM, label: label || 'Área Segura', ts: now, source: 'portal'
+        }).catch(() => {});
+      }
+      playGeofenceAlarmTone();
+      fireBrowserNotification(title, msg);
+    }
+
+    function renderGeofenceAlertsList(alertsObj) {
+      const box = document.getElementById('gfAlertsBox');
+      if (!box) return;
+      const list = Object.keys(alertsObj || {}).map(k => Object.assign({ _k: k }, alertsObj[k])).filter(Boolean);
+      list.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+
+      // Trigger sound + notification when a brand-new headunit alert arrives!
+      if (list.length > 0) {
+        const newest = list[0];
+        const key = newest._k + ':' + (newest.ts || 0);
+        if (lastNotifiedAlertKey && lastNotifiedAlertKey !== key && newest.ts && (Date.now() - newest.ts) < 120000) {
+          playGeofenceAlarmTone();
+          fireBrowserNotification(newest.title || 'Alerta REGISCAR', newest.message || '');
+          const banner = document.getElementById('gfBreachBanner');
+          if (banner) {
+            banner.style.display = 'block';
+            document.getElementById('gfBreachTitle').textContent = newest.title || '🚨 ALERTA DE CERCA VIRTUAL!';
+            document.getElementById('gfBreachMsg').textContent = newest.message || '';
+          }
+        }
+        lastNotifiedAlertKey = key;
+      }
+
+      if (!list.length) {
+        box.innerHTML = '<p class="muted" style="font-size:12px;">Nenhum alerta registrado. Tudo tranquilo!</p>';
+        return;
+      }
+      box.innerHTML = list.slice(0, 15).map(a => {
+        const dt = a.ts ? new Date(a.ts).toLocaleString('pt-BR', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
+        const hasPos = a.lat && a.lon && (Math.abs(a.lat) > 0.0001 || Math.abs(a.lon) > 0.0001);
+        return '<div class="list-row" style="border-color:rgba(255,92,108,.45);">'
+          + '<div>'
+          + '<b style="color:' + (a.type === 'SPEED_LIMIT' ? 'var(--amber)' : 'var(--red)') + ';">' + esc(a.title || 'Alerta') + '</b>'
+          + '<div class="muted" style="font-size:12px;">' + esc(dt) + ' • ' + esc(a.message || '') + '</div>'
+          + '</div>'
+          + (hasPos ? ('<button class="btn sm" onclick="focusGeofenceAlertOnMap(' + Number(a.lat) + ',' + Number(a.lon) + ',\'' + esc(a.title || 'Alerta').replace(/'/g, "\\'") + '\')">🗺 Ver</button>') : '')
+          + '</div>';
+      }).join('');
+    }
+
+    function focusGeofenceAlertOnMap(lat, lon, title) {
+      initMapIfNeeded();
+      if (!alertPinLayer) alertPinLayer = L.layerGroup().addTo(map);
+      alertPinLayer.clearLayers();
+      const warnIcon = L.divIcon({
+        className: '',
+        html: '<div class="rc-pin warn">!</div>',
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+      });
+      L.marker([lat, lon], { icon: warnIcon }).bindPopup('<b>' + esc(title) + '</b><br/>' + lat.toFixed(5) + ', ' + lon.toFixed(5)).addTo(alertPinLayer).openPopup();
+      map.setView([lat, lon], 17);
+      const mapEl = document.getElementById('map');
+      if (mapEl && mapEl.scrollIntoView) mapEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function ackGeofenceBanner() {
+      const banner = document.getElementById('gfBreachBanner');
+      if (banner) banner.style.display = 'none';
+      const v = vehiclesMap[selectedDeviceId];
+      const gps = (v && v.gps_live) ? v.gps_live : {};
+      acknowledgedBreachKey = 'EXIT_ZONE:' + Math.floor((gps.updatedAt || Date.now()) / 60000);
+    }
+
+    async function clearGeofenceAlerts() {
+      if (!currentUser || !fbDb || !selectedDeviceId) return;
+      try {
+        await fbDb.ref('users/' + currentUser.uid + '/vehicles/' + selectedDeviceId + '/geofence_alerts').remove();
+        if (alertPinLayer) alertPinLayer.clearLayers();
+        ackGeofenceBanner();
+        showToast('✓ Histórico de alertas limpo.');
+      } catch (e) {
+        showToast('Erro ao limpar alertas: ' + (e.message || e));
+      }
+    }
+
+    function requestBrowserNotifications() {
+      if (!('Notification' in window)) {
+        showToast('Este navegador não suporta notificações push, mas os alertas visuais e sonoros funcionam no portal!');
+        return;
+      }
+      Notification.requestPermission().then(p => {
+        showToast(p === 'granted' ? '🔔 Notificações ativadas neste aparelho!' : 'Permissão de notificação negada no navegador.');
+      });
+    }
+
+    function fireBrowserNotification(title, body) {
+      try {
+        if ('Notification' in window && Notification.permission === 'granted') {
+          new Notification(title, { body: body });
+        }
+      } catch (e) {}
+    }
+
+    function playGeofenceAlarmTone() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ac = new Ctx();
+        [0, 0.22, 0.44].forEach(offset => {
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.type = 'triangle';
+          osc.frequency.value = 880;
+          gain.gain.value = 0.16;
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(ac.currentTime + offset);
+          osc.stop(ac.currentTime + offset + 0.14);
+        });
+      } catch (e) {}
     }
 
     function renderLatestCameraOutput(cmds) {
