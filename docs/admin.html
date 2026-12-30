@@ -303,11 +303,21 @@
     async function signInAdmin() {
       const provider = new firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
+      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+      if (isIOS) {
+        await fbAuth.signInWithRedirect(provider);
+        return;
+      }
       try {
         await fbAuth.signInWithPopup(provider);
       } catch (e) {
-        if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) {
-          fbAuth.signInWithRedirect(provider);
+        const code = (e && e.code) ? e.code : '';
+        if (code === 'auth/popup-blocked'
+            || code === 'auth/network-request-failed'
+            || code === 'auth/cancelled-popup-request'
+            || code === 'auth/operation-not-supported-in-this-environment'
+            || code === 'auth/internal-error') {
+          await fbAuth.signInWithRedirect(provider);
         }
       }
     }

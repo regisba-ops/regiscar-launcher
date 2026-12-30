@@ -651,22 +651,43 @@
       btn.disabled = true;
       btn.textContent = 'Conectando com Google...';
       const provider = new firebase.auth.GoogleAuthProvider();
-      provider.addScope('https://www.googleapis.com/auth/drive.file');
-      try {
-        const res = await fbAuth.signInWithPopup(provider);
-        if (res && res.credential && res.credential.accessToken) {
-          googleDriveToken = res.credential.accessToken;
-        }
-      } catch (e) {
-        if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) {
-          fbAuth.signInWithRedirect(provider);
+      provider.setCustomParameters({ prompt: 'select_account' });
+
+      // iOS (iPhone/iPad Safari & Chrome) blocks cross-origin popup handoff (auth/network-request-failed):
+      // use clean full-page redirect directly on iOS!
+      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+      if (isIOS) {
+        try {
+          await fbAuth.signInWithRedirect(provider);
           return;
+        } catch (e) {
+          btn.disabled = false;
+          btn.textContent = 'Entrar com Google';
+          showToast('Erro ao redirecionar login Google: ' + (e.message || e.code));
+          return;
+        }
+      }
+
+      try {
+        await fbAuth.signInWithPopup(provider);
+      } catch (e) {
+        const code = (e && e.code) ? e.code : '';
+        if (code === 'auth/popup-blocked'
+            || code === 'auth/network-request-failed'
+            || code === 'auth/cancelled-popup-request'
+            || code === 'auth/operation-not-supported-in-this-environment'
+            || code === 'auth/internal-error') {
+          try {
+            await fbAuth.signInWithRedirect(provider);
+            return;
+          } catch (e2) {
+            showToast('Erro no login Google: ' + (e2.message || e2.code));
+          }
+        } else if (code !== 'auth/popup-closed-by-user') {
+          showToast('Não foi possível entrar: ' + ((e && e.message) || code));
         }
         btn.disabled = false;
         btn.textContent = 'Entrar com Google';
-        if (e && e.code !== 'auth/popup-closed-by-user') {
-          showToast('Não foi possível entrar: ' + (e.message || e.code));
-        }
       }
     }
 
@@ -1039,7 +1060,9 @@
       } else {
         stage.classList.remove('live');
         badge.classList.remove('live');
-        badge.textContent = isStreamRequested ? '⏳ CONECTANDO CÂMERA...' : '○ PARADO';
+        badge.textContent = isStreamRequested
+          ? ((st && st.statusMsg) ? ('⏳ ' + st.statusMsg) : '⏳ CONECTANDO CÂMERA (até 5s)...')
+          : '○ PARADO';
       }
     }
 

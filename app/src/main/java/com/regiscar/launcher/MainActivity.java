@@ -206,7 +206,7 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-            uiHandler.postDelayed(this, 20000L);
+            uiHandler.postDelayed(this, 5000L);
         }
     };
     private LinearLayout driverProfilePill;
