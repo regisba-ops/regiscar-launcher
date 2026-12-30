@@ -4518,6 +4518,12 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (Exception ignored) {}
+        boolean showPlate = carCatalog == null || carCatalog.isHomePlateVisible();
+        carRoadView.setPlateVisible(showPlate);
+        CarCatalog.PlatePlacement pp = carCatalog != null
+                ? carCatalog.getPlatePlacement(carId)
+                : CarCatalog.getDefaultPlatePlacement(carId);
+        carRoadView.setPlatePlacement(pp.cx, pp.cy, pp.scale);
         carRoadView.setLicensePlate(plate, city, style, carId);
     }
 
@@ -4609,6 +4615,48 @@ public class MainActivity extends Activity {
             });
             colorStrip.addView(chip);
         }
+        // Quick License Plate Position & Hide controls right below Quick Paint Colors!
+        LinearLayout quickPlateRow = new LinearLayout(this);
+        quickPlateRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams qprLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        qprLp.topMargin = dp(10);
+        quickPlateRow.setLayoutParams(qprLp);
+
+        Button btnAdjPlate = makeTileBtn("🔢 Ajustar Posição da Placa", palette.btnBg, palette.accent);
+        btnAdjPlate.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f));
+        btnAdjPlate.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (dlgRef[0] != null) dlgRef[0].dismiss();
+                PlatePositionDialog.show(MainActivity.this, carCatalog, activeCar, palette, new Runnable() {
+                    @Override public void run() { applySelectedCar(); }
+                });
+            }
+        });
+        quickPlateRow.addView(btnAdjPlate);
+
+        final boolean plateCurVis = carCatalog.isHomePlateVisible();
+        Button btnTogglePlate = makeTileBtn(
+                plateCurVis ? "🚫 Ocultar Placa" : "👁 Mostrar Placa",
+                palette.btnBg,
+                plateCurVis ? Color.parseColor("#FFB74D") : Color.parseColor("#2EE59D"));
+        LinearLayout.LayoutParams tpLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f);
+        tpLp.leftMargin = dp(8);
+        btnTogglePlate.setLayoutParams(tpLp);
+        btnTogglePlate.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean next = !carCatalog.isHomePlateVisible();
+                carCatalog.setHomePlateVisible(next);
+                applySelectedCar();
+                Toast.makeText(MainActivity.this,
+                        next ? "Placa exibida no carro da Tela Principal!" : "Placa ocultada no carro da Tela Principal!",
+                        Toast.LENGTH_SHORT).show();
+                if (dlgRef[0] != null) dlgRef[0].dismiss();
+            }
+        });
+        quickPlateRow.addView(btnTogglePlate);
+        quickColorCard.addView(quickPlateRow);
+
         container.addView(quickColorCard);
 
         Button btnSearchOnline = makeTileBtn("Buscar Foto de Carro na Internet (Garagem)", palette.accent, (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")));

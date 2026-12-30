@@ -44,7 +44,25 @@ public class CarCatalog {
     private static final String PREFS = "regiscar_car_prefs";
     private static final String KEY_CAR_ID = "selected_car_id";
     private static final String KEY_CAR_COLOR_PREFIX = "paint_color_";
+    private static final String KEY_HOME_PLATE_VISIBLE = "home_plate_visible";
+    private static final String KEY_PLATE_X_PREFIX = "plate_cx_";
+    private static final String KEY_PLATE_Y_PREFIX = "plate_cy_";
+    private static final String KEY_PLATE_SCALE_PREFIX = "plate_sc_";
     public static final String DEFAULT_CAR_ID = "honda_fit_2007_prata";
+
+    public static class PlatePlacement {
+        public final float cx;
+        public final float cy;
+        public final float scale;
+        public final boolean isCustom;
+
+        public PlatePlacement(float cx, float cy, float scale, boolean isCustom) {
+            this.cx = cx;
+            this.cy = cy;
+            this.scale = scale;
+            this.isCustom = isCustom;
+        }
+    }
 
     private static final LruCache<String, Bitmap> RECOLOR_CACHE = new LruCache<String, Bitmap>(6);
 
@@ -136,6 +154,13 @@ public class CarCatalog {
                 "Hyundai New Tucson 2018 Prata",
                 "SUV Médio • Geração TL • Prata Metálico",
                 R.drawable.car_hyundai_new_tucson_2018_prata,
+                null
+        ));
+        list.add(new CarModel(
+                "vw_polo_comfortline_2018_preto",
+                "VW Polo Comfortline 2018 Preto",
+                "Hatchback • 200 TSI Comfortline • Preto Ninja",
+                R.drawable.car_vw_polo_2018_preto,
                 null
         ));
         list.add(new CarModel(
@@ -444,6 +469,72 @@ public class CarCatalog {
     public String getCarColorDisplayName(CarModel model) {
         String cid = getCarColorId(model);
         return CarPaintRecolorer.getColorById(cid).name;
+    }
+
+    public boolean isHomePlateVisible() {
+        return prefs.getBoolean(KEY_HOME_PLATE_VISIBLE, true);
+    }
+
+    public void setHomePlateVisible(boolean visible) {
+        prefs.edit().putBoolean(KEY_HOME_PLATE_VISIBLE, visible).apply();
+    }
+
+    public static PlatePlacement getDefaultPlatePlacement(String carId) {
+        String id = carId == null ? "" : carId.toLowerCase(java.util.Locale.US);
+        if (id.contains("vw_polo") || id.contains("polo_comfortline")) {
+            // VW Polo Mk6: plate sits inside the lower rear bumper recess (below VW emblem)
+            return new PlatePlacement(0.500f, 0.721f, 1.18f, false);
+        }
+        if (id.contains("honda_fit")) {
+            return new PlatePlacement(0.500f, 0.614f, 1.00f, false);
+        }
+        if (id.contains("strada") || id.contains("saveiro") || id.contains("hilux")
+                || id.contains("toro") || id.contains("s10") || id.contains("ranger")
+                || id.contains("rampage") || id.contains("montana") || id.contains("triton")) {
+            return new PlatePlacement(0.500f, 0.650f, 1.00f, false);
+        }
+        if (id.contains("onix") || id.contains("hb20") || id.contains("argo")
+                || id.contains("mobi") || id.contains("kwid") || id.contains("pulse")
+                || id.contains("fastback") || id.contains("nivus") || id.contains("tcross")
+                || id.contains("tera") || id.contains("tracker") || id.contains("kicks")
+                || id.contains("dolphin") || id.contains("c3") || id.contains("208")
+                || id.contains("2008") || id.contains("kardian") || id.contains("basalt")) {
+            return new PlatePlacement(0.500f, 0.708f, 1.08f, false);
+        }
+        return new PlatePlacement(0.500f, 0.618f, 1.00f, false);
+    }
+
+    public PlatePlacement getPlatePlacement(String carId) {
+        PlatePlacement def = getDefaultPlatePlacement(carId);
+        if (carId == null || carId.isEmpty()) return def;
+        if (!prefs.contains(KEY_PLATE_X_PREFIX + carId) && !prefs.contains(KEY_PLATE_Y_PREFIX + carId)) {
+            return def;
+        }
+        float cx = prefs.getFloat(KEY_PLATE_X_PREFIX + carId, def.cx);
+        float cy = prefs.getFloat(KEY_PLATE_Y_PREFIX + carId, def.cy);
+        float sc = prefs.getFloat(KEY_PLATE_SCALE_PREFIX + carId, def.scale);
+        return new PlatePlacement(cx, cy, sc, true);
+    }
+
+    public void savePlatePlacement(String carId, float cx, float cy, float scale) {
+        if (carId == null || carId.isEmpty()) return;
+        float clampedX = Math.max(0.15f, Math.min(0.85f, cx));
+        float clampedY = Math.max(0.35f, Math.min(0.88f, cy));
+        float clampedS = Math.max(0.55f, Math.min(1.75f, scale));
+        prefs.edit()
+                .putFloat(KEY_PLATE_X_PREFIX + carId, clampedX)
+                .putFloat(KEY_PLATE_Y_PREFIX + carId, clampedY)
+                .putFloat(KEY_PLATE_SCALE_PREFIX + carId, clampedS)
+                .apply();
+    }
+
+    public void resetPlatePlacement(String carId) {
+        if (carId == null || carId.isEmpty()) return;
+        prefs.edit()
+                .remove(KEY_PLATE_X_PREFIX + carId)
+                .remove(KEY_PLATE_Y_PREFIX + carId)
+                .remove(KEY_PLATE_SCALE_PREFIX + carId)
+                .apply();
     }
 
     public CarModel getSelectedCar() {

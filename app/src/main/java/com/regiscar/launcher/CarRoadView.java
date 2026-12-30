@@ -12,14 +12,27 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.text.TextUtils;
+import android.view.MotionEvent;
 import android.view.View;
 import java.util.Locale;
 
 public class CarRoadView extends View {
+    public interface PlateDragListener {
+        void onPlatePositionChanged(float cx, float cy);
+    }
+
     private Bitmap carBitmap;
     private Bitmap plateBitmap;
     private String plateCarId = "";
     private String lastPlateKey = "";
+    private boolean plateVisible = true;
+    private float plateCx = 0.500f;
+    private float plateCy = 0.618f;
+    private float plateScale = 1.00f;
+    private boolean interactiveDragEnabled = false;
+    private PlateDragListener dragListener = null;
+    private float lastDrawLeft = 0f, lastDrawTop = 0f, lastDrawW = 1f, lastDrawH = 1f;
+    private final Paint guidePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int accentColor = Color.parseColor("#00E5FF");
     private int cardBgColor = Color.parseColor("#111722");
     private int speedKmh = 0;
@@ -47,6 +60,50 @@ public class CarRoadView extends View {
 
         dashPaint.setStyle(Paint.Style.STROKE);
         dashPaint.setStrokeCap(Paint.Cap.ROUND);
+
+        guidePaint.setStyle(Paint.Style.STROKE);
+        guidePaint.setStrokeWidth(2.5f * d);
+        guidePaint.setColor(Color.parseColor("#00E5FF"));
+    }
+
+    public void setPlateVisible(boolean visible) {
+        this.plateVisible = visible;
+        invalidate();
+    }
+
+    public void setPlatePlacement(float cx, float cy, float scale) {
+        this.plateCx = Math.max(0.15f, Math.min(0.85f, cx));
+        this.plateCy = Math.max(0.35f, Math.min(0.88f, cy));
+        this.plateScale = Math.max(0.55f, Math.min(1.75f, scale));
+        invalidate();
+    }
+
+    public void setInteractivePlateDrag(boolean enabled, PlateDragListener listener) {
+        this.interactiveDragEnabled = enabled;
+        this.dragListener = listener;
+        invalidate();
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (interactiveDragEnabled && lastDrawW > 1f && lastDrawH > 1f) {
+            int act = event.getAction();
+            if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE) {
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                float nx = (event.getX() - lastDrawLeft) / lastDrawW;
+                float ny = (event.getY() - lastDrawTop) / lastDrawH;
+                plateCx = Math.max(0.15f, Math.min(0.85f, nx));
+                plateCy = Math.max(0.35f, Math.min(0.88f, ny));
+                invalidate();
+                if (dragListener != null) dragListener.onPlatePositionChanged(plateCx, plateCy);
+                return true;
+            }
+            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                return true;
+            }
+        }
+        return super.onTouchEvent(event);
     }
 
     public void setCarBitmap(Bitmap bmp) {
@@ -231,28 +288,28 @@ public class CarRoadView extends View {
             float drawH = bh * scale;
             float left = (w - drawW) * 0.5f;
             float top = (h - drawH) * 0.62f; // anchor slightly lower so car stays fully visible
+            lastDrawLeft = left;
+            lastDrawTop = top;
+            lastDrawW = drawW;
+            lastDrawH = drawH;
             srcRect.set(0, 0, bw, bh);
             dstRect.set(left, top, left + drawW, top + drawH);
             canvas.drawBitmap(carBitmap, srcRect, dstRect, bmpPaint);
 
-            // 1B. Stamp user's real Brazilian license plate onto the rear plate recess of the car!
-            if (plateBitmap != null && !plateBitmap.isRecycled()) {
-                float px0 = 0.446f, px1 = 0.554f, py0 = 0.592f, py1 = 0.644f;
-                if (plateCarId.contains("honda_fit")) {
-                    px0 = 0.447f; px1 = 0.553f; py0 = 0.587f; py1 = 0.640f;
-                } else if (plateCarId.contains("strada") || plateCarId.contains("saveiro")
-                        || plateCarId.contains("hilux") || plateCarId.contains("toro")
-                        || plateCarId.contains("s10") || plateCarId.contains("ranger")
-                        || plateCarId.contains("rampage")) {
-                    px0 = 0.446f; px1 = 0.554f; py0 = 0.625f; py1 = 0.675f;
-                }
+            // 1B. Stamp user's real Brazilian license plate onto the configured rear position!
+            if (plateVisible && plateBitmap != null && !plateBitmap.isRecycled()) {
+                float hw = 0.054f * plateScale;
+                float hh = 0.026f * plateScale;
                 RectF plateRect = new RectF(
-                        left + drawW * px0,
-                        top + drawH * py0,
-                        left + drawW * px1,
-                        top + drawH * py1
+                        left + drawW * (plateCx - hw),
+                        top + drawH * (plateCy - hh),
+                        left + drawW * (plateCx + hw),
+                        top + drawH * (plateCy + hh)
                 );
                 canvas.drawBitmap(plateBitmap, null, plateRect, bmpPaint);
+                if (interactiveDragEnabled) {
+                    canvas.drawRoundRect(plateRect, 4f, 4f, guidePaint);
+                }
             }
         }
 

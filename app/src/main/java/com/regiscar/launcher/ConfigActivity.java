@@ -667,6 +667,52 @@ public class ConfigActivity extends Activity {
             }
         });
 
+        // License Plate Visibility & Per-Car Position Bar on Garage tab
+        LinearLayout plateBar = new LinearLayout(this);
+        plateBar.setOrientation(LinearLayout.HORIZONTAL);
+        plateBar.setGravity(Gravity.CENTER_VERTICAL);
+        plateBar.setPadding(dp(12), dp(8), dp(12), dp(8));
+        plateBar.setBackground(makeRounded(palette.bg, palette.cardStroke, 12, 1));
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pbLp.topMargin = dp(8);
+        plateBar.setLayoutParams(pbLp);
+
+        final CheckBox cbShowHomePlate = new CheckBox(this);
+        cbShowHomePlate.setText("Exibir placa no carro da Tela Principal");
+        cbShowHomePlate.setTextColor(palette.textPrimary);
+        cbShowHomePlate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cbShowHomePlate.setTypeface(null, Typeface.BOLD);
+        cbShowHomePlate.setChecked(carCatalog.isHomePlateVisible());
+        cbShowHomePlate.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f));
+        cbShowHomePlate.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                carCatalog.setHomePlateVisible(cbShowHomePlate.isChecked());
+                Toast.makeText(ConfigActivity.this,
+                        cbShowHomePlate.isChecked() ? "Placa ATIVADA no carro da Home!" : "Placa OCULTA no carro da Home!",
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+        plateBar.addView(cbShowHomePlate);
+
+        Button btnAdjustPlate = makeBtn("🔢 Ajustar Posição da Placa", palette.btnBg, palette.accent);
+        btnAdjustPlate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams apLp = new LinearLayout.LayoutParams(dp(230), dp(46));
+        apLp.leftMargin = dp(8);
+        btnAdjustPlate.setLayoutParams(apLp);
+        btnAdjustPlate.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                CarCatalog.CarModel active = carCatalog.getSelectedCar();
+                PlatePositionDialog.show(ConfigActivity.this, carCatalog, active, palette, new Runnable() {
+                    @Override public void run() {
+                        cbShowHomePlate.setChecked(carCatalog.isHomePlateVisible());
+                    }
+                });
+            }
+        });
+        plateBar.addView(btnAdjustPlate);
+        body.addView(plateBar);
+
         // Installed / Saved Garage section
         TextView sec = new TextView(this);
         sec.setText("CARROS NA SUA GARAGEM (TOQUE PARA USAR NA TELA PRINCIPAL)");
@@ -1037,6 +1083,18 @@ public class ConfigActivity extends Activity {
             }
         });
         form.addView(btnSave);
+
+        Button btnPlatePosVeh = makeBtn("🔢 Posição / Ocultar Placa no Carro da Home", palette.btnBg, palette.accent);
+        LinearLayout.LayoutParams ppvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        ppvLp.topMargin = dp(10);
+        btnPlatePosVeh.setLayoutParams(ppvLp);
+        btnPlatePosVeh.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View vw) {
+                CarCatalog.CarModel active = carCatalog.getSelectedCar();
+                PlatePositionDialog.show(ConfigActivity.this, carCatalog, active, palette, null);
+            }
+        });
+        form.addView(btnPlatePosVeh);
         body.addView(form);
 
         // ZERO-SERVER VEHICLE TRACKING & CAMERA REPORT CARD
