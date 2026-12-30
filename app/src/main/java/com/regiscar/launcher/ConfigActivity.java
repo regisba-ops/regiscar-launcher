@@ -2840,34 +2840,44 @@ public class ConfigActivity extends Activity {
         tSpeedo.setPadding(0, dp(14), 0, dp(8));
         body.addView(tSpeedo);
 
-        LinearLayout speedoRow = new LinearLayout(this);
-        speedoRow.setOrientation(LinearLayout.HORIZONTAL);
-        speedoRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
         final String[][] speedoOpts = new String[][]{
                 {SpeedometerView.STYLE_DIGITAL, "Digital Moderno"},
                 {SpeedometerView.STYLE_SPORT, "Esportivo RPM"},
-                {SpeedometerView.STYLE_ANALOG, "Analógico Clássico"}
+                {SpeedometerView.STYLE_ANALOG, "Analógico Clássico"},
+                {SpeedometerView.STYLE_NONE, "Sem velocímetro"}
         };
         String curSpeedo = themeConfig.getSpeedoStyle();
-        for (int i = 0; i < speedoOpts.length; i++) {
-            final String stId = speedoOpts[i][0];
-            boolean sel = stId.equals(curSpeedo);
-            Button b = makeBtn(speedoOpts[i][1], sel ? palette.accent : palette.btnBg,
-                    sel ? onAccentText : palette.textPrimary);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            if (i > 0) lp.leftMargin = dp(8);
-            b.setLayoutParams(lp);
-            b.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    themeConfig.setSpeedoStyle(stId);
-                    driverProfileManager.saveCurrentStateToActiveProfile();
-                    Toast.makeText(ConfigActivity.this, "Estilo do velocímetro salvo no perfil!", Toast.LENGTH_SHORT).show();
-                    selectTab(TAB_DRIVER_PROFILE);
-                }
-            });
-            speedoRow.addView(b);
+        for (int row = 0; row < 2; row++) {
+            LinearLayout speedoRow = new LinearLayout(this);
+            speedoRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+            if (row > 0) srLp.topMargin = dp(8);
+            speedoRow.setLayoutParams(srLp);
+            for (int col = 0; col < 2; col++) {
+                int idx = row * 2 + col;
+                final String stId = speedoOpts[idx][0];
+                final String stLabel = speedoOpts[idx][1];
+                boolean sel = stId.equals(curSpeedo);
+                Button b = makeBtn(stLabel, sel ? palette.accent : palette.btnBg,
+                        sel ? onAccentText : palette.textPrimary);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (col > 0) lp.leftMargin = dp(8);
+                b.setLayoutParams(lp);
+                b.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        themeConfig.setSpeedoStyle(stId);
+                        driverProfileManager.saveCurrentStateToActiveProfile();
+                        String msg = SpeedometerView.STYLE_NONE.equals(stId)
+                                ? "Velocímetro ocultado neste perfil!"
+                                : ("Velocímetro salvo no perfil: " + stLabel);
+                        Toast.makeText(ConfigActivity.this, msg, Toast.LENGTH_SHORT).show();
+                        selectTab(TAB_DRIVER_PROFILE);
+                    }
+                });
+                speedoRow.addView(b);
+            }
+            body.addView(speedoRow);
         }
-        body.addView(speedoRow);
 
         // 5. WALLPAPER (PRESETS + BUILT-IN INTERNAL/SD/USB IMAGE BROWSER!)
         TextView tWall = new TextView(this);

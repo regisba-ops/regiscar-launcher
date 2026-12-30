@@ -13,6 +13,7 @@ public class SpeedometerView extends View {
     public static final String STYLE_DIGITAL = "digital";
     public static final String STYLE_SPORT = "sport";
     public static final String STYLE_ANALOG = "analog";
+    public static final String STYLE_NONE = "none";
 
     private int speedKmh = 0;
     private int obdRpm = -1; // >= 0 when ELM327 OBD2 is connected
@@ -35,6 +36,7 @@ public class SpeedometerView extends View {
 
     public void setStyle(String style) {
         this.style = (style == null || style.isEmpty()) ? STYLE_DIGITAL : style;
+        setVisibility(STYLE_NONE.equals(this.style) ? GONE : VISIBLE);
         invalidate();
     }
 
@@ -66,6 +68,8 @@ public class SpeedometerView extends View {
         int w = getWidth();
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
+
+        if (STYLE_NONE.equals(style)) return;
 
         float d = getResources().getDisplayMetrics().density;
 

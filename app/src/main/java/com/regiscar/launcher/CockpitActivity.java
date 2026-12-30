@@ -499,8 +499,9 @@ public class CockpitActivity extends Activity {
         centerStage.addView(tvLimitBanner);
 
         // Car badge at bottom
+        boolean hideSpeedo = themeConfig != null && SpeedometerView.STYLE_NONE.equals(themeConfig.getSpeedoStyle());
         TextView tvCarBadge = new TextView(this);
-        tvCarBadge.setText(selectedCar.name + "  •  Toque no velocímetro para mudar o estilo");
+        tvCarBadge.setText(hideSpeedo ? selectedCar.name : (selectedCar.name + "  •  Toque no velocímetro para mudar o estilo"));
         tvCarBadge.setTextColor(Color.WHITE);
         tvCarBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         tvCarBadge.setTypeface(null, Typeface.BOLD);

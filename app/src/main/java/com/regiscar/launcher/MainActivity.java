@@ -3048,8 +3048,9 @@ public class MainActivity extends Activity {
 
         String mode = mediaSlots.getLeftMode();
 
+        boolean hideSpeedo = themeConfig != null && SpeedometerView.STYLE_NONE.equals(themeConfig.getSpeedoStyle());
         if (MediaSlotConfig.LEFT_CAR.equals(mode)) {
-            if (tvLeftHeaderTitle != null) tvLeftHeaderTitle.setText("VELOCÍMETRO & GPS");
+            if (tvLeftHeaderTitle != null) tvLeftHeaderTitle.setText(hideSpeedo ? "VEÍCULO & GPS" : "VELOCÍMETRO & GPS");
             if (tvLeftHeaderBtn != null) tvLeftHeaderBtn.setText("Trocar Carro");
 
             leftContentFrame.setBackground(null);
@@ -3196,6 +3197,7 @@ public class MainActivity extends Activity {
         // Floating compact speed pill in top-left corner over the live map
         tvNavSpeedBadge = new TextView(this);
         tvNavSpeedBadge.setText(curSpeedKmh + " km/h");
+        if (hideSpeedo) tvNavSpeedBadge.setVisibility(View.GONE);
         tvNavSpeedBadge.setTextColor(palette.accent);
         tvNavSpeedBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tvNavSpeedBadge.setTypeface(null, Typeface.BOLD);
