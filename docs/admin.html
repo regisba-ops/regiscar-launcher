@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>REGISCAR Admin — Painel Administrativo</title>
   <meta name="robots" content="noindex, nofollow" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     :root {
       --bg: #060a11;
@@ -114,6 +115,73 @@
       background: #04070d; border: 1px solid var(--stroke); border-radius: 10px;
       padding: 10px; overflow-x: auto; font-size: 12px; color: #b8d3f2; margin-top: 8px;
     }
+
+    /* Admin Tabs & Radar Moderation Map */
+    .admin-tabs {
+      display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap;
+    }
+    .admin-tab-btn {
+      flex: 1; min-width: 220px; padding: 14px 18px; border-radius: 14px;
+      border: 1px solid var(--stroke); background: var(--card); color: var(--txt2);
+      font-weight: 800; font-size: 14px; cursor: pointer; text-align: center;
+      transition: all .15s;
+    }
+    .admin-tab-btn.active {
+      background: linear-gradient(135deg, rgba(0,212,255,.18), rgba(46,229,157,.14));
+      border-color: var(--accent); color: var(--txt);
+    }
+    .admin-pane { display: none; }
+    .admin-pane.active { display: block; }
+
+    #radarModMap {
+      width: 100%; height: 420px; border-radius: 14px;
+      border: 1px solid var(--stroke); background: #0a1220; margin-bottom: 14px;
+    }
+    .r19-pin {
+      width: 34px; height: 34px; border-radius: 50%; background: #ffffff;
+      border: 4px solid #e51a22; color: #111318; font-weight: 900; font-size: 12px;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 3px 10px rgba(0,0,0,.6); position: relative;
+    }
+    .r19-pin.verified::after {
+      content: "✓"; position: absolute; top: -6px; right: -6px;
+      width: 16px; height: 16px; border-radius: 50%; background: #2ee59d; color: #05160e;
+      font-size: 10px; font-weight: 900; display: flex; align-items: center; justify-content: center;
+      border: 1.5px solid #fff;
+    }
+    .radar-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      background: var(--bg2); border: 1px solid var(--stroke); border-radius: 13px;
+      padding: 12px 14px; margin-bottom: 9px;
+    }
+    .radar-row.verified { border-color: rgba(46,229,157,.42); }
+    .radar-left { display: flex; align-items: center; gap: 12px; min-width: 240px; flex: 1; }
+    .r19-mini {
+      width: 42px; height: 42px; border-radius: 50%; background: #fff;
+      border: 4.5px solid #e51a22; color: #111318; font-weight: 900; font-size: 14px;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .radar-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .pick-banner {
+      display: none; background: rgba(0,212,255,.15); border: 1px dashed var(--accent);
+      color: var(--accent); border-radius: 12px; padding: 10px 14px; margin-bottom: 10px;
+      font-size: 13px; font-weight: 700; text-align: center;
+    }
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; z-index: 90;
+      background: rgba(0,0,0,.76); backdrop-filter: blur(4px);
+      align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      background: var(--card); border: 1px solid var(--accent); border-radius: 18px;
+      padding: 20px; width: 100%; max-width: 440px;
+    }
+    .modal-card label { display: block; font-size: 12px; font-weight: 700; color: var(--txt2); margin: 10px 0 5px; }
+    .modal-card input, .modal-card select {
+      width: 100%; padding: 11px 12px; border-radius: 11px; border: 1px solid var(--stroke);
+      background: var(--bg2); color: var(--txt); font-size: 14px;
+    }
   </style>
 </head>
 <body>
@@ -179,6 +247,10 @@
     },
     "pairing": {
       "$code": { ".read": true, ".write": true }
+    },
+    "community_radars": {
+      ".read": true,
+      ".write": "auth != null"
     }
   }
 }</pre>
@@ -198,26 +270,123 @@
           <div id="kpiOnline" class="kpi-v" style="color:var(--green);">0</div>
         </div>
         <div class="kpi">
+          <div class="kpi-k">🚨 Radares Colaborativos</div>
+          <div id="kpiRadars" class="kpi-v" style="color:var(--red);">0</div>
+        </div>
+        <div class="kpi">
           <div class="kpi-k">📱 Versões em Uso</div>
           <div id="kpiVersions" class="kpi-v" style="font-size:15px; color:var(--amber); margin-top:10px;">—</div>
         </div>
       </div>
 
-      <div class="toolbar">
-        <input id="searchBox" placeholder="Filtrar por nome, e-mail, modelo do carro, placa ou versão..." oninput="renderUsers()" />
-        <select id="filterStatus" onchange="renderUsers()">
-          <option value="all">Todas as contas</option>
-          <option value="online">Somente online agora</option>
-          <option value="admins">Somente administradores</option>
-        </select>
-        <button class="btn sm amber" onclick="exportCsv()">⬇ Exportar CSV</button>
+      <!-- Abas do Painel Administrativo -->
+      <div class="admin-tabs">
+        <button class="admin-tab-btn active" onclick="openAdminTab('users', this)">👥 Contas &amp; Veículos</button>
+        <button class="admin-tab-btn" onclick="openAdminTab('radars', this)">🚨 Mapa de Radares Colaborativos (<span id="tabRadarCount">0</span>)</button>
       </div>
 
-      <div id="usersList">
-        <div class="card"><p class="muted">Carregando contas registradas...</p></div>
+      <!-- ABA 1: CONTAS & VEÍCULOS -->
+      <div id="pane-users" class="admin-pane active">
+        <div class="toolbar">
+          <input id="searchBox" placeholder="Filtrar por nome, e-mail, modelo do carro, placa ou versão..." oninput="renderUsers()" />
+          <select id="filterStatus" onchange="renderUsers()">
+            <option value="all">Todas as contas</option>
+            <option value="online">Somente online agora</option>
+            <option value="admins">Somente administradores</option>
+          </select>
+          <button class="btn sm amber" onclick="exportCsv()">⬇ Exportar CSV</button>
+        </div>
+
+        <div id="usersList">
+          <div class="card"><p class="muted">Carregando contas registradas...</p></div>
+        </div>
+      </div>
+
+      <!-- ABA 2: MAPA & MODERAÇÃO DE RADARES COLABORATIVOS -->
+      <div id="pane-radars" class="admin-pane">
+        <div class="card">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+            <div>
+              <h2 style="font-size:17px; color:var(--accent);">🗺 Mapa Interativo de Radares &amp; Lombadas Colaborativos</h2>
+              <p class="muted" style="font-size:12px;">Valide, edite velocidade/tipo, remova pontos falsos ou adicione radares oficiais clicando no mapa — sincronizado em tempo real com todas as centrais REGISCAR!</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button id="btnAddRadarMap" class="btn sm primary" onclick="toggleAddRadarOnMap()">➕ Adicionar Radar no Mapa</button>
+              <button class="btn sm amber" onclick="exportRadarsMapaRadarTxt()">⬇ Exportar MapaRadar (.txt)</button>
+            </div>
+          </div>
+
+          <div id="radarPickBanner" class="pick-banner">
+            📍 Modo criação ativo: clique em qualquer ponto do mapa abaixo para cadastrar um novo radar ou lombada eletrônica verificado!
+          </div>
+
+          <div id="radarModMap"></div>
+
+          <div class="toolbar" style="margin-bottom:10px;">
+            <input id="radarSearchBox" placeholder="Buscar por tipo, velocidade, autor ou coordenadas..." oninput="renderRadarsModeration()" />
+            <select id="radarFilterSelect" onchange="renderRadarsModeration()">
+              <option value="all">Todos os pontos</option>
+              <option value="pending">⏳ Pendentes de validação</option>
+              <option value="verified">✓ Validados pelo Admin</option>
+              <option value="lombada">Lombadas Eletrônicas</option>
+              <option value="fixo">Radares Fixos</option>
+              <option value="semaforo">Semáforos c/ Radar</option>
+              <option value="movel">Radares Móveis / PRF</option>
+            </select>
+            <button class="btn sm" onclick="fitAllRadarsOnMap()">🎯 Enquadrar Todos</button>
+          </div>
+
+          <div id="radarsModList">
+            <p class="muted">Carregando radares colaborativos...</p>
+          </div>
+        </div>
       </div>
     </section>
   </main>
+
+  <!-- Modal de Edição / Adição de Radar -->
+  <div id="radarEditModal" class="modal-backdrop" onclick="if(event.target===this) closeRadarModal()">
+    <div class="modal-card">
+      <h2 id="radarModalTitle" style="font-size:18px; color:var(--accent); margin-bottom:6px;">✏ Editar Radar</h2>
+      <p id="radarModalCoords" class="muted" style="font-size:12px; margin-bottom:10px;"></p>
+
+      <label>Tipo de Alerta:</label>
+      <select id="radarEditType">
+        <option value="Radar Fixo">Radar Fixo</option>
+        <option value="Lombada Eletrônica">Lombada Eletrônica</option>
+        <option value="Semáforo c/ Radar">Semáforo c/ Radar</option>
+        <option value="Radar Móvel">Radar Móvel</option>
+        <option value="Polícia Rodoviária">Polícia Rodoviária</option>
+        <option value="Lombada Física">Lombada Física</option>
+      </select>
+
+      <label>Limite de Velocidade (km/h):</label>
+      <select id="radarEditLimit">
+        <option value="30">30 km/h</option>
+        <option value="40">40 km/h</option>
+        <option value="50">50 km/h</option>
+        <option value="60">60 km/h</option>
+        <option value="70">70 km/h</option>
+        <option value="80">80 km/h</option>
+        <option value="90">90 km/h</option>
+        <option value="100">100 km/h</option>
+        <option value="110">110 km/h</option>
+        <option value="120">120 km/h</option>
+      </select>
+
+      <label style="display:flex; align-items:center; gap:8px; margin-top:12px; color:var(--green); cursor:pointer;">
+        <input id="radarEditVerified" type="checkbox" style="width:auto;" checked />
+        Marcar como ✓ Validado pelo Administrador
+      </label>
+
+      <div style="display:flex; gap:10px; margin-top:16px;">
+        <button class="btn primary" style="flex:1;" onclick="saveRadarModal()">✓ Salvar Alterações</button>
+        <button class="btn" onclick="closeRadarModal()">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
@@ -231,6 +400,13 @@
     let isSuperAdmin = false;
     let allUsersObj = {};
     let adminsMap = {};
+    let communityRadarsObj = {};
+    let radarMap = null;
+    let radarMarkersLayer = null;
+    let radarMarkerById = {};
+    let addRadarPickMode = false;
+    let editingRadarId = null;
+    let editingRadarCoords = null;
 
     function esc(s) {
       return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
@@ -341,6 +517,275 @@
         document.getElementById('usersList').innerHTML =
           '<div class="card"><p class="muted" style="color:var(--amber);">Aguardando atualização das Regras no Firebase Console (instrução acima).</p></div>';
       });
+
+      fbDb.ref('community_radars').on('value', snap => {
+        communityRadarsObj = snap.val() || {};
+        renderRadarsModeration();
+      }, () => {});
+    }
+
+    function openAdminTab(tab, btn) {
+      document.querySelectorAll('.admin-tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.admin-pane').forEach(p => p.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      const pane = document.getElementById('pane-' + tab);
+      if (pane) pane.classList.add('active');
+      if (tab === 'radars') {
+        initRadarMapIfNeeded();
+        setTimeout(() => {
+          if (radarMap) radarMap.invalidateSize();
+          renderRadarsModeration();
+          fitAllRadarsOnMap();
+        }, 120);
+      }
+    }
+
+    function initRadarMapIfNeeded() {
+      if (radarMap) return;
+      radarMap = L.map('radarModMap').setView([-15.79, -47.88], 4);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19, attribution: '© OpenStreetMap'
+      }).addTo(radarMap);
+      radarMarkersLayer = L.layerGroup().addTo(radarMap);
+      radarMap.on('click', function(e) {
+        if (!addRadarPickMode || !e || !e.latlng) return;
+        toggleAddRadarOnMap(false);
+        openNewRadarModal(Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6)));
+      });
+    }
+
+    function toggleAddRadarOnMap(force) {
+      addRadarPickMode = (typeof force === 'boolean') ? force : !addRadarPickMode;
+      const banner = document.getElementById('radarPickBanner');
+      const btn = document.getElementById('btnAddRadarMap');
+      if (banner) banner.style.display = addRadarPickMode ? 'block' : 'none';
+      if (btn) {
+        btn.textContent = addRadarPickMode ? '✕ Cancelar Marcação' : '➕ Adicionar Radar no Mapa';
+        btn.className = addRadarPickMode ? 'btn sm danger' : 'btn sm primary';
+      }
+    }
+
+    function getFilteredRadarsList() {
+      const q = (document.getElementById('radarSearchBox') ? document.getElementById('radarSearchBox').value : '').trim().toLowerCase();
+      const flt = document.getElementById('radarFilterSelect') ? document.getElementById('radarFilterSelect').value : 'all';
+      const arr = Object.keys(communityRadarsObj || {}).map(id => Object.assign({ _id: id }, communityRadarsObj[id])).filter(r => r && isFinite(r.lat) && isFinite(r.lon));
+      arr.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+
+      return arr.filter(r => {
+        const typeLow = String(r.type || 'Radar Fixo').toLowerCase();
+        if (flt === 'pending' && r.verified) return false;
+        if (flt === 'verified' && !r.verified) return false;
+        if (flt === 'lombada' && !typeLow.includes('lombada')) return false;
+        if (flt === 'fixo' && !typeLow.includes('fixo')) return false;
+        if (flt === 'semaforo' && !typeLow.includes('semáforo') && !typeLow.includes('semaforo')) return false;
+        if (flt === 'movel' && !typeLow.includes('móvel') && !typeLow.includes('movel') && !typeLow.includes('polícia') && !typeLow.includes('policia')) return false;
+        if (q) {
+          const blob = [r._id, r.type, r.limit, r.by, r.lat, r.lon].join(' ').toLowerCase();
+          if (!blob.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderRadarsModeration() {
+      const allCount = Object.keys(communityRadarsObj || {}).length;
+      const kpiR = document.getElementById('kpiRadars');
+      const tabR = document.getElementById('tabRadarCount');
+      if (kpiR) kpiR.textContent = allCount;
+      if (tabR) tabR.textContent = allCount;
+
+      const list = getFilteredRadarsList();
+      const box = document.getElementById('radarsModList');
+      if (radarMap && radarMarkersLayer) {
+        radarMarkersLayer.clearLayers();
+        radarMarkerById = {};
+        list.forEach(r => {
+          const icon = L.divIcon({
+            className: '',
+            html: '<div class="r19-pin' + (r.verified ? ' verified' : '') + '">' + esc(r.limit || 60) + '</div>',
+            iconSize: [34, 34],
+            iconAnchor: [17, 17]
+          });
+          const safeId = esc(r._id).replace(/'/g, "\\'");
+          const popupHtml = '<div style="min-width:190px; color:#111;">'
+            + '<b>🚨 ' + esc(r.type || 'Radar Fixo') + ' — ' + esc(r.limit || 60) + ' km/h</b><br/>'
+            + '<small>Por: ' + esc(r.by || 'Motorista') + ' • ' + formatDate(r.ts) + '</small><br/>'
+            + '<small>' + Number(r.lat).toFixed(5) + ', ' + Number(r.lon).toFixed(5) + '</small><br/>'
+            + '<div style="margin-top:6px; display:flex; gap:5px; flex-wrap:wrap;">'
+            + (!r.verified ? ('<button onclick="verifyRadar(\'' + safeId + '\', true)" style="padding:4px 8px; border:none; border-radius:6px; background:#16a34a; color:#fff; font-weight:700; cursor:pointer;">✓ Validar</button>') : '<span style="color:#16a34a; font-weight:700;">✓ Validado</span>')
+            + '<button onclick="openEditRadarModal(\'' + safeId + '\')" style="padding:4px 8px; border:none; border-radius:6px; background:#0284c7; color:#fff; font-weight:700; cursor:pointer;">✏ Editar</button>'
+            + '<button onclick="deleteRadar(\'' + safeId + '\')" style="padding:4px 8px; border:none; border-radius:6px; background:#dc2626; color:#fff; font-weight:700; cursor:pointer;">🗑 Excluir</button>'
+            + '</div></div>';
+          const m = L.marker([Number(r.lat), Number(r.lon)], { icon: icon }).bindPopup(popupHtml).addTo(radarMarkersLayer);
+          radarMarkerById[r._id] = m;
+        });
+      }
+
+      if (!box) return;
+      if (!list.length) {
+        box.innerHTML = '<p class="muted">Nenhum radar colaborativo encontrado para este filtro. Motoristas que marcarem pontos na central REGISCAR (ou pontos criados pelo botão "➕ Adicionar Radar no Mapa") aparecerão aqui em tempo real.</p>';
+        return;
+      }
+
+      box.innerHTML = list.map(r => {
+        const safeId = esc(r._id).replace(/'/g, "\\'");
+        return '<div class="radar-row' + (r.verified ? ' verified' : '') + '">'
+          + '<div class="radar-left">'
+          + '<div class="r19-mini">' + esc(r.limit || 60) + '</div>'
+          + '<div>'
+          + '<b>' + esc(r.type || 'Radar Fixo') + ' • ' + esc(r.limit || 60) + ' km/h</b> '
+          + (r.verified ? '<span class="badge on">✓ VALIDADO</span>' : '<span class="badge adm">⏳ PENDENTE</span>')
+          + '<div class="muted" style="font-size:12px;">Enviado por: <b>' + esc(r.by || 'Motorista REGISCAR') + '</b> • ' + formatDate(r.ts) + '</div>'
+          + '<div class="muted" style="font-size:11px;">GPS: ' + Number(r.lat).toFixed(5) + ', ' + Number(r.lon).toFixed(5)
+          + (r.verifiedBy ? (' • Validado por ' + esc(r.verifiedBy)) : '') + '</div>'
+          + '</div>'
+          + '</div>'
+          + '<div class="radar-actions">'
+          + '<button class="btn sm" onclick="focusRadarOnMap(\'' + safeId + '\')">🗺 Mapa</button>'
+          + (r.verified
+              ? '<button class="btn sm" onclick="verifyRadar(\'' + safeId + '\', false)">↺ Pendente</button>'
+              : '<button class="btn sm primary" onclick="verifyRadar(\'' + safeId + '\', true)">✓ Validar</button>')
+          + '<button class="btn sm amber" onclick="openEditRadarModal(\'' + safeId + '\')">✏ Editar</button>'
+          + '<button class="btn sm danger" onclick="deleteRadar(\'' + safeId + '\')">🗑 Remover</button>'
+          + '</div>'
+          + '</div>';
+      }).join('');
+    }
+
+    function fitAllRadarsOnMap() {
+      if (!radarMap) return;
+      const list = getFilteredRadarsList();
+      if (!list.length) return;
+      if (list.length === 1) {
+        radarMap.setView([Number(list[0].lat), Number(list[0].lon)], 15);
+        return;
+      }
+      const bounds = L.latLngBounds(list.map(r => [Number(r.lat), Number(r.lon)]));
+      radarMap.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+    }
+
+    function focusRadarOnMap(id) {
+      const r = communityRadarsObj[id];
+      if (!r || !radarMap) return;
+      radarMap.setView([Number(r.lat), Number(r.lon)], 16);
+      const m = radarMarkerById[id];
+      if (m) m.openPopup();
+      const mapEl = document.getElementById('radarModMap');
+      if (mapEl && mapEl.scrollIntoView) mapEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    async function verifyRadar(id, verified) {
+      try {
+        await fbDb.ref('community_radars/' + id).update({
+          verified: !!verified,
+          verifiedBy: verified ? currentUser.email : null,
+          verifiedAt: verified ? Date.now() : null
+        });
+      } catch (e) {
+        document.getElementById('permAlert').style.display = 'block';
+        alert('Erro ao validar radar: ' + (e.message || e));
+      }
+    }
+
+    async function deleteRadar(id) {
+      const r = communityRadarsObj[id];
+      const lbl = r ? ((r.type || 'Radar') + ' de ' + (r.limit || 60) + ' km/h') : id;
+      if (!confirm('Remover permanentemente "' + lbl + '" da Rede Colaborativa REGISCAR?')) return;
+      try {
+        await fbDb.ref('community_radars/' + id).remove();
+      } catch (e) {
+        document.getElementById('permAlert').style.display = 'block';
+        alert('Erro ao remover radar: ' + (e.message || e));
+      }
+    }
+
+    function openEditRadarModal(id) {
+      const r = communityRadarsObj[id];
+      if (!r) return;
+      editingRadarId = id;
+      editingRadarCoords = { lat: Number(r.lat), lon: Number(r.lon) };
+      document.getElementById('radarModalTitle').textContent = '✏ Editar Radar Colaborativo';
+      document.getElementById('radarModalCoords').textContent = 'Coordenadas: ' + editingRadarCoords.lat.toFixed(5) + ', ' + editingRadarCoords.lon.toFixed(5) + ' • Por: ' + (r.by || 'Motorista');
+      document.getElementById('radarEditType').value = r.type || 'Radar Fixo';
+      document.getElementById('radarEditLimit').value = String(r.limit || 60);
+      document.getElementById('radarEditVerified').checked = !!r.verified;
+      document.getElementById('radarEditModal').classList.add('open');
+    }
+
+    function openNewRadarModal(lat, lon) {
+      editingRadarId = null;
+      editingRadarCoords = { lat: lat, lon: lon };
+      document.getElementById('radarModalTitle').textContent = '➕ Cadastrar Radar Oficial no Mapa';
+      document.getElementById('radarModalCoords').textContent = 'Coordenadas escolhidas: ' + lat.toFixed(5) + ', ' + lon.toFixed(5);
+      document.getElementById('radarEditType').value = 'Radar Fixo';
+      document.getElementById('radarEditLimit').value = '60';
+      document.getElementById('radarEditVerified').checked = true;
+      document.getElementById('radarEditModal').classList.add('open');
+    }
+
+    function closeRadarModal() {
+      document.getElementById('radarEditModal').classList.remove('open');
+      editingRadarId = null;
+      editingRadarCoords = null;
+    }
+
+    async function saveRadarModal() {
+      if (!editingRadarCoords) return;
+      const type = document.getElementById('radarEditType').value;
+      const limit = Number(document.getElementById('radarEditLimit').value || 60);
+      const verified = document.getElementById('radarEditVerified').checked;
+      try {
+        if (editingRadarId) {
+          await fbDb.ref('community_radars/' + editingRadarId).update({
+            type: type,
+            limit: limit,
+            verified: verified,
+            verifiedBy: verified ? currentUser.email : null,
+            verifiedAt: verified ? Date.now() : null
+          });
+        } else {
+          const newId = 'adm_' + Date.now();
+          await fbDb.ref('community_radars/' + newId).set({
+            lat: editingRadarCoords.lat,
+            lon: editingRadarCoords.lon,
+            type: type,
+            limit: limit,
+            by: 'Admin REGISCAR (' + currentUser.email + ')',
+            ts: Date.now(),
+            verified: verified,
+            verifiedBy: verified ? currentUser.email : null,
+            verifiedAt: verified ? Date.now() : null
+          });
+        }
+        closeRadarModal();
+      } catch (e) {
+        document.getElementById('permAlert').style.display = 'block';
+        alert('Erro ao salvar radar: ' + (e.message || e));
+      }
+    }
+
+    function exportRadarsMapaRadarTxt() {
+      const list = getFilteredRadarsList();
+      if (!list.length) {
+        alert('Nenhum radar colaborativo para exportar.');
+        return;
+      }
+      const lines = ['X,Y,TYPE,SPEED,DirType,Direction'];
+      list.forEach(r => {
+        const tl = String(r.type || '').toLowerCase();
+        let code = 1;
+        if (tl.includes('semáforo') || tl.includes('semaforo')) code = 3;
+        else if (tl.includes('polícia') || tl.includes('policia')) code = 4;
+        else if (tl.includes('móvel') || tl.includes('movel')) code = 5;
+        else if (tl.includes('lombada eletr')) code = 6;
+        else if (tl.includes('lombada f')) code = 7;
+        lines.push([Number(r.lon).toFixed(6), Number(r.lat).toFixed(6), code, Number(r.limit || 60), 0, 0].join(','));
+      });
+      const blob = new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'radares_comunidade_regiscar.txt';
+      a.click();
     }
 
     async function toggleUserAdmin(uid, email, name, makeAdmin) {
