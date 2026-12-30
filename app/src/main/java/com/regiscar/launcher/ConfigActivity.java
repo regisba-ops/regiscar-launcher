@@ -311,15 +311,16 @@ public class ConfigActivity extends Activity {
             sidebarScroll.addView(sidebarMenu);
             leftCol.addView(sidebarScroll);
 
-            Button btnBack = makeBtn("← Voltar à Tela Principal", palette.btnBg, palette.textPrimary);
-            btnBack.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+            Button btnBack = makeBtn("← Tela Principal", palette.btnBg, palette.textPrimary);
+            btnBack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            btnBack.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
             btnBack.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { finish(); }
             });
             leftCol.addView(btnBack);
             root.addView(leftCol);
         } else {
-            // --- TOP HEADER + HORIZONTAL SCROLLABLE TABS (Vertical / Tesla) ---
+            // --- TOP HEADER + HORIZONTAL SCROLLABLE GROUPS (Vertical / Tesla — Drive-Safe XL!) ---
             LinearLayout topBox = new LinearLayout(this);
             topBox.setOrientation(LinearLayout.VERTICAL);
             topBox.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -333,16 +334,17 @@ public class ConfigActivity extends Activity {
             hdr.setOrientation(LinearLayout.HORIZONTAL);
             hdr.setGravity(Gravity.CENTER_VERTICAL);
             TextView brand = new TextView(this);
-            brand.setText("REGISCAR • CONFIGURAÇÕES");
+            brand.setText("REGISCAR • CONFIG.");
             brand.setTextColor(palette.accent);
-            brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
             brand.setTypeface(null, Typeface.BOLD);
             brand.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             hdr.addView(brand);
 
-            Button btnBack = makeBtn("← Tela Principal", palette.btnBg, palette.textPrimary);
-            btnBack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            btnBack.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)));
+            Button btnBack = makeBtn("← Voltar", palette.btnBg, palette.textPrimary);
+            btnBack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            btnBack.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
+            btnBack.setPadding(dp(16), 0, dp(16), 0);
             btnBack.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { finish(); }
             });
@@ -353,7 +355,7 @@ public class ConfigActivity extends Activity {
             tabScroll.setHorizontalScrollBarEnabled(false);
             LinearLayout.LayoutParams tslp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tslp.topMargin = dp(8);
+            tslp.topMargin = dp(10);
             tabScroll.setLayoutParams(tslp);
             sidebarMenu = new LinearLayout(this);
             sidebarMenu.setOrientation(LinearLayout.HORIZONTAL);
@@ -376,56 +378,127 @@ public class ConfigActivity extends Activity {
         setContentView(root);
     }
 
+    private int getConfigGroupForTab(int tab) {
+        if (tab == TAB_GARAGE || tab == TAB_VEHICLE) return 0;
+        if (tab == TAB_DRIVER_PROFILE) return 1;
+        if (tab == TAB_CLOUD) return 2;
+        if (tab == TAB_FUEL || tab == TAB_REPORTS || tab == TAB_MAINTENANCE || tab == TAB_OBD2) return 3;
+        return 4; // TAB_SYSTEM, TAB_UPDATES, TAB_COMMUNITY
+    }
+
     private void rebuildSidebar() {
         sidebarMenu.removeAllViews();
         boolean isPort = ScreenOrientationHelper.isPortrait(this);
-        final int[] tabIds = new int[]{
+        int activeGroup = getConfigGroupForTab(activeTab);
+
+        // DRIVE-SAFE 3.0: 5 GIANT grouped category buttons (60dp tall!) instead of 11 cramped mini-tabs!
+        final int[] groupDefaultTab = new int[]{
                 TAB_GARAGE,
                 TAB_DRIVER_PROFILE,
                 TAB_CLOUD,
-                TAB_VEHICLE,
                 TAB_FUEL,
-                TAB_REPORTS,
-                TAB_MAINTENANCE,
-                TAB_OBD2,
-                TAB_SYSTEM,
-                TAB_UPDATES,
-                TAB_COMMUNITY
+                TAB_SYSTEM
         };
-        final String[] items = new String[]{
-                "Garagem & Busca Online",
-                "Perfil do Motorista",
-                "☁ Conta & Portal Web",
-                "Meu Veículo",
-                "Abastecimentos",
-                "Trajetos & Relatórios",
-                "Manutenção Preventiva",
-                "OBD2 & Motor (ELM327)",
-                "Sistema & Recursos",
-                "Atualizações (GitHub)",
-                "Sugestões & Apoiadores"
+        final String[] groupLabels = new String[]{
+                "🚗 Garagem & Carro",
+                "👤 Motorista & Visual",
+                "☁ Conta & Rastreio",
+                "⛽ Bordo & Motor",
+                "⚙ Sistema & Apps"
         };
-        for (int i = 0; i < items.length; i++) {
-            final int tabIdx = tabIds[i];
-            boolean sel = (tabIdx == activeTab);
+        for (int i = 0; i < groupLabels.length; i++) {
+            final int targetTab = groupDefaultTab[i];
+            boolean sel = (i == activeGroup);
             TextView tv = new TextView(this);
-            tv.setText(items[i]);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tv.setText(groupLabels[i]);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 14 : 15);
             tv.setTypeface(null, Typeface.BOLD);
             tv.setGravity(Gravity.CENTER_VERTICAL);
-            tv.setPadding(dp(11), dp(8), dp(11), dp(8));
+            tv.setPadding(dp(14), dp(12), dp(14), dp(12));
             tv.setTextColor(sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
-            tv.setBackground(makeRounded(sel ? palette.accent : palette.btnBg, sel ? palette.accent : palette.cardStroke, 11, 1));
+            tv.setBackground(makeRounded(sel ? palette.accent : palette.btnBg, sel ? palette.accent : palette.cardStroke, 13, sel ? 2 : 1));
             LinearLayout.LayoutParams lp = isPort
-                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                    : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (isPort) { if (i > 0) lp.leftMargin = dp(6); }
-            else { if (i > 0) lp.topMargin = dp(5); }
+                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52))
+                    : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60));
+            if (isPort) { if (i > 0) lp.leftMargin = dp(8); }
+            else { if (i > 0) lp.topMargin = dp(9); }
             tv.setLayoutParams(lp);
             tv.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { selectTab(tabIdx); }
+                @Override public void onClick(View v) { selectTab(targetTab); }
             });
             sidebarMenu.addView(tv);
+        }
+    }
+
+    private void addDriveSafeSubTabsBar(LinearLayout body, int activeGroup) {
+        int[] subIds = null;
+        String[] subLabels = null;
+        if (activeGroup == 0) {
+            subIds = new int[]{TAB_GARAGE, TAB_VEHICLE};
+            subLabels = new String[]{"🚗 Garagem (58+ Carros)", "📋 Dados do Veículo"};
+        } else if (activeGroup == 3) {
+            subIds = new int[]{TAB_FUEL, TAB_REPORTS, TAB_MAINTENANCE, TAB_OBD2};
+            subLabels = new String[]{"⛽ Abastec.", "🛣 Trajetos", "🔧 Manut.", "🔌 OBD2"};
+        } else if (activeGroup == 4) {
+            subIds = new int[]{TAB_SYSTEM, TAB_UPDATES, TAB_COMMUNITY};
+            subLabels = new String[]{"📊 Sistema & RAM", "⬆ Atualizações", "💡 Sugestões & PIX"};
+        }
+        if (subIds == null) return;
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        blp.bottomMargin = dp(12);
+        bar.setLayoutParams(blp);
+
+        for (int i = 0; i < subIds.length; i++) {
+            final int tabId = subIds[i];
+            boolean sel = (tabId == activeTab);
+            Button b = makeBtn(subLabels[i],
+                    sel ? palette.accent : palette.btnBg,
+                    sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            b.setBackground(makeRounded(sel ? palette.accent : palette.btnBg, sel ? palette.accent : palette.cardStroke, 12, sel ? 2 : 1));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(8);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (activeTab != tabId) selectTab(tabId);
+                }
+            });
+            bar.addView(b);
+        }
+        body.addView(bar);
+    }
+
+    private void enforceDriveSafeConfigHeights(View v) {
+        if (v == null) return;
+        if (v instanceof Button) {
+            Button b = (Button) v;
+            b.setMinimumHeight(dp(50));
+            ViewGroup.LayoutParams lp = b.getLayoutParams();
+            if (lp != null && lp.height > 0 && lp.height < dp(50)) {
+                lp.height = dp(50);
+                b.setLayoutParams(lp);
+            }
+            if (b.getTextSize() < TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13.5f, getResources().getDisplayMetrics())) {
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            }
+        } else if (v instanceof EditText) {
+            EditText et = (EditText) v;
+            et.setMinimumHeight(dp(48));
+            ViewGroup.LayoutParams lp = et.getLayoutParams();
+            if (lp != null && lp.height > 0 && lp.height < dp(48)) {
+                lp.height = dp(48);
+                et.setLayoutParams(lp);
+            }
+        } else if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                enforceDriveSafeConfigHeights(vg.getChildAt(i));
+            }
         }
     }
 
@@ -445,6 +518,9 @@ public class ConfigActivity extends Activity {
         sv.addView(body);
         contentPane.addView(sv);
 
+        // Grouped Drive-Safe sub-tabs bar at top of content when category has multiple screens
+        addDriveSafeSubTabsBar(body, getConfigGroupForTab(tab));
+
         if (tab == TAB_GARAGE) buildGarageTab(body);
         else if (tab == TAB_DRIVER_PROFILE) buildDriverProfileTab(body);
         else if (tab == TAB_CLOUD) buildCloudAccountTab(body);
@@ -456,6 +532,9 @@ public class ConfigActivity extends Activity {
         else if (tab == TAB_SYSTEM) buildSystemTab(body);
         else if (tab == TAB_UPDATES) buildUpdatesTab(body);
         else buildCommunityTab(body);
+
+        // Ensure ALL buttons & inputs inside every config tab meet Drive-Safe 3.0 minimum touch size!
+        enforceDriveSafeConfigHeights(body);
 
         if (fontStyleManager != null) {
             fontStyleManager.applyToTree(getWindow().getDecorView(), palette != null && palette.isLight);
@@ -6276,11 +6355,11 @@ public class ConfigActivity extends Activity {
         et.setHint(hint);
         et.setHintTextColor(Color.parseColor("#6B7B94"));
         et.setTextColor(palette.textPrimary);
-        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         et.setSingleLine(true);
-        et.setPadding(dp(12), dp(8), dp(12), dp(8));
-        et.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 10, 1));
-        et.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        et.setPadding(dp(14), dp(10), dp(14), dp(10));
+        et.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 12, 1));
+        et.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
         return et;
     }
 
@@ -6295,9 +6374,11 @@ public class ConfigActivity extends Activity {
         b.setText(text);
         b.setAllCaps(false);
         b.setTextColor(fgColor);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         b.setTypeface(null, Typeface.BOLD);
-        b.setBackground(makeRounded(bgColor, palette.cardStroke, 10, 1));
+        b.setMinimumHeight(dp(50));
+        b.setPadding(dp(14), dp(6), dp(14), dp(6));
+        b.setBackground(makeRounded(bgColor, palette.cardStroke, 12, 1));
         return b;
     }
 
