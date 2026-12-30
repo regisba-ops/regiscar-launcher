@@ -299,7 +299,7 @@ public class RadarManager {
     }
 
     public boolean isVoiceAlertsEnabled() {
-        return prefs.getBoolean("voice_enabled", true);
+        return prefs.getBoolean("voice_enabled", false);
     }
 
     public void setVoiceAlertsEnabled(boolean enabled) {
@@ -658,10 +658,13 @@ public class RadarManager {
         try {
             int byteLen = pcm.length * 2;
             if (Build.VERSION.SDK_INT >= 21) {
+                // CRITICAL: Pure USAGE_MEDIA + CONTENT_TYPE_MUSIC with ZERO AudioFocus!
+                // On K4811/NWD Android 10 head units, USAGE_ASSISTANCE_SONIFICATION or TTS triggers
+                // CarAudio/Navi-Mix policy that pauses Spotify/Netflix/YouTube/Radio.
+                // Pure USAGE_MEDIA mixes directly inside AudioFlinger over any playing audio!
                 AudioAttributes attrs = new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .setLegacyStreamType(AudioManager.STREAM_MUSIC)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build();
                 AudioFormat fmt = new AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -674,15 +677,17 @@ public class RadarManager {
                         AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
                         byteLen, AudioTrack.MODE_STATIC);
             }
-            track.write(pcm, 0, pcm.length);
-            track.play();
-            long waitMs = (long) (pcm.length * 1000L / sampleRate) + 70L;
-            Thread.sleep(waitMs);
+            if (track.getState() == AudioTrack.STATE_INITIALIZED) {
+                track.write(pcm, 0, pcm.length);
+                track.play();
+                long waitMs = (long) (pcm.length * 1000L / sampleRate) + 70L;
+                Thread.sleep(waitMs);
+            }
         } catch (Throwable ignored) {
         } finally {
             try {
                 if (track != null) {
-                    track.stop();
+                    if (track.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) track.stop();
                     track.release();
                 }
             } catch (Throwable ignored) {}
