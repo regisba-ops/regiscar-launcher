@@ -592,19 +592,15 @@ public class RadarManager {
     }
 
     /**
-     * Pure PCM 16-bit AudioTrack beep synthesizer over STREAM_MUSIC with transient ducking!
-     * Solves silent ToneGenerator on K4811/NWD head units (even while FM Radio is playing)
-     * and provides exact per-category volume control (0-100%) and distinct sonic signatures.
+     * Pure PCM 16-bit AudioTrack beep synthesizer (non-intrusive mixing!).
+     * Never requests AudioFocus so FM Radio, MP3, Spotify and YouTube NEVER pause or duck!
+     * Provides exact per-category volume control (0-100%) and distinct sonic signatures.
      */
     private void playCategoryBeep(final int category, final int level, final int volumePct) {
         if (volumePct <= 0) return;
         audioBg.execute(new Runnable() {
             @Override public void run() {
-                AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
                 try {
-                    if (am != null) {
-                        am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
-                    }
                     float gain = Math.max(0.05f, Math.min(1.0f, volumePct / 100f));
                     int[][] pattern;
                     if (category == CAT_BUMP) {
@@ -626,12 +622,7 @@ public class RadarManager {
                         }
                     }
                     playPcmPattern(pattern, gain);
-                } catch (Throwable ignored) {
-                } finally {
-                    try {
-                        if (am != null) am.abandonAudioFocus(null);
-                    } catch (Throwable ignored) {}
-                }
+                } catch (Throwable ignored) {}
             }
         });
     }
@@ -668,8 +659,9 @@ public class RadarManager {
             int byteLen = pcm.length * 2;
             if (Build.VERSION.SDK_INT >= 21) {
                 AudioAttributes attrs = new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .setLegacyStreamType(AudioManager.STREAM_MUSIC)
                         .build();
                 AudioFormat fmt = new AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)

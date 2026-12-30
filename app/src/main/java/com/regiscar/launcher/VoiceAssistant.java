@@ -232,20 +232,10 @@ public class VoiceAssistant {
         } catch (Exception ignored) {}
     }
 
+    // Non-intrusive: never request AudioFocus so FM Radio, MP3, Spotify & YouTube never pause or lower volume!
     private void requestDuckFocus() {
-        try {
-            if (audioManager != null) {
-                audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC,
-                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
-            }
-        } catch (Exception ignored) {}
     }
 
     private void abandonDuckFocus() {
-        try {
-            if (audioManager != null) {
-                audioManager.abandonAudioFocus(null);
-            }
-        } catch (Exception ignored) {}
     }
 }
