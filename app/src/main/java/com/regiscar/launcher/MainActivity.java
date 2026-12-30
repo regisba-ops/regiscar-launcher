@@ -231,6 +231,8 @@ public class MainActivity extends Activity {
     private TextView tvLeftHeaderTitle, tvLeftHeaderBtn;
     private LinearLayout leftTabsRow, leftActionRow;
     private FrameLayout leftContentFrame;
+    private TurnSignalCameraManager turnSignalCamManager;
+    private TurnSignalCameraOverlayView homeTurnCamOverlay;
     private WebView navWebView;
     private TextView tvSpeedValue, tvSpeedUnit, tvCarNameBadge, tvNavSpeedBadge;
     private SpeedometerView speedoView;
@@ -697,6 +699,29 @@ public class MainActivity extends Activity {
             }
         });
 
+        turnSignalCamManager = new TurnSignalCameraManager(this, new TurnSignalCameraManager.Listener() {
+            @Override
+            public void onTurnSignalStateChanged(int signalMode) {
+                if (homeTurnCamOverlay == null) return;
+                if (signalMode == TurnSignalCameraManager.SIGNAL_LEFT) {
+                    homeTurnCamOverlay.setMode(TurnSignalCameraOverlayView.MODE_LEFT);
+                } else if (signalMode == TurnSignalCameraManager.SIGNAL_RIGHT) {
+                    homeTurnCamOverlay.setMode(TurnSignalCameraOverlayView.MODE_RIGHT);
+                } else if (signalMode == TurnSignalCameraManager.SIGNAL_HAZARD) {
+                    homeTurnCamOverlay.setMode(TurnSignalCameraOverlayView.MODE_SPLIT_HAZARD);
+                } else {
+                    homeTurnCamOverlay.setMode(TurnSignalCameraOverlayView.MODE_OFF);
+                }
+            }
+
+            @Override
+            public void onTurnSignalFrames(Bitmap leftBmp, Bitmap rightBmp, boolean liveVideo, String status) {
+                if (homeTurnCamOverlay != null) {
+                    homeTurnCamOverlay.updateFrames(leftBmp, rightBmp, liveVideo, status);
+                }
+            }
+        });
+
         buildDashboard();
         requestPermissionsIfNeeded();
         startGpsSpeedometer();
@@ -822,12 +847,14 @@ public class MainActivity extends Activity {
         uiHandler.removeCallbacks(valetReassertLockTask);
         refreshValetTopPill();
         syncValetLockOverlay();
+        if (turnSignalCamManager != null) turnSignalCamManager.start();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         mainActivityInForeground = false;
+        if (turnSignalCamManager != null) turnSignalCamManager.stop();
         uiHandler.removeCallbacks(clockTicker);
         if (carRoadView != null) carRoadView.setAnimating(false);
         if (audioEqualizerView != null) audioEqualizerView.stop();
@@ -1129,6 +1156,10 @@ public class MainActivity extends Activity {
         if (voiceCommandController != null) {
             voiceCommandController.release();
             voiceCommandController = null;
+        }
+        if (turnSignalCamManager != null) {
+            turnSignalCamManager.release();
+            turnSignalCamManager = null;
         }
         releaseNavWebView();
         releaseMiniVideoViews();
@@ -2191,13 +2222,30 @@ public class MainActivity extends Activity {
         rebuildLeftTabs();
 
         // Dynamic main area (Car on Highway OR Embedded Waze Live Map OR Embedded Google Maps)
-        leftContentFrame = new FrameLayout(this);
+        // Wrapped in leftSlotHost so TurnSignalCameraOverlayView sits cleanly on top of the car area
+        // and survives renderLeftCardSlot() rebuilds!
+        FrameLayout leftSlotHost = new FrameLayout(this);
         LinearLayout.LayoutParams rsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         rsLp.topMargin = dp(8);
         rsLp.bottomMargin = dp(8);
-        leftContentFrame.setLayoutParams(rsLp);
-        leftCard.addView(leftContentFrame);
+        leftSlotHost.setLayoutParams(rsLp);
+
+        leftContentFrame = new FrameLayout(this);
+        leftContentFrame.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        leftSlotHost.addView(leftContentFrame);
+
+        homeTurnCamOverlay = new TurnSignalCameraOverlayView(this);
+        homeTurnCamOverlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        homeTurnCamOverlay.setDismissListener(new TurnSignalCameraOverlayView.DismissListener() {
+            @Override public void onDismissRequested() {
+                if (turnSignalCamManager != null) turnSignalCamManager.dismissNow();
+            }
+        });
+        leftSlotHost.addView(homeTurnCamOverlay);
+        leftCard.addView(leftSlotHost);
 
         // Bottom action bar for Card 1
         leftActionRow = new LinearLayout(this);

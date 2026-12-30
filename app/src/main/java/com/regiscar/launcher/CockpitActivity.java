@@ -83,6 +83,9 @@ public class CockpitActivity extends Activity {
     private TextView tvTripDist, tvTripTime, tvTripAvg, tvTripMax, tvFuelEconomy;
     private TextView tvNowPlayingTitle, tvNowPlayingSub, tvVolLabel;
     private Button btnPlayPause, btnMute;
+    private TurnSignalCameraManager turnSignalCamManager;
+    private TurnSignalCameraOverlayView cockpitLeftCamOverlay;
+    private TurnSignalCameraOverlayView cockpitRightCamOverlay;
 
     private final Obd2Manager.Listener obdListener = new Obd2Manager.Listener() {
         @Override
@@ -151,6 +154,22 @@ public class CockpitActivity extends Activity {
         sessionStartMs = System.currentTimeMillis();
 
         obd2Manager.addListener(obdListener);
+        turnSignalCamManager = new TurnSignalCameraManager(this, new TurnSignalCameraManager.Listener() {
+            @Override
+            public void onTurnSignalStateChanged(int signalMode) {
+                applyCockpitTurnSignalMode(signalMode);
+            }
+
+            @Override
+            public void onTurnSignalFrames(Bitmap leftBmp, Bitmap rightBmp, boolean liveVideo, String status) {
+                if (cockpitLeftCamOverlay != null) {
+                    cockpitLeftCamOverlay.updateFrames(leftBmp, rightBmp, liveVideo, status);
+                }
+                if (cockpitRightCamOverlay != null) {
+                    cockpitRightCamOverlay.updateFrames(leftBmp, rightBmp, liveVideo, status);
+                }
+            }
+        });
         buildCockpitUi();
         startGps();
     }
@@ -160,10 +179,17 @@ public class CockpitActivity extends Activity {
         super.onResume();
         ui.removeCallbacks(ticker);
         ui.post(ticker);
-        if (carRoadView != null) carRoadView.setAnimating(true);
+        if (carRoadView != null) {
+            carRoadView.setAnimating(true);
+            if (carCatalog != null) {
+                CarCatalog.CarModel sel = carCatalog.getSelectedCar();
+                if (sel != null) applyLicensePlateToCockpitCar(sel.id);
+            }
+        }
         if (obd2Manager != null) updateObdUi(obd2Manager.getData());
         updateNowPlayingStrip();
         updateVolumeUi();
+        if (turnSignalCamManager != null) turnSignalCamManager.start();
     }
 
     @Override
@@ -171,11 +197,16 @@ public class CockpitActivity extends Activity {
         super.onPause();
         ui.removeCallbacks(ticker);
         if (carRoadView != null) carRoadView.setAnimating(false);
+        if (turnSignalCamManager != null) turnSignalCamManager.stop();
     }
 
     @Override
     protected void onDestroy() {
         ui.removeCallbacks(ticker);
+        if (turnSignalCamManager != null) {
+            turnSignalCamManager.release();
+            turnSignalCamManager = null;
+        }
         if (obd2Manager != null) obd2Manager.removeListener(obdListener);
         try { if (locationManager != null) locationManager.removeUpdates(gpsListener); } catch (Exception ignored) {}
         if (carBitmap != null && !carBitmap.isRecycled()) carBitmap.recycle();
@@ -293,11 +324,15 @@ public class CockpitActivity extends Activity {
         mrLp.bottomMargin = dp(10);
         mainRow.setLayoutParams(mrLp);
 
-        // --- PANEL 1: OBD2 TELEMETRY & GPS COMPASS ---
-        LinearLayout leftCol = makeCard();
-        leftCol.setLayoutParams(isPort
+        // --- PANEL 1: OBD2 TELEMETRY & GPS COMPASS (with Left Blind-Spot Turn-Signal Camera Overlay) ---
+        FrameLayout leftPanelWrap = new FrameLayout(this);
+        leftPanelWrap.setLayoutParams(isPort
                 ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.30f)
                 : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.30f));
+
+        LinearLayout leftCol = makeCard();
+        leftCol.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         TextView lHdr = makeSection("TELEMETRIA OBD2 & GPS");
         leftCol.addView(lHdr);
@@ -391,7 +426,18 @@ public class CockpitActivity extends Activity {
             }
         });
         leftCol.addView(btnObdAction);
-        mainRow.addView(leftCol);
+        leftPanelWrap.addView(leftCol);
+
+        cockpitLeftCamOverlay = new TurnSignalCameraOverlayView(this);
+        cockpitLeftCamOverlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        cockpitLeftCamOverlay.setDismissListener(new TurnSignalCameraOverlayView.DismissListener() {
+            @Override public void onDismissRequested() {
+                if (turnSignalCamManager != null) turnSignalCamManager.dismissNow();
+            }
+        });
+        leftPanelWrap.addView(cockpitLeftCamOverlay);
+        mainRow.addView(leftPanelWrap);
 
         // --- CENTER COLUMN (42%): GIANT SPEEDOMETER + ANIMATED GARAGE CAR HIGHWAY ---
         FrameLayout centerStage = new FrameLayout(this);
@@ -413,6 +459,7 @@ public class CockpitActivity extends Activity {
         if (carBitmap != null && !carBitmap.isRecycled()) carBitmap.recycle();
         carBitmap = carCatalog.loadBitmap(selectedCar, 560);
         carRoadView.setCarBitmap(carBitmap);
+        applyLicensePlateToCockpitCar(selectedCar.id);
         centerStage.addView(carRoadView);
 
         // Giant Speedometer at top of highway
@@ -467,11 +514,15 @@ public class CockpitActivity extends Activity {
 
         mainRow.addView(centerStage);
 
-        // --- PANEL 3: LIVE ROAD TRIP + QUICK NAVIGATION ---
-        LinearLayout rightCol = makeCard();
-        rightCol.setLayoutParams(isPort
+        // --- PANEL 3: LIVE ROAD TRIP + QUICK NAVIGATION (with Right Blind-Spot Turn-Signal Camera Overlay) ---
+        FrameLayout rightPanelWrap = new FrameLayout(this);
+        rightPanelWrap.setLayoutParams(isPort
                 ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.26f)
                 : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.28f));
+
+        LinearLayout rightCol = makeCard();
+        rightCol.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         rightCol.addView(makeSection("VIAGEM ATUAL (ESTRADA)"));
 
@@ -591,8 +642,21 @@ public class CockpitActivity extends Activity {
             navRow.addView(b360);
         }
         rightCol.addView(navRow);
+        rightPanelWrap.addView(rightCol);
 
-        mainRow.addView(rightCol);
+        cockpitRightCamOverlay = new TurnSignalCameraOverlayView(this);
+        cockpitRightCamOverlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        cockpitRightCamOverlay.setDismissListener(new TurnSignalCameraOverlayView.DismissListener() {
+            @Override public void onDismissRequested() {
+                if (turnSignalCamManager != null) turnSignalCamManager.dismissNow();
+            }
+        });
+        rightPanelWrap.addView(cockpitRightCamOverlay);
+        mainRow.addView(rightPanelWrap);
+        if (turnSignalCamManager != null) {
+            applyCockpitTurnSignalMode(turnSignalCamManager.getActiveSignal());
+        }
         root.addView(mainRow);
 
         // 3. BOTTOM DISTRACTION-FREE MINI AUDIO & VOLUME BAR
@@ -1006,6 +1070,64 @@ public class CockpitActivity extends Activity {
             return true;
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    private void applyCockpitTurnSignalMode(int signalMode) {
+        if (cockpitLeftCamOverlay != null) {
+            if (signalMode == TurnSignalCameraManager.SIGNAL_LEFT
+                    || signalMode == TurnSignalCameraManager.SIGNAL_HAZARD) {
+                cockpitLeftCamOverlay.setMode(TurnSignalCameraOverlayView.MODE_LEFT);
+            } else {
+                cockpitLeftCamOverlay.setMode(TurnSignalCameraOverlayView.MODE_OFF);
+            }
+        }
+        if (cockpitRightCamOverlay != null) {
+            if (signalMode == TurnSignalCameraManager.SIGNAL_RIGHT
+                    || signalMode == TurnSignalCameraManager.SIGNAL_HAZARD) {
+                cockpitRightCamOverlay.setMode(TurnSignalCameraOverlayView.MODE_RIGHT);
+            } else {
+                cockpitRightCamOverlay.setMode(TurnSignalCameraOverlayView.MODE_OFF);
+            }
+        }
+    }
+
+    private void applyLicensePlateToCockpitCar(String carId) {
+        if (carRoadView == null) return;
+        String plate = "";
+        String city = "";
+        int style = 0; // 0=Mercosul, 1=Classic
+        try {
+            if (tripStore != null) {
+                TripComputerStore.VehicleProfile vp = tripStore.loadVehicle();
+                if (vp != null && !TextUtils.isEmpty(vp.plate)) {
+                    plate = vp.plate.trim();
+                }
+            }
+        } catch (Exception ignored) {}
+        // Mirror shared plate style/city/override from RegisCar 360 (/sdcard/RegisCar/plate_style.json)
+        try {
+            File sf = new File(Environment.getExternalStorageDirectory(), "RegisCar/plate_style.json");
+            if (sf.exists() && sf.length() > 5) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(sf), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+                JSONObject o = new JSONObject(sb.toString());
+                style = o.optInt("style", 0);
+                city = o.optString("city", "");
+                if (TextUtils.isEmpty(plate)) {
+                    plate = o.optString("plate", "").trim();
+                }
+            }
+        } catch (Exception ignored) {}
+        boolean showPlate = carCatalog == null || carCatalog.isHomePlateVisible();
+        carRoadView.setPlateVisible(showPlate);
+        CarCatalog.PlatePlacement pp = carCatalog != null
+                ? carCatalog.getPlatePlacement(carId)
+                : CarCatalog.getDefaultPlatePlacement(carId);
+        carRoadView.setPlatePlacement(pp.cx, pp.cy, pp.scale);
+        carRoadView.setLicensePlate(plate, city, style, carId);
     }
 
     private int dp(int val) { return Math.round(val * getResources().getDisplayMetrics().density); }
