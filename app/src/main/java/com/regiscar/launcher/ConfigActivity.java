@@ -412,7 +412,8 @@ public class ConfigActivity extends Activity {
         if (tab == TAB_DRIVER_PROFILE) return 1;
         if (tab == TAB_CLOUD) return 2;
         if (tab == TAB_FUEL || tab == TAB_REPORTS || tab == TAB_MAINTENANCE || tab == TAB_OBD2) return 3;
-        return 4; // TAB_SYSTEM, TAB_UPDATES, TAB_COMMUNITY
+        if (tab == TAB_UPDATES) return 5;
+        return 4; // TAB_SYSTEM, TAB_COMMUNITY
     }
 
     private void rebuildSidebar() {
@@ -420,20 +421,22 @@ public class ConfigActivity extends Activity {
         boolean isPort = ScreenOrientationHelper.isPortrait(this);
         int activeGroup = getConfigGroupForTab(activeTab);
 
-        // DRIVE-SAFE 3.0: 5 GIANT grouped category buttons (60dp tall!) instead of 11 cramped mini-tabs!
+        // DRIVE-SAFE 3.0: 6 GIANT grouped category buttons (56dp tall!) including direct Atualizações shortcut!
         final int[] groupDefaultTab = new int[]{
                 TAB_GARAGE,
                 TAB_DRIVER_PROFILE,
                 TAB_CLOUD,
                 TAB_FUEL,
-                TAB_SYSTEM
+                TAB_SYSTEM,
+                TAB_UPDATES
         };
         final String[] groupLabels = new String[]{
                 "🚗 Garagem & Carro",
                 "👤 Motorista & Visual",
                 "☁ Conta & Rastreio",
                 "⛽ Bordo & Motor",
-                "⚙ Sistema & Apps"
+                "⚙ Sistema & Apps",
+                "⬆ Atualizações"
         };
         for (int i = 0; i < groupLabels.length; i++) {
             final int targetTab = groupDefaultTab[i];
@@ -443,14 +446,14 @@ public class ConfigActivity extends Activity {
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 14 : 15);
             tv.setTypeface(null, Typeface.BOLD);
             tv.setGravity(Gravity.CENTER_VERTICAL);
-            tv.setPadding(dp(14), dp(12), dp(14), dp(12));
+            tv.setPadding(dp(14), dp(10), dp(14), dp(10));
             tv.setTextColor(sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14")) : palette.textPrimary);
             tv.setBackground(makeRounded(sel ? palette.accent : palette.btnBg, sel ? palette.accent : palette.cardStroke, 13, sel ? 2 : 1));
             LinearLayout.LayoutParams lp = isPort
                     ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52))
-                    : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60));
+                    : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
             if (isPort) { if (i > 0) lp.leftMargin = dp(8); }
-            else { if (i > 0) lp.topMargin = dp(9); }
+            else { if (i > 0) lp.topMargin = dp(8); }
             tv.setLayoutParams(lp);
             tv.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { selectTab(targetTab); }
@@ -468,7 +471,7 @@ public class ConfigActivity extends Activity {
         } else if (activeGroup == 3) {
             subIds = new int[]{TAB_FUEL, TAB_REPORTS, TAB_MAINTENANCE, TAB_OBD2};
             subLabels = new String[]{"⛽ Abastec.", "🛣 Trajetos", "🔧 Manut.", "🔌 OBD2"};
-        } else if (activeGroup == 4) {
+        } else if (activeGroup == 4 || activeGroup == 5) {
             subIds = new int[]{TAB_SYSTEM, TAB_UPDATES, TAB_COMMUNITY};
             subLabels = new String[]{"📊 Sistema & RAM", "⬆ Atualizações", "💡 Sugestões & PIX"};
         }

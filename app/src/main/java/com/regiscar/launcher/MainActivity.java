@@ -1949,6 +1949,8 @@ public class MainActivity extends Activity {
                     if (bi > 0) blp.leftMargin = dp(6);
                     row2Btns[bi].setLayoutParams(blp);
                     row2Btns[bi].setGravity(Gravity.CENTER);
+                    row2Btns[bi].setSingleLine(true);
+                    row2Btns[bi].setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
                     dsRow2.addView(row2Btns[bi]);
                 }
                 rootLayout.addView(dsRow2);
@@ -5181,7 +5183,7 @@ public class MainActivity extends Activity {
                     palette.isLight ? Color.parseColor("#DCFCE7") : Color.parseColor("#112C24"),
                     Color.parseColor("#2EE59D"), 14, 1));
         } else {
-            tvCloudTopBtn.setText("☁ Conta Google");
+            tvCloudTopBtn.setText(ScreenOrientationHelper.isPortrait(this) ? "☁ Conta" : "☁ Conta Google");
             tvCloudTopBtn.setTextColor(palette.accent);
             tvCloudTopBtn.setBackground(makeRounded(palette.cardBg, palette.accent, 14, 1));
         }
