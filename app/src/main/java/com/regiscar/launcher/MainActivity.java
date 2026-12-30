@@ -297,6 +297,10 @@ public class MainActivity extends Activity {
                     buildDashboard();
                 }
             }
+            // Automatic RAM & cache cleanup every 5 minutes (300 seconds) silently in background!
+            if (mediaTickCounter > 0 && mediaTickCounter % 300 == 0) {
+                runSilentAutoRamCleanup();
+            }
             if (radarManager != null && radarOverlay != null) {
                 RadarManager.AlertState demo = radarManager.getActiveDemoAlert();
                 if (demo != null) {
@@ -1884,6 +1888,11 @@ public class MainActivity extends Activity {
             dsBright.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { driveSafeConfig.triggerTapFeedback(v); openQuickBrightnessDialog(); }
             });
+            TextView dsClearRam = makeDriveSafeTopBtn(isPort ? "🧹 RAM" : "🧹 Limpar RAM", palette.cardBg, palette.accent, true);
+            FontStyleManager.markAsTopBarItem(dsClearRam);
+            dsClearRam.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { driveSafeConfig.triggerTapFeedback(v); triggerClearMemoryAndCache(); }
+            });
             TextView dsQuickGrid = makeDriveSafeTopBtn("☰ Ações", palette.accent,
                     palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14"), true);
             dsQuickGrid.setOnClickListener(new View.OnClickListener() {
@@ -1903,15 +1912,17 @@ public class MainActivity extends Activity {
                 sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
                 topBar.addView(sp);
 
-                addMarginStart(tvCloudTopBtn, 10);
+                addMarginStart(dsClearRam, 8);
+                topBar.addView(dsClearRam);
+                addMarginStart(tvCloudTopBtn, 8);
                 topBar.addView(tvCloudTopBtn);
-                addMarginStart(dsScreenOff, 10);
+                addMarginStart(dsScreenOff, 8);
                 topBar.addView(dsScreenOff);
-                addMarginStart(dsBright, 10);
+                addMarginStart(dsBright, 8);
                 topBar.addView(dsBright);
-                addMarginStart(dsQuickGrid, 10);
+                addMarginStart(dsQuickGrid, 8);
                 topBar.addView(dsQuickGrid);
-                addMarginStart(dsConfig, 10);
+                addMarginStart(dsConfig, 8);
                 topBar.addView(dsConfig);
                 if (showDate) topBar.addView(tvDate);
                 topBar.addView(tvClock);
@@ -1932,10 +1943,10 @@ public class MainActivity extends Activity {
                 r2lp.topMargin = dp(8);
                 dsRow2.setLayoutParams(r2lp);
 
-                TextView[] row2Btns = new TextView[]{dsScreenOff, dsBright, tvCloudTopBtn, dsQuickGrid};
+                TextView[] row2Btns = new TextView[]{dsScreenOff, dsBright, dsClearRam, tvCloudTopBtn, dsQuickGrid};
                 for (int bi = 0; bi < row2Btns.length; bi++) {
                     LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-                    if (bi > 0) blp.leftMargin = dp(8);
+                    if (bi > 0) blp.leftMargin = dp(6);
                     row2Btns[bi].setLayoutParams(blp);
                     row2Btns[bi].setGravity(Gravity.CENTER);
                     dsRow2.addView(row2Btns[bi]);
@@ -5422,9 +5433,25 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void runSilentAutoRamCleanup() {
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    deleteDirContents(getCacheDir());
+                    CarCatalog.clearMemoryCache();
+                    Intent trim = new Intent(SystemPerformanceMonitor.ACTION_FORCE_MEMORY_TRIM);
+                    sendBroadcast(trim);
+                    System.gc();
+                } catch (Throwable ignored) {}
+            }
+        });
+    }
+
     private void triggerClearMemoryAndCache() {
-        // 1. Clean internal app cache + trigger GC
+        // 1. Clean internal app cache + suite caches + trigger GC
         long freedBytes = deleteDirContents(getCacheDir());
+        CarCatalog.clearMemoryCache();
+        try { sendBroadcast(new Intent(SystemPerformanceMonitor.ACTION_FORCE_MEMORY_TRIM)); } catch (Throwable ignored) {}
         System.gc();
 
         // 2. Launch native K4811 OneKeyClear or CacheClear if installed
