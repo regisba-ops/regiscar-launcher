@@ -143,25 +143,29 @@ public class RadarAlertOverlayView extends View {
         borderPaint.setStrokeWidth((state.level == RadarManager.LEVEL_CRITICAL_OVER ? (3.5f + pulse * 2f) : 2.5f) * d);
         canvas.drawRoundRect(cardRect, 18f * d, 18f * d, borderPaint);
 
-        // 1. Official Brazilian R-19 Speed Limit Sign (Left)
+        // 1. Official Brazilian R-19 Speed Limit Sign OR Yellow A-18 Speed Bump Sign (Left)
         float signScale = (state.level == RadarManager.LEVEL_CRITICAL_OVER) ? (1.0f + pulse * 0.06f) : 1.0f;
         float signR = (cardH * 0.39f) * signScale;
         float signCx = left + 16f * d + cardH * 0.39f;
         float signCy = top + cardH * 0.5f;
 
-        canvas.drawCircle(signCx, signCy, signR, signWhitePaint);
-        signRedPaint.setStrokeWidth(signR * 0.21f);
-        canvas.drawCircle(signCx, signCy, signR - signR * 0.11f, signRedPaint);
+        if (state.isPhysicalBump) {
+            drawSpeedBumpSignA18(canvas, signCx, signCy, signR, d);
+        } else {
+            canvas.drawCircle(signCx, signCy, signR, signWhitePaint);
+            signRedPaint.setStrokeWidth(signR * 0.21f);
+            canvas.drawCircle(signCx, signCy, signR - signR * 0.11f, signRedPaint);
 
-        String limStr = String.valueOf(state.limitKmh);
-        signTextPaint.setTextSize(signR * (limStr.length() >= 3 ? 0.72f : 0.88f));
-        canvas.drawText(limStr, signCx, signCy + signR * 0.18f, signTextPaint);
-        signUnitPaint.setTextSize(signR * 0.28f);
-        canvas.drawText("km/h", signCx, signCy + signR * 0.54f, signUnitPaint);
+            String limStr = String.valueOf(state.limitKmh);
+            signTextPaint.setTextSize(signR * (limStr.length() >= 3 ? 0.72f : 0.88f));
+            canvas.drawText(limStr, signCx, signCy + signR * 0.18f, signTextPaint);
+            signUnitPaint.setTextSize(signR * 0.28f);
+            canvas.drawText("km/h", signCx, signCy + signR * 0.54f, signUnitPaint);
+        }
 
-        // 2. Radar Camera Vector Icon (when it's a speed camera alert)
+        // 2. Radar Camera Vector Icon (when it's a speed camera alert, not physical bump)
         float textStartX = signCx + signR + 16f * d;
-        if (state.isRadar) {
+        if (state.isRadar && !state.isPhysicalBump) {
             float icCx = textStartX + 18f * d;
             float icCy = signCy;
             drawRadarCameraIcon(canvas, icCx, icCy, 18f * d, accentColor, state.level >= RadarManager.LEVEL_WARN_NEAR ? pulse : 0.3f, d);
@@ -260,5 +264,39 @@ public class RadarAlertOverlayView extends View {
         canvas.drawArc(arc1, -48f, 96f, false, iconPaint);
         RectF arc2 = new RectF(cx + 11f * d, cy - 16f * d, cx + 25f * d, cy + 12f * d);
         canvas.drawArc(arc2, -48f, 96f, false, iconPaint);
+    }
+
+    /** Official Brazilian A-18 yellow diamond sign for speed bumps / quebra-molas! */
+    private void drawSpeedBumpSignA18(Canvas canvas, float cx, float cy, float r, float d) {
+        Path diamond = new Path();
+        diamond.moveTo(cx, cy - r * 1.06f);
+        diamond.lineTo(cx + r * 1.06f, cy);
+        diamond.lineTo(cx, cy + r * 1.06f);
+        diamond.lineTo(cx - r * 1.06f, cy);
+        diamond.close();
+
+        iconPaint.setStyle(Paint.Style.FILL);
+        iconPaint.setColor(Color.parseColor("#FFC107"));
+        canvas.drawPath(diamond, iconPaint);
+
+        iconPaint.setStyle(Paint.Style.STROKE);
+        iconPaint.setStrokeWidth(2.6f * d);
+        iconPaint.setColor(Color.parseColor("#111318"));
+        canvas.drawPath(diamond, iconPaint);
+
+        // Black road line + speed bump hump silhouette inside diamond
+        Path bump = new Path();
+        float baseY = cy + r * 0.24f;
+        bump.moveTo(cx - r * 0.56f, baseY);
+        bump.lineTo(cx - r * 0.30f, baseY);
+        bump.quadTo(cx, cy - r * 0.36f, cx + r * 0.30f, baseY);
+        bump.lineTo(cx + r * 0.56f, baseY);
+        bump.lineTo(cx + r * 0.56f, baseY + r * 0.14f);
+        bump.lineTo(cx - r * 0.56f, baseY + r * 0.14f);
+        bump.close();
+
+        iconPaint.setStyle(Paint.Style.FILL);
+        iconPaint.setColor(Color.parseColor("#111318"));
+        canvas.drawPath(bump, iconPaint);
     }
 }

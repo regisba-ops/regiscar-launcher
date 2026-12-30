@@ -2,8 +2,11 @@ package com.regiscar.launcher;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
 import android.media.AudioManager;
-import android.media.ToneGenerator;
+import android.media.AudioTrack;
+import android.os.Build;
 import android.os.Environment;
 import android.text.TextUtils;
 
@@ -58,6 +61,10 @@ public class RadarManager {
     public static final int LEVEL_WARN_NEAR = 2;
     public static final int LEVEL_CRITICAL_OVER = 3;
 
+    public static final int CAT_RADAR = 1;
+    public static final int CAT_SPEED_LIMIT = 2;
+    public static final int CAT_BUMP = 3;
+
     public static class RadarPoint {
         public final String id;
         public final double lat;
@@ -96,10 +103,21 @@ public class RadarManager {
         public final String roadName;
         public final int roadSpeedLimitKmh;  // always populated if known (>0)
         public final String radarId;
+        public final int category;           // CAT_RADAR, CAT_SPEED_LIMIT, CAT_BUMP
+        public final boolean isPhysicalBump; // true = quebra-molas / lombada física (placa A-18)
 
         public AlertState(int level, boolean isRadar, int limitKmh, int currentSpeedKmh,
                           int distanceMeters, String title, String subtitle,
                           String roadName, int roadSpeedLimitKmh, String radarId) {
+            this(level, isRadar, limitKmh, currentSpeedKmh, distanceMeters, title, subtitle,
+                    roadName, roadSpeedLimitKmh, radarId,
+                    isRadar ? CAT_RADAR : CAT_SPEED_LIMIT, false);
+        }
+
+        public AlertState(int level, boolean isRadar, int limitKmh, int currentSpeedKmh,
+                          int distanceMeters, String title, String subtitle,
+                          String roadName, int roadSpeedLimitKmh, String radarId,
+                          int category, boolean isPhysicalBump) {
             this.level = level;
             this.isRadar = isRadar;
             this.limitKmh = limitKmh;
@@ -110,10 +128,12 @@ public class RadarManager {
             this.roadName = roadName == null ? "" : roadName;
             this.roadSpeedLimitKmh = roadSpeedLimitKmh;
             this.radarId = radarId == null ? "" : radarId;
+            this.category = category;
+            this.isPhysicalBump = isPhysicalBump;
         }
 
         public static AlertState none(int speedKmh, int roadLimitKmh, String roadName) {
-            return new AlertState(LEVEL_NONE, false, roadLimitKmh, speedKmh, -1, "", "", roadName, roadLimitKmh, "");
+            return new AlertState(LEVEL_NONE, false, roadLimitKmh, speedKmh, -1, "", "", roadName, roadLimitKmh, "", CAT_SPEED_LIMIT, false);
         }
     }
 
@@ -150,6 +170,7 @@ public class RadarManager {
     private volatile String currentRoadName = "";
 
     private long lastBeepMs = 0L;
+    private String lastBeepKey = "";
     private long lastVoiceMs = 0L;
     private String lastVoicedKey = "";
     private String dismissedRadarId = "";
@@ -158,8 +179,6 @@ public class RadarManager {
     // Demo test override (when user tests alerts from Config without driving!)
     private volatile AlertState demoOverride = null;
     private volatile long demoExpiresMs = 0L;
-
-    private ToneGenerator toneGen;
 
     public static synchronized RadarManager getInstance(Context ctx) {
         if (instance == null) {
@@ -194,7 +213,7 @@ public class RadarManager {
     }
 
     public boolean isPhysicalBumpsEnabled() {
-        return prefs.getBoolean("physical_bumps_enabled", false);
+        return prefs.getBoolean("physical_bumps_enabled", true);
     }
 
     public void setPhysicalBumpsEnabled(boolean enabled) {
@@ -209,12 +228,74 @@ public class RadarManager {
         prefs.edit().putBoolean("community_share_enabled", enabled).apply();
     }
 
+    // ---- INDEPENDENT BEEP & VOLUME SETTINGS PER CATEGORY (v4.8.0) ----
+    public boolean isRadarBeepEnabled() {
+        return prefs.getBoolean("beep_radar_enabled", prefs.getBoolean("sound_enabled", true));
+    }
+
+    public void setRadarBeepEnabled(boolean enabled) {
+        prefs.edit().putBoolean("beep_radar_enabled", enabled).apply();
+    }
+
+    public int getRadarBeepVolume() {
+        return prefs.getInt("beep_radar_vol", 85);
+    }
+
+    public void setRadarBeepVolume(int pct) {
+        prefs.edit().putInt("beep_radar_vol", Math.max(0, Math.min(100, pct))).apply();
+    }
+
+    public boolean isSpeedLimitBeepEnabled() {
+        return prefs.getBoolean("beep_speed_enabled", prefs.getBoolean("sound_enabled", true));
+    }
+
+    public void setSpeedLimitBeepEnabled(boolean enabled) {
+        prefs.edit().putBoolean("beep_speed_enabled", enabled).apply();
+    }
+
+    public int getSpeedLimitBeepVolume() {
+        return prefs.getInt("beep_speed_vol", 85);
+    }
+
+    public void setSpeedLimitBeepVolume(int pct) {
+        prefs.edit().putInt("beep_speed_vol", Math.max(0, Math.min(100, pct))).apply();
+    }
+
+    public boolean isBumpBeepEnabled() {
+        return prefs.getBoolean("beep_bump_enabled", prefs.getBoolean("sound_enabled", true));
+    }
+
+    public void setBumpBeepEnabled(boolean enabled) {
+        prefs.edit().putBoolean("beep_bump_enabled", enabled).apply();
+    }
+
+    public int getBumpBeepVolume() {
+        return prefs.getInt("beep_bump_vol", 80);
+    }
+
+    public void setBumpBeepVolume(int pct) {
+        prefs.edit().putInt("beep_bump_vol", Math.max(0, Math.min(100, pct))).apply();
+    }
+
     public boolean isSoundAlertsEnabled() {
-        return prefs.getBoolean("sound_enabled", true);
+        return isRadarBeepEnabled() || isSpeedLimitBeepEnabled() || isBumpBeepEnabled();
     }
 
     public void setSoundAlertsEnabled(boolean enabled) {
-        prefs.edit().putBoolean("sound_enabled", enabled).apply();
+        prefs.edit()
+                .putBoolean("sound_enabled", enabled)
+                .putBoolean("beep_radar_enabled", enabled)
+                .putBoolean("beep_speed_enabled", enabled)
+                .putBoolean("beep_bump_enabled", enabled)
+                .apply();
+    }
+
+    public void testCategoryBeep(int category) {
+        int vol = (category == CAT_BUMP) ? getBumpBeepVolume()
+                : (category == CAT_SPEED_LIMIT ? getSpeedLimitBeepVolume() : getRadarBeepVolume());
+        if (vol <= 0) vol = 50;
+        int lvl = (category == CAT_SPEED_LIMIT) ? LEVEL_CRITICAL_OVER : LEVEL_WARN_NEAR;
+        playCategoryBeep(category, lvl, vol);
     }
 
     public boolean isVoiceAlertsEnabled() {
@@ -367,7 +448,22 @@ public class RadarManager {
                 String title;
                 String sub;
 
-                if (speedKmh > lim + tol) {
+                boolean isBumpType = best.isPhysicalBump
+                        || best.typeLabel.toLowerCase(Locale.US).contains("lombada")
+                        || best.typeLabel.toLowerCase(Locale.US).contains("quebra");
+                int cat = isBumpType ? CAT_BUMP : CAT_RADAR;
+
+                if (best.isPhysicalBump) {
+                    if (speedKmh > lim + tol) {
+                        level = LEVEL_CRITICAL_OVER;
+                        title = "QUEBRA-MOLAS À FRENTE! REDUZA";
+                        sub = best.typeLabel + " a " + distM + " m  •  GPS: " + speedKmh + " km/h";
+                    } else {
+                        level = LEVEL_WARN_NEAR;
+                        title = "QUEBRA-MOLAS / LOMBADA À FRENTE";
+                        sub = "Atenção a " + distM + " m  •  GPS: " + speedKmh + " km/h";
+                    }
+                } else if (speedKmh > lim + tol) {
                     level = LEVEL_CRITICAL_OVER;
                     int over = speedKmh - lim;
                     title = "ACIMA DO LIMITE (+" + over + " km/h)! REDUZA AGORA";
@@ -383,7 +479,7 @@ public class RadarManager {
                 }
 
                 AlertState st = new AlertState(level, true, lim, speedKmh, distM, title, sub,
-                        currentRoadName, currentRoadLimitKmh, best.id);
+                        currentRoadName, currentRoadLimitKmh, best.id, cat, best.isPhysicalBump);
                 triggerAudioAndVoiceForState(st, false);
                 return st;
             }
@@ -399,7 +495,7 @@ public class RadarManager {
                         LEVEL_CRITICAL_OVER, false, lim, speedKmh, -1,
                         "ACIMA DO LIMITE DA VIA (+" + over + " km/h)!",
                         roadTag + "  •  Limite " + lim + " km/h  •  GPS: " + speedKmh + " km/h",
-                        currentRoadName, lim, "road:" + lim);
+                        currentRoadName, lim, "road:" + lim, CAT_SPEED_LIMIT, false);
                 triggerAudioAndVoiceForState(st, false);
                 return st;
             } else if (speedKmh >= lim - 5) {
@@ -407,7 +503,7 @@ public class RadarManager {
                         LEVEL_WARN_NEAR, false, lim, speedKmh, -1,
                         "PRÓXIMO DO LIMITE DA VIA",
                         roadTag + "  •  Limite " + lim + " km/h  •  GPS: " + speedKmh + " km/h",
-                        currentRoadName, lim, "road_near:" + lim);
+                        currentRoadName, lim, "road_near:" + lim, CAT_SPEED_LIMIT, false);
                 triggerAudioAndVoiceForState(st, false);
                 return st;
             }
@@ -419,13 +515,35 @@ public class RadarManager {
     private void triggerAudioAndVoiceForState(AlertState st, boolean forceNow) {
         long now = System.currentTimeMillis();
 
-        // 1. Progressive audible beeps (ToneGenerator)
-        if (isSoundAlertsEnabled()) {
-            long beepCooldown = (st.level == LEVEL_CRITICAL_OVER) ? 1800L
-                    : (st.level == LEVEL_WARN_NEAR ? 4500L : 15000L);
-            if (forceNow || (now - lastBeepMs >= beepCooldown)) {
+        // 1. Category-specific PCM audible beeps with independent ON/OFF & Volume (0-100%)!
+        boolean beepEnabled = false;
+        int beepVolume = 85;
+        long beepCooldown = 6000L;
+
+        if (st.category == CAT_BUMP) {
+            beepEnabled = isBumpBeepEnabled();
+            beepVolume = getBumpBeepVolume();
+            beepCooldown = (st.level == LEVEL_CRITICAL_OVER) ? 2000L : 4500L;
+        } else if (st.category == CAT_SPEED_LIMIT) {
+            // Road speed limit beep triggers when EXCEEDING the road limit (LEVEL_CRITICAL_OVER)
+            beepEnabled = isSpeedLimitBeepEnabled() && (st.level == LEVEL_CRITICAL_OVER || forceNow);
+            beepVolume = getSpeedLimitBeepVolume();
+            beepCooldown = 2600L;
+        } else {
+            // CAT_RADAR (speed camera, traffic-light radar, mobile radar)
+            beepEnabled = isRadarBeepEnabled();
+            beepVolume = getRadarBeepVolume();
+            beepCooldown = (st.level == LEVEL_CRITICAL_OVER) ? 1600L
+                    : (st.level == LEVEL_WARN_NEAR ? 3800L : 9500L);
+        }
+
+        if (beepEnabled && beepVolume > 0) {
+            String beepKey = st.radarId + ":" + st.level;
+            boolean newEventOrEscalated = !beepKey.equals(lastBeepKey);
+            if (forceNow || newEventOrEscalated || (now - lastBeepMs >= beepCooldown)) {
                 lastBeepMs = now;
-                playAlertTone(st.level);
+                lastBeepKey = beepKey;
+                playCategoryBeep(st.category, st.level, beepVolume);
             }
         }
 
@@ -440,16 +558,20 @@ public class RadarManager {
                 lastVoicedKey = key;
                 String spokenType = "radar";
                 String upper = (st.title + " " + st.subtitle).toUpperCase(Locale.US);
-                if (upper.contains("LOMBADA ELETR")) spokenType = "lombada eletrônica";
-                else if (upper.contains("LOMBADA F")) spokenType = "lombada";
+                if (st.isPhysicalBump || upper.contains("QUEBRA-MOLAS") || upper.contains("LOMBADA F")) spokenType = "quebra-molas";
+                else if (upper.contains("LOMBADA ELETR")) spokenType = "lombada eletrônica";
                 else if (upper.contains("SEMÁFORO") || upper.contains("SEMAFORO")) spokenType = "semáforo com radar";
                 else if (upper.contains("MÓVEL") || upper.contains("MOVEL")) spokenType = "radar móvel";
                 else if (upper.contains("POLÍCIA") || upper.contains("POLICIA")) spokenType = "posto policial";
 
                 String phrase;
-                if (st.level == LEVEL_CRITICAL_OVER) {
+                if (st.isPhysicalBump) {
+                    phrase = st.level == LEVEL_CRITICAL_OVER
+                            ? "Atenção! Quebra-molas a " + st.distanceMeters + " metros. Reduza a velocidade!"
+                            : "Atenção, quebra-molas a " + st.distanceMeters + " metros.";
+                } else if (st.level == LEVEL_CRITICAL_OVER) {
                     if (st.isRadar) {
-                        phrase = "Atenção! Velocidade acima do limite da " + spokenType + " de " + st.limitKmh + " quilômetros por hora! Reduza agora!";
+                        phrase = "Atenção! Velocidade acima do limite de " + st.limitKmh + " quilômetros por hora! Reduza agora!";
                     } else {
                         phrase = "Atenção! Você está acima do limite da via de " + st.limitKmh + " quilômetros por hora!";
                     }
@@ -469,29 +591,110 @@ public class RadarManager {
         }
     }
 
-    private void playAlertTone(final int level) {
+    /**
+     * Pure PCM 16-bit AudioTrack beep synthesizer over STREAM_MUSIC with transient ducking!
+     * Solves silent ToneGenerator on K4811/NWD head units (even while FM Radio is playing)
+     * and provides exact per-category volume control (0-100%) and distinct sonic signatures.
+     */
+    private void playCategoryBeep(final int category, final int level, final int volumePct) {
+        if (volumePct <= 0) return;
         audioBg.execute(new Runnable() {
             @Override public void run() {
+                AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
                 try {
-                    if (toneGen == null) {
-                        toneGen = new ToneGenerator(AudioManager.STREAM_MUSIC, 90);
+                    if (am != null) {
+                        am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
                     }
-                    if (level == LEVEL_CRITICAL_OVER) {
-                        toneGen.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 160);
-                        Thread.sleep(210);
-                        toneGen.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 160);
-                        Thread.sleep(210);
-                        toneGen.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 200);
-                    } else if (level == LEVEL_WARN_NEAR) {
-                        toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 180);
-                        Thread.sleep(230);
-                        toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 180);
+                    float gain = Math.max(0.05f, Math.min(1.0f, volumePct / 100f));
+                    int[][] pattern;
+                    if (category == CAT_BUMP) {
+                        // Distinct low-mid double bump alert ("tum-tum")
+                        pattern = (level == LEVEL_CRITICAL_OVER)
+                                ? new int[][]{{940, 115, 55}, {660, 145, 55}, {940, 115, 0}}
+                                : new int[][]{{700, 125, 65}, {520, 165, 0}};
+                    } else if (category == CAT_SPEED_LIMIT) {
+                        // Distinct urgent over-speed triple chime
+                        pattern = new int[][]{{1080, 115, 55}, {1580, 115, 55}, {1080, 150, 0}};
                     } else {
-                        toneGen.startTone(ToneGenerator.TONE_PROP_ACK, 140);
+                        // CAT_RADAR: crisp high detector tones escalating with urgency
+                        if (level == LEVEL_CRITICAL_OVER) {
+                            pattern = new int[][]{{2350, 110, 50}, {2350, 110, 50}, {2350, 150, 0}};
+                        } else if (level == LEVEL_WARN_NEAR) {
+                            pattern = new int[][]{{1850, 110, 60}, {2200, 140, 0}};
+                        } else {
+                            pattern = new int[][]{{1480, 110, 60}, {1860, 130, 0}};
+                        }
                     }
-                } catch (Exception ignored) {}
+                    playPcmPattern(pattern, gain);
+                } catch (Throwable ignored) {
+                } finally {
+                    try {
+                        if (am != null) am.abandonAudioFocus(null);
+                    } catch (Throwable ignored) {}
+                }
             }
         });
+    }
+
+    private void playPcmPattern(int[][] steps, float gain) {
+        final int sampleRate = 44100;
+        int totalSamples = 0;
+        for (int[] s : steps) {
+            totalSamples += (int) ((s[1] + s[2]) * sampleRate / 1000L);
+        }
+        if (totalSamples <= 0) return;
+
+        short[] pcm = new short[totalSamples];
+        int offset = 0;
+        for (int[] s : steps) {
+            int freq = s[0];
+            int toneSamples = (int) (s[1] * sampleRate / 1000L);
+            int gapSamples = (int) (s[2] * sampleRate / 1000L);
+            int fadeSamples = Math.min(toneSamples / 5, (int) (sampleRate * 0.012));
+            for (int i = 0; i < toneSamples && (offset + i) < pcm.length; i++) {
+                double env = 1.0;
+                if (i < fadeSamples) env = (double) i / fadeSamples;
+                else if (i > toneSamples - fadeSamples) env = (double) (toneSamples - i) / fadeSamples;
+                // Fundamental + subtle 2nd harmonic so it cuts cleanly through car cabin/road noise
+                double phase = 2.0 * Math.PI * freq * i / sampleRate;
+                double wave = 0.80 * Math.sin(phase) + 0.20 * Math.sin(2.0 * phase);
+                pcm[offset + i] = (short) Math.round(wave * env * gain * 29000.0);
+            }
+            offset += toneSamples + gapSamples;
+        }
+
+        AudioTrack track = null;
+        try {
+            int byteLen = pcm.length * 2;
+            if (Build.VERSION.SDK_INT >= 21) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build();
+                AudioFormat fmt = new AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build();
+                track = new AudioTrack(attrs, fmt, byteLen, AudioTrack.MODE_STATIC, AudioManager.AUDIO_SESSION_ID_GENERATE);
+            } else {
+                track = new AudioTrack(AudioManager.STREAM_MUSIC, sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                        byteLen, AudioTrack.MODE_STATIC);
+            }
+            track.write(pcm, 0, pcm.length);
+            track.play();
+            long waitMs = (long) (pcm.length * 1000L / sampleRate) + 70L;
+            Thread.sleep(waitMs);
+        } catch (Throwable ignored) {
+        } finally {
+            try {
+                if (track != null) {
+                    track.stop();
+                    track.release();
+                }
+            } catch (Throwable ignored) {}
+        }
     }
 
     // ---- ONLINE SYNC (OPENSTREETMAP OVERPASS API + REGISCAR COMMUNITY FIREBASE) ----
@@ -515,7 +718,7 @@ public class RadarManager {
                     q.append("node[\"enforcement\"~\"maxspeed|traffic_signals|average_speed\"](around:25000,").append(lat).append(",").append(lon).append(");");
                     q.append("relation[\"type\"=\"enforcement\"][\"enforcement\"~\"maxspeed|traffic_signals|average_speed\"](around:25000,").append(lat).append(",").append(lon).append(");");
                     if (isPhysicalBumpsEnabled()) {
-                        q.append("node[\"traffic_calming\"~\"bump|hump|table|rumble_strip\"](around:6000,").append(lat).append(",").append(lon).append(");");
+                        q.append("node[\"traffic_calming\"~\"bump|hump|table|rumble_strip|cushion\"](around:10000,").append(lat).append(",").append(lon).append(");");
                     }
                     q.append(");out center;");
 

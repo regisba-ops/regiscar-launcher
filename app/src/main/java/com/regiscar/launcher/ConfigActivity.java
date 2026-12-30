@@ -4205,15 +4205,13 @@ public class ConfigActivity extends Activity {
         radCard.addView(cbRadRoad);
 
         final CheckBox cbRadAudio = new CheckBox(this);
-        cbRadAudio.setText("Alertas sonoros agressivos (bips progressivos + aviso falado TTS acima do limite)");
+        cbRadAudio.setText("Aviso falado por voz (TTS em português) ao aproximar de radar/lombada ou exceder velocidade");
         cbRadAudio.setTextColor(palette.textPrimary);
         cbRadAudio.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        cbRadAudio.setChecked(radarManager.isSoundAlertsEnabled() || radarManager.isVoiceAlertsEnabled());
+        cbRadAudio.setChecked(radarManager.isVoiceAlertsEnabled());
         cbRadAudio.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                boolean on = cbRadAudio.isChecked();
-                radarManager.setSoundAlertsEnabled(on);
-                radarManager.setVoiceAlertsEnabled(on);
+                radarManager.setVoiceAlertsEnabled(cbRadAudio.isChecked());
             }
         });
         radCard.addView(cbRadAudio);
@@ -4232,7 +4230,7 @@ public class ConfigActivity extends Activity {
         radCard.addView(cbRadCommunity);
 
         final CheckBox cbRadBumps = new CheckBox(this);
-        cbRadBumps.setText("Alertar também lombadas físicas / quebra-molas (raio 250m) — Lombadas Eletrônicas já ficam sempre ativas");
+        cbRadBumps.setText("Detectar e alertar quebra-molas / lombadas físicas (placa amarela A-18 • raio 250m)");
         cbRadBumps.setTextColor(palette.textPrimary);
         cbRadBumps.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         cbRadBumps.setChecked(radarManager.isPhysicalBumpsEnabled());
@@ -4240,12 +4238,48 @@ public class ConfigActivity extends Activity {
             @Override public void onClick(View v) {
                 radarManager.setPhysicalBumpsEnabled(cbRadBumps.isChecked());
                 Toast.makeText(ConfigActivity.this,
-                        cbRadBumps.isChecked() ? "Lombadas físicas ativadas! Toque em 'Buscar Radares Região' para atualizar."
-                                : "Lombadas físicas desativadas (Lombadas Eletrônicas continuam ativas).",
+                        cbRadBumps.isChecked() ? "Quebra-molas / lombadas físicas ATIVADOS! Toque em 'Buscar Radares (25 km)' para atualizar."
+                                : "Quebra-molas físicos desativados (Lombadas Eletrônicas continuam ativas).",
                         Toast.LENGTH_LONG).show();
             }
         });
         radCard.addView(cbRadBumps);
+
+        // ---- INDEPENDENT AUDIBLE BEEP & VOLUME CONTROLS (v4.8.0) ----
+        LinearLayout beepBox = new LinearLayout(this);
+        beepBox.setOrientation(LinearLayout.VERTICAL);
+        beepBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+        beepBox.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 10, 1));
+        LinearLayout.LayoutParams bbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bbLp.topMargin = dp(8);
+        bbLp.bottomMargin = dp(4);
+        beepBox.setLayoutParams(bbLp);
+
+        TextView tvBeepHdr = new TextView(this);
+        tvBeepHdr.setText("🔊 BIPES SONOROS INDIVIDUAIS & VOLUME POR ALERTA (0% A 100%)");
+        tvBeepHdr.setTextColor(palette.accent);
+        tvBeepHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvBeepHdr.setTypeface(null, Typeface.BOLD);
+        tvBeepHdr.setPadding(0, 0, 0, dp(6));
+        beepBox.addView(tvBeepHdr);
+
+        addBeepVolumeControlRow(beepBox,
+                "🚨 Bipe sonoro quando houver Radar Próximo",
+                radarManager.isRadarBeepEnabled(),
+                radarManager.getRadarBeepVolume(),
+                RadarManager.CAT_RADAR);
+        addBeepVolumeControlRow(beepBox,
+                "⚡ Bipe sonoro quando Limite de Velocidade da Via for ultrapassado",
+                radarManager.isSpeedLimitBeepEnabled(),
+                radarManager.getSpeedLimitBeepVolume(),
+                RadarManager.CAT_SPEED_LIMIT);
+        addBeepVolumeControlRow(beepBox,
+                "〰 Bipe sonoro para Quebra-molas / Lombadas",
+                radarManager.isBumpBeepEnabled(),
+                radarManager.getBumpBeepVolume(),
+                RadarManager.CAT_BUMP);
+
+        radCard.addView(beepBox);
 
         // Distance & Tolerance selectors
         LinearLayout radParamsRow = new LinearLayout(this);
@@ -4438,27 +4472,37 @@ public class ConfigActivity extends Activity {
         bTestRad.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 String[] levels = new String[]{
-                        "Nível 1 — Lombada Eletrônica 40 km/h a 380m • GPS 35 km/h",
-                        "Nível 2 — Atenção Próximo do Limite (Radar 60 a 210m • GPS 57 km/h)",
-                        "Nível 3 — CRÍTICO Acima do Limite (Radar 60 a 120m • GPS 76 km/h!)"
+                        "1. Radar Próximo (60 km/h a 350m • GPS 48 km/h + Bipe Radar)",
+                        "2. Atenção Próximo do Limite (Radar 60 a 210m • GPS 57 km/h)",
+                        "3. CRÍTICO Acima do Limite no Radar (60 a 120m • GPS 76 km/h!)",
+                        "4. Limite da Via Ultrapassado (Via 40 km/h • GPS 54 km/h + Bipe Via)",
+                        "5. Quebra-molas / Lombada Física (Placa Amarela A-18 a 140m + Bipe)"
                 };
                 new AlertDialog.Builder(ConfigActivity.this)
-                        .setTitle("Testar Placa de Radar na Tela Principal")
+                        .setTitle("Testar Alerta e Bipe na Tela Principal")
                         .setItems(levels, new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface d, int which) {
                                 RadarManager.AlertState st;
                                 if (which == 0) {
-                                    st = new RadarManager.AlertState(RadarManager.LEVEL_INFO, true, 40, 35, 380,
-                                            "LOMBADA ELETRÔNICA À FRENTE", "Limite 40 km/h  •  a 380 m  •  GPS: 35 km/h",
-                                            "Av. Principal", 40, "demo:1");
+                                    st = new RadarManager.AlertState(RadarManager.LEVEL_INFO, true, 60, 48, 350,
+                                            "RADAR FIXO À FRENTE", "Limite 60 km/h  •  a 350 m  •  GPS: 48 km/h",
+                                            "Av. Principal", 60, "demo:1", RadarManager.CAT_RADAR, false);
                                 } else if (which == 1) {
                                     st = new RadarManager.AlertState(RadarManager.LEVEL_WARN_NEAR, true, 60, 57, 210,
                                             "ATENÇÃO • RADAR FIXO", "Limite 60 km/h a 210 m  •  GPS: 57 km/h",
-                                            "Av. Principal", 60, "demo:2");
-                                } else {
+                                            "Av. Principal", 60, "demo:2", RadarManager.CAT_RADAR, false);
+                                } else if (which == 2) {
                                     st = new RadarManager.AlertState(RadarManager.LEVEL_CRITICAL_OVER, true, 60, 76, 120,
                                             "ACIMA DO LIMITE (+16 km/h)! REDUZA AGORA", "Radar Fixo a 120 m  •  GPS: 76 km/h",
-                                            "Av. Principal", 60, "demo:3");
+                                            "Av. Principal", 60, "demo:3", RadarManager.CAT_RADAR, false);
+                                } else if (which == 3) {
+                                    st = new RadarManager.AlertState(RadarManager.LEVEL_CRITICAL_OVER, false, 40, 54, -1,
+                                            "ACIMA DO LIMITE DA VIA (+14 km/h)!", "Av. Principal  •  Limite 40 km/h  •  GPS: 54 km/h",
+                                            "Av. Principal", 40, "demo:4", RadarManager.CAT_SPEED_LIMIT, false);
+                                } else {
+                                    st = new RadarManager.AlertState(RadarManager.LEVEL_WARN_NEAR, true, 30, 38, 140,
+                                            "QUEBRA-MOLAS / LOMBADA À FRENTE", "Atenção a 140 m  •  GPS: 38 km/h",
+                                            "Av. Principal", 40, "demo:5", RadarManager.CAT_BUMP, true);
                                 }
                                 radarManager.setRadarAlertsEnabled(true);
                                 radarManager.setDemoAlert(st, 15000L);
@@ -5150,9 +5194,103 @@ public class ConfigActivity extends Activity {
         refreshSuiteUpdateAllButton();
     }
 
+    private void addBeepVolumeControlRow(LinearLayout parent, String title, boolean enabled, int volumePct, final int category) {
+        LinearLayout block = new LinearLayout(this);
+        block.setOrientation(LinearLayout.VERTICAL);
+        block.setPadding(dp(8), dp(6), dp(8), dp(8));
+        block.setBackground(makeRounded(palette.bg, palette.cardStroke, 10, 1));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.bottomMargin = dp(6);
+        block.setLayoutParams(blp);
+
+        final CheckBox cb = new CheckBox(this);
+        cb.setText(title);
+        cb.setTextColor(palette.textPrimary);
+        cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cb.setTypeface(null, Typeface.BOLD);
+        cb.setChecked(enabled);
+        cb.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean on = cb.isChecked();
+                if (category == RadarManager.CAT_RADAR) radarManager.setRadarBeepEnabled(on);
+                else if (category == RadarManager.CAT_SPEED_LIMIT) radarManager.setSpeedLimitBeepEnabled(on);
+                else radarManager.setBumpBeepEnabled(on);
+            }
+        });
+        block.addView(cb);
+
+        LinearLayout volRow = new LinearLayout(this);
+        volRow.setOrientation(LinearLayout.HORIZONTAL);
+        volRow.setGravity(Gravity.CENTER_VERTICAL);
+        volRow.setPadding(dp(6), dp(2), dp(2), 0);
+
+        final TextView tvVol = new TextView(this);
+        tvVol.setText("Vol: " + volumePct + "%");
+        tvVol.setTextColor(palette.accent);
+        tvVol.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvVol.setTypeface(null, Typeface.BOLD);
+        tvVol.setLayoutParams(new LinearLayout.LayoutParams(dp(72), ViewGroup.LayoutParams.WRAP_CONTENT));
+        volRow.addView(tvVol);
+
+        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        sb.setMax(100);
+        sb.setProgress(volumePct);
+        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        sblp.leftMargin = dp(4);
+        sblp.rightMargin = dp(8);
+        sb.setLayoutParams(sblp);
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seekBar, int progress, boolean fromUser) {
+                tvVol.setText("Vol: " + progress + "%");
+                if (fromUser) {
+                    if (category == RadarManager.CAT_RADAR) radarManager.setRadarBeepVolume(progress);
+                    else if (category == RadarManager.CAT_SPEED_LIMIT) radarManager.setSpeedLimitBeepVolume(progress);
+                    else radarManager.setBumpBeepVolume(progress);
+                }
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                radarManager.testCategoryBeep(category);
+            }
+        });
+        volRow.addView(sb);
+
+        Button btnTest = makeBtn("🔊 Testar", palette.btnBg, palette.accent);
+        btnTest.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        btnTest.setLayoutParams(new LinearLayout.LayoutParams(dp(92), dp(38)));
+        btnTest.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                radarManager.testCategoryBeep(category);
+            }
+        });
+        volRow.addView(btnTest);
+
+        block.addView(volRow);
+        parent.addView(block);
+    }
+
+    private boolean isSelfLauncherTarget(UpdateManager.AppTarget t) {
+        if (t == null) return false;
+        return UpdateManager.TARGET_LAUNCHER.id.equals(t.id)
+                || getPackageName().equals(t.packageName);
+    }
+
+    private List<PendingSuiteUpdate> sortCompanionsFirstLauncherLast(List<PendingSuiteUpdate> input) {
+        List<PendingSuiteUpdate> ordered = new ArrayList<PendingSuiteUpdate>();
+        PendingSuiteUpdate selfLauncher = null;
+        for (PendingSuiteUpdate item : input) {
+            if (isSelfLauncherTarget(item.target)) {
+                selfLauncher = item;
+            } else {
+                ordered.add(item);
+            }
+        }
+        if (selfLauncher != null) ordered.add(selfLauncher);
+        return ordered;
+    }
+
     private List<PendingSuiteUpdate> collectPendingSuiteUpdates(boolean includeNotInstalled) {
-        List<PendingSuiteUpdate> companions = new ArrayList<PendingSuiteUpdate>();
-        PendingSuiteUpdate launcherItem = null;
+        List<PendingSuiteUpdate> raw = new ArrayList<PendingSuiteUpdate>();
         for (int i = 0; i < UpdateManager.ALL_TARGETS.length; i++) {
             UpdateManager.AppTarget t = UpdateManager.ALL_TARGETS[i];
             List<UpdateManager.ReleaseInfo> rels = cachedReleasesByApp.get(t.id);
@@ -5162,17 +5300,11 @@ public class ConfigActivity extends Activity {
             boolean notInstalled = inst.isEmpty();
             boolean newer = !notInstalled && UpdateManager.compareVersions(latest.tagName, inst) > 0;
             if (newer || (includeNotInstalled && notInstalled)) {
-                PendingSuiteUpdate item = new PendingSuiteUpdate(t, latest, notInstalled);
-                if (UpdateManager.TARGET_LAUNCHER.id.equals(t.id)) {
-                    launcherItem = item;
-                } else {
-                    companions.add(item);
-                }
+                raw.add(new PendingSuiteUpdate(t, latest, notInstalled));
             }
         }
-        // Always update companion apps FIRST and REGISCAR Launcher LAST so the sequence never interrupts itself!
-        if (launcherItem != null) companions.add(launcherItem);
-        return companions;
+        // Always update companion apps FIRST (Rádio, Player, 360°, Fone) and REGISCAR Launcher LAST!
+        return sortCompanionsFirstLauncherLast(raw);
     }
 
     private void refreshSuiteUpdateAllButton() {
@@ -5205,11 +5337,12 @@ public class ConfigActivity extends Activity {
         if (!outdated.isEmpty()) {
             StringBuilder names = new StringBuilder();
             for (int i = 0; i < outdated.size(); i++) {
-                if (i > 0) names.append(", ");
-                names.append(outdated.get(i).target.displayName.replace("RegisCar ", ""))
+                if (i > 0) names.append(" → ");
+                names.append((i + 1)).append("º ")
+                        .append(outdated.get(i).target.displayName.replace("RegisCar ", ""))
                         .append(" ").append(outdated.get(i).release.tagName);
             }
-            tvSuiteBatchSummary.setText("🔔 " + outdated.size() + " app(s) desatualizado(s): " + names.toString()
+            tvSuiteBatchSummary.setText("🔔 Ordem (" + outdated.size() + " app(s), Launcher sempre por último): " + names.toString()
                     + (missingCount > 0 ? ("  •  +" + missingCount + " não instalado(s)") : ""));
             btnUpdateAllSuite.setText("🚀 Atualizar Todos os " + outdated.size() + " Apps Desatualizados (1 Toque)");
             btnUpdateAllSuite.setBackground(makeRounded(Color.parseColor("#2EE59D"), Color.parseColor("#2EE59D"), 12, 0));
@@ -5289,6 +5422,7 @@ public class ConfigActivity extends Activity {
             return;
         }
 
+        final List<PendingSuiteUpdate> orderedItems = sortCompanionsFirstLauncherLast(items);
         isDownloadingUpdate = true;
         suiteUpdateQueue.clear();
         suiteUpdateQueueIdx = -1;
@@ -5299,16 +5433,16 @@ public class ConfigActivity extends Activity {
             pbUpdateDownload.setProgress(0);
         }
         if (btnUpdateAllSuite != null) {
-            btnUpdateAllSuite.setText("⬇ Baixando " + items.size() + " APK(s) em sequência...");
+            btnUpdateAllSuite.setText("⬇ Baixando " + orderedItems.size() + " APK(s) (Launcher por último)...");
         }
 
         bg.execute(new Runnable() {
             @Override public void run() {
                 final List<PendingSuiteUpdate> ready = new ArrayList<PendingSuiteUpdate>();
-                final int total = items.size();
+                final int total = orderedItems.size();
                 for (int i = 0; i < total; i++) {
                     final int step = i + 1;
-                    final PendingSuiteUpdate item = items.get(i);
+                    final PendingSuiteUpdate item = orderedItems.get(i);
                     uiHandler.post(new Runnable() {
                         @Override public void run() {
                             if (tvSuiteBatchSummary != null) {
@@ -5357,11 +5491,12 @@ public class ConfigActivity extends Activity {
                             refreshSuiteUpdateAllButton();
                             return;
                         }
+                        List<PendingSuiteUpdate> finalOrdered = sortCompanionsFirstLauncherLast(ready);
                         suiteUpdateQueue.clear();
-                        suiteUpdateQueue.addAll(ready);
+                        suiteUpdateQueue.addAll(finalOrdered);
                         suiteUpdateQueueIdx = 0;
                         if (tvUpdateStatus != null) {
-                            tvUpdateStatus.setText("✅ " + ready.size() + " APK(s) baixado(s)! Iniciando instalação sequencial (Launcher por último)...");
+                            tvUpdateStatus.setText("✅ " + finalOrdered.size() + " APK(s) baixado(s)! Instalando apps da suíte primeiro e Launcher por último...");
                             tvUpdateStatus.setTextColor(Color.parseColor("#2EE59D"));
                         }
                         launchCurrentQueueInstaller();
