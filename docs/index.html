@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>REGISCAR Launcher — Painel Inteligente Open Source para Centrais Multimídia Android</title>
-  <meta name="description" content="Transforme sua central multimídia Android (Horizontal ou Vertical estilo Tesla) em um cockpit inteligente: Equalizador LED arco-íris, Perfis de Motorista com foto, Fontes e Estilos personalizáveis, Garagem 57+ carros, Modo Manobrista, Radares, OBD2, 5 Apps integrados e OTA." />
+  <meta name="description" content="REGISCAR Launcher v4.7 — Cockpit inteligente Drive-Safe 4.0 para centrais multimídia Android (Horizontal e Vertical Tesla): Equalizador LED, Editor de Placa, Garagem 58+ carros, Radares 4 fontes, Portal Web com Rotas e Cerca Virtual (Geofence), Rádio NavRadio, Player LED, 360° e Fone Bluetooth PBAP." />
 
   <!-- Open Graph / WhatsApp / Telegram Preview -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://regisba-ops.github.io/regiscar-launcher/" />
-  <meta property="og:title" content="REGISCAR Launcher — Suíte Automotiva Gratuita & Open Source (Horizontal & Vertical Tesla)" />
-  <meta property="og:description" content="Horizontal e Vertical Tesla, Equalizador LED arco-íris, Perfis de Motorista, Fontes/Cores personalizáveis, Garagem 57+ carros, Modo Manobrista, Radares, RegisCar 360, Rádio, Player MP3 e Fone Bluetooth." />
-  <meta property="og:image" content="https://regisba-ops.github.io/regiscar-launcher/images/home_3div.png" />
+  <meta property="og:title" content="REGISCAR Launcher v4.7 — Suíte Automotiva Gratuita & Open Source (Drive-Safe 4.0)" />
+  <meta property="og:description" content="Horizontal e Vertical Tesla, Equalizador LED, Editor Visual de Placa, Garagem 58+ carros, Radares 4 Fontes, Portal com Rotas & Cerca Virtual (Geofence), Rádio NavRadio, Player LED, 360° e Fone 3.0." />
+  <meta property="og:image" content="https://regisba-ops.github.io/regiscar-launcher/images/v47_home_horiz.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="theme-color" content="#070B11" />
 
@@ -679,14 +679,220 @@
       cursor: pointer;
     }
 
+    /* PORTAL SHOWCASE CARD IN GALLERY */
+    .portal-showcase {
+      grid-column: 1 / -1;
+      background: linear-gradient(135deg, rgba(16, 26, 40, 0.98), rgba(10, 17, 28, 0.98));
+      border: 1px solid rgba(46, 229, 157, 0.45);
+      border-radius: var(--radius);
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 0;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+    }
+    .portal-visual {
+      background: #070C14;
+      border-right: 1px solid var(--stroke);
+      padding: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .portal-visual svg {
+      width: 100%;
+      height: auto;
+      border-radius: 12px;
+      border: 1px solid #1E314A;
+      display: block;
+    }
+    .portal-copy {
+      padding: 24px 26px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 12px;
+    }
+    .portal-copy h3 {
+      font-size: 1.24rem;
+      line-height: 1.3;
+    }
+    .portal-copy p {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .portal-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 4px 0 6px;
+    }
+    .portal-chip {
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(0, 212, 255, 0.1);
+      border: 1px solid rgba(0, 212, 255, 0.3);
+      color: var(--accent);
+    }
+    .portal-chip.green {
+      background: rgba(46, 229, 157, 0.1);
+      border-color: rgba(46, 229, 157, 0.35);
+      color: var(--green);
+    }
+
+    /* LIVE AUTO CHANGELOG */
+    .cl-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .cl-filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .cl-pill {
+      padding: 8px 15px;
+      border-radius: 999px;
+      border: 1px solid var(--stroke);
+      background: var(--card);
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      font-family: inherit;
+    }
+    .cl-pill:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+    .cl-pill.active {
+      background: linear-gradient(135deg, var(--accent), #00B0E6);
+      color: #06101A;
+      border-color: transparent;
+      box-shadow: 0 6px 18px rgba(0, 212, 255, 0.25);
+    }
+    .cl-status {
+      font-size: 0.82rem;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .cl-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+    .cl-card {
+      background: var(--card);
+      border: 1px solid var(--stroke);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      transition: border-color 0.18s ease, transform 0.18s ease;
+    }
+    .cl-card:hover {
+      border-color: rgba(0, 212, 255, 0.55);
+      transform: translateY(-2px);
+    }
+    .cl-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cl-badges {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .cl-app {
+      font-size: 0.74rem;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 999px;
+      letter-spacing: 0.03em;
+    }
+    .cl-app.launcher { background: rgba(0, 212, 255, 0.15); color: #00D4FF; border: 1px solid rgba(0, 212, 255, 0.4); }
+    .cl-app.radio    { background: rgba(255, 159, 28, 0.15); color: #FFB347; border: 1px solid rgba(255, 159, 28, 0.4); }
+    .cl-app.player   { background: rgba(168, 85, 247, 0.16); color: #D8B4FE; border: 1px solid rgba(168, 85, 247, 0.42); }
+    .cl-app.cam360   { background: rgba(46, 229, 157, 0.14); color: #2EE59D; border: 1px solid rgba(46, 229, 157, 0.4); }
+    .cl-app.fone     { background: rgba(59, 130, 246, 0.16); color: #93C5FD; border: 1px solid rgba(59, 130, 246, 0.42); }
+    .cl-ver {
+      font-size: 0.8rem;
+      font-weight: 800;
+      color: var(--text);
+      background: #0B121D;
+      border: 1px solid var(--stroke);
+      padding: 3px 9px;
+      border-radius: 8px;
+    }
+    .cl-date {
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .cl-title {
+      font-size: 1rem;
+      font-weight: 800;
+      line-height: 1.35;
+      color: var(--text);
+    }
+    .cl-notes {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+    .cl-notes li {
+      padding-left: 14px;
+      position: relative;
+      line-height: 1.45;
+    }
+    .cl-notes li::before {
+      content: "•";
+      color: var(--accent);
+      font-weight: 900;
+      position: absolute;
+      left: 0;
+    }
+    .cl-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(34, 50, 74, 0.7);
+    }
+    .cl-more-wrap {
+      margin-top: 20px;
+      text-align: center;
+    }
+
     @media (max-width: 920px) {
-      .feat-grid, .steps-grid { grid-template-columns: repeat(2, 1fr); }
+      .feat-grid, .steps-grid, .cl-grid { grid-template-columns: repeat(2, 1fr); }
+      .portal-showcase { grid-template-columns: 1fr; }
+      .portal-visual { border-right: none; border-bottom: 1px solid var(--stroke); }
       .stats { grid-template-columns: repeat(2, 1fr); }
       .forms-grid { grid-template-columns: 1fr; }
       .nav-links { display: none; }
     }
     @media (max-width: 680px) {
-      .gallery-grid, .feat-grid, .suite-grid, .steps-grid, .pix-layout, .field-row { grid-template-columns: 1fr; }
+      .gallery-grid, .feat-grid, .suite-grid, .steps-grid, .pix-layout, .field-row, .cl-grid { grid-template-columns: 1fr; }
       .pix-qr-box { max-width: 240px; margin: 0 auto; }
       .hero { padding-top: 38px; }
     }
@@ -704,6 +910,7 @@
         <a href="#fotos">Fotos</a>
         <a href="#funcoes">Funções</a>
         <a href="#downloads">Downloads</a>
+        <a href="#changelog">Novidades</a>
         <a href="portal.html" style="color:#2EE59D;font-weight:800;">🚗 Meu Carro Online</a>
         <a href="#apoiadores">Apoiadores PIX</a>
         <a href="#sugestoes">Sugestões</a>
@@ -751,7 +958,7 @@
         </div>
 
         <div class="hero-frame">
-          <img src="images/equalizer_horiz.png" alt="REGISCAR Launcher v3.28.0 — Tela Principal com Barra Superior Responsiva, HUD Noturno, Brilho, Equalizador LED e Perfil do Motorista" onclick="openLightbox(this.src, 'REGISCAR Launcher v3.28.0: Barra superior responsiva (Config. e Relógio sempre fixos), HUD Noturno OLED, Brilho rápido, Equalizador LED arco-íris, Perfil do Motorista e Dock uniforme')" />
+          <img src="images/v47_home_horiz.png" alt="REGISCAR Launcher v4.7.1 — Drive-Safe 4.0 com VW Polo Comfortline 2018 Preto, Placa no Parachoque, Limpar RAM Auto 5 min, Conta Google e Equalizador LED" onclick="openLightbox(this.src, 'REGISCAR Launcher v4.7.1 (Drive-Safe 4.0): VW Polo Comfortline 2018 Preto com placa real no parachoque, Limpar RAM automático a cada 5 min ao lado da Conta Google, Equalizador LED arco-íris, YouTube e Dock Drive-Safe')" />
         </div>
 
         <div class="stats">
@@ -760,16 +967,16 @@
             <span>Garagem &amp; 360° + 13 Cores</span>
           </div>
           <div class="stat">
-            <strong>Horiz. &amp; Tesla</strong>
-            <span>Detecção Automática de Tela</span>
+            <strong>Drive-Safe 4.0</strong>
+            <span>Horizontal &amp; Vertical Tesla</span>
           </div>
           <div class="stat">
-            <strong>Equalizador LED</strong>
-            <span>FFT Real + Rádio / Spotify / MP3</span>
+            <strong>Portal &amp; Geofence</strong>
+            <span>Rotas no Mapa + Cerca Virtual</span>
           </div>
           <div class="stat">
-            <strong>5 Apps</strong>
-            <span>Launcher, Rádio, Player, 360° &amp; Fone</span>
+            <strong>5 Apps OTA</strong>
+            <span>Atualização em 1 Toque</span>
           </div>
         </div>
       </div>
@@ -779,99 +986,108 @@
     <section id="fotos">
       <div class="container">
         <div class="sec-head">
-          <span class="sec-tag">Capturas Reais do Sistema</span>
+          <span class="sec-tag">Capturas Reais da Versão v4.7</span>
           <h2>Veja o Ecossistema REGISCAR em Ação</h2>
-          <p>Clique em qualquer captura para ampliar em tela cheia. Todas as telas são reais e projetadas para uso prático no painel do carro.</p>
+          <p>Clique em qualquer captura para ampliar em tela cheia. Telas reais da v4.7 (Drive-Safe 4.0) nos modos Horizontal, Vertical Tesla, Editor de Placa, Rádio NavRadio, Player LED, Fone 3.0 e Portal Web.</p>
         </div>
 
         <div class="gallery-grid">
-          <article class="shot-card" onclick="openLightbox('images/equalizer_horiz.png', 'Equalizador de Espectro LED Arco-Íris (v3.24): reage ao ritmo do Rádio, Spotify, YT Music e MP3 com alternância em 1 toque entre Equalizador e Ícones/Capa')">
-            <img src="images/equalizer_horiz.png" alt="Equalizador LED Arco-Íris Horizontal" loading="lazy" />
+          <article class="shot-card" onclick="openLightbox('images/v47_home_horiz.png', 'REGISCAR Launcher v4.7.1 (Horizontal Drive-Safe 4.0): VW Polo Comfortline 2018 Preto com placa alinhada no parachoque, botão Limpar RAM (auto 5 min) ao lado da Conta Google, Equalizador LED arco-íris e YouTube')">
+            <img src="images/v47_home_horiz.png" alt="REGISCAR Launcher v4.7.1 Drive-Safe 4.0 Horizontal com Polo 2018 Preto e Equalizador LED" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill new">Novo na v3.24</span>
-              <h3>Equalizador LED Arco-Íris &amp; Nome da Música</h3>
-              <p>Gráfico de espectro segmentado com captura FFT real + ritmo para rádio FM, mostrando título/artista e botão rápido entre Bluetooth e CarPlay para voltar às capas/ícones.</p>
+              <span class="shot-pill new">Novo na v4.7.1</span>
+              <h3>Drive-Safe 4.0 Horizontal — Polo 2018 Preto &amp; Equalizador LED</h3>
+              <p>Barra superior ampla com Limpar RAM automático (5 min) ao lado da Conta Google, VW Polo 2018 Preto com placa no parachoque e Equalizador LED arco-íris ao vivo.</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/equalizer_vert.png', 'Tela Vertical estilo Tesla (v3.24): 2 divisões exclusivas (Carro/GPS em cima, Áudio/Vídeo embaixo), Equalizador LED, Barra Superior completa e Dock uniforme')">
-            <img src="images/equalizer_vert.png" alt="Tela Vertical Tesla com Equalizador LED" loading="lazy" style="object-fit: contain; background: #070B11;" />
+          <article class="shot-card" onclick="openLightbox('images/v47_home_vert.png', 'REGISCAR Launcher v4.7.1 (Tela Vertical estilo Tesla): 2 divisões amplas, barra superior em linha única (Tela Off, Brilho, RAM, Conta e Ações), Equalizador LED e Dock Drive-Safe')">
+            <img src="images/v47_home_vert.png" alt="REGISCAR Launcher v4.7.1 Tela Vertical estilo Tesla" loading="lazy" style="object-fit: contain; background: #070B11;" />
             <div class="shot-info">
               <span class="shot-pill new">Tela Vertical Tesla</span>
-              <h3>Modo Vertical (Estilo Tesla) — 2 Divisões &amp; Barra Completa</h3>
-              <p>Detecção automática de orientação nos 5 apps: na vertical usa sempre 2 divisões amplas, barra superior completa e dock uniforme (3, 6, 9 ou 12 atalhos).</p>
+              <h3>Modo Vertical Tesla v4.7 — 2 Divisões &amp; Barra Completa</h3>
+              <p>Detecção automática de tela vertical nos 5 apps: 2 divisões espaçosas (Carro/GPS em cima, Áudio/Vídeos embaixo), 5 botões limpos no topo e Dock uniforme (3, 6, 9 ou 12 ícones).</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/config_fontes.png', 'Estilos e Fontes Personalizáveis (v3.23): tamanho percentual separado para Informações e Ícones (80% a 150%), 6 tipos de fonte, 7 cores e estilos próprios')">
-            <img src="images/config_fontes.png" alt="Configuração de Fontes, Tamanhos e Estilos" loading="lazy" style="object-fit: contain; background: #070B11;" />
+          <article class="shot-card" onclick="openLightbox('images/v47_plate_editor.png', 'Editor Visual de Posição e Visibilidade da Placa (v4.5+): arraste a placa com o dedo diretamente sobre o VW Polo Comfortline 2018 Preto, ajuste tamanho ou oculte a placa — salvo por modelo de carro')">
+            <img src="images/v47_plate_editor.png" alt="Editor Visual de Placa no VW Polo Comfortline 2018 Preto" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill new">Novo na v3.23</span>
-              <h3>Fontes, Tamanhos (%), Cores &amp; Estilos Próprios</h3>
-              <p>Ajuste separadamente o tamanho das fontes das informações e dos ícones, troque tipo e cor da fonte com prévia ao vivo e salve seus próprios estilos.</p>
+              <span class="shot-pill new">Editor de Placa</span>
+              <h3>Editor Visual de Placa no VW Polo 2018 Preto</h3>
+              <p>Arraste a placa Mercosul direto na foto do carro, use presets (Para-choque / Tampa), redimensione ou oculte a placa — cada modelo salva sua posição exata.</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/radio_seletor_logos.png', 'RegisCar Rádio v1.9.0: Seletor completo de logomarcas (Grade, Filtro por Nome, Modo 1 a 1 e Navegador de Imagens da Central / Cartão SD / USB) + botão Apagar Rádios')">
-            <img src="images/radio_seletor_logos.png" alt="RegisCar Rádio v1.9.0 Seletor de Logos" loading="lazy" />
+          <article class="shot-card" onclick="openLightbox('images/v47_player_eq.png', 'RegisCar Player v2.2.0: painel direito dividido com Pastas/USB em cima e Equalizador LED arco-íris de 32 bandas com FFT real embaixo + controles XL Drive-Safe')">
+            <img src="images/v47_player_eq.png" alt="RegisCar Player v2.2.0 com Equalizador LED 32 Bandas" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill new">Rádio v1.9</span>
-              <h3>RegisCar Rádio — Seletor de Logos &amp; Navegador SD/USB</h3>
-              <p>Apague todas as rádios para escanear do zero, toque em qualquer rádio sem logo para filtrar logos online, passar 1 a 1 ou escolher uma imagem da central/SD/USB.</p>
+              <span class="shot-pill new">Player v2.2</span>
+              <h3>RegisCar Player — Pastas/USB + Equalizador LED 32 Bandas</h3>
+              <p>Navegue por pastas de MP3/FLAC no pendrive na metade superior enquanto acompanha o espectro LED arco-íris com captura FFT real na metade inferior e controles XL de 72 dp.</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/home_3div.png', 'Tela Principal 3 Divisões: Honda Fit 2007 Grafite com placa Mercosul real na traseira, 6 miniaturas de rádios favoritas e YouTube')">
-            <img src="images/home_3div.png" alt="Tela Principal com Fit Grafite e 6 Favoritas" loading="lazy" />
+          <article class="shot-card" onclick="openLightbox('images/v47_radio_navradio.png', 'RegisCar Rádio v2.2.1 (Modo NavRadio): paginação estável (6, 10 ou 12 rádios/pág), ordenação livre das estações, teclado de frequência direta, Grade/Lista e logomarcas automáticas')">
+            <img src="images/v47_radio_navradio.png" alt="RegisCar Rádio v2.2.1 Modo NavRadio com Paginação e Logos" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill new">Novo na v3.14</span>
-              <h3>Tela Principal — Placa Real &amp; 6 Rádios Favoritas</h3>
-              <p>Velocímetro com carro na cor escolhida e placa real na traseira, 6 miniaturas de rádios favoritas para acesso em 1 toque e controles de áudio/vídeo.</p>
+              <span class="shot-pill new">Rádio v2.2.1 NavRadio</span>
+              <h3>RegisCar Rádio — Modo NavRadio, Paginação &amp; Ordem Livre</h3>
+              <p>Organize as estações na ordem que preferir, escolha 6, 10 ou 12 rádios por página sem perder a página durante RDS, digite a frequência direta e baixe logos ou escolha do SD/USB.</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/cor_rapida_home.png', 'Seletor Rápido da Home: Barra de Cor Rápida em 1 toque (13 cores automotivas) sem sair da Tela Principal')">
-            <img src="images/cor_rapida_home.png" alt="Troca de Cor Rápida na Home" loading="lazy" />
+          <article class="shot-card" onclick="openLightbox('images/v47_fone_30.png', 'RegisCar Fone v2.2.0 (Drive-Safe 3.0): discador gigante, contatos favoritos, atalhos de emergência/guincho, reconhecimento de voz nativo e sincronização Bluetooth PBAP para iPhone e Android')">
+            <img src="images/v47_fone_30.png" alt="RegisCar Fone v2.2.0 Interface Drive-Safe 3.0" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill new">Novo na v3.14</span>
-              <h3>Troca de Cor Rápida Direto na Home</h3>
-              <p>Barra horizontal com 13 cores automotivas mais usadas no Brasil — em 1 toque o carro da tela principal e do RegisCar 360 muda de cor.</p>
+              <span class="shot-pill new">Fone v2.2 • Drive-Safe 3.0</span>
+              <h3>RegisCar Fone — Voz Nativa &amp; Agenda PBAP (iPhone/Android)</h3>
+              <p>Discador automotivo XL, contatos favoritos e emergência em 1 toque, comando de voz nativo integrado ao Google TTS e cliente Bluetooth PBAP que puxa contatos e chamadas do iPhone.</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/trocar_cor.png', 'Motor de Pintura Automotiva Realista: pré-visualização ao vivo em 13 cores preservando lanternas vermelhas, vidros e reflexos metálicos')">
-            <img src="images/trocar_cor.png" alt="Seletor de 13 Cores Automotivas" loading="lazy" />
+          <article class="shot-card" onclick="openLightbox('images/v47_fone_mais.png', 'RegisCar Fone Drive-Safe 3.0: menu agrupado ☰ Mais com 4 botões gigantes 2×2 (Bluetooth, Sincronizar Agenda PBAP, Importar VCF, Atualizar OTA) + atalho Play Store Voz Google')">
+            <img src="images/v47_fone_mais.png" alt="RegisCar Fone Menu Agrupado Mais Drive-Safe 3.0" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill new">13 Cores Metálicas</span>
-              <h3>Repintura Realista para Todos os Carros</h3>
-              <p>Branco Pérola, Prata, Grafite, Preto Ônix, Vermelho Rubi, Azul Metálico, Vinho, Verde, Bege, Laranja e Amarelo preservando lanternas e brilhos 3D.</p>
+              <span class="shot-pill new">Ergonomia Drive-Safe</span>
+              <h3>Menu Agrupado ☰ Mais — Sem Botões Pequenos</h3>
+              <p>Padronização Drive-Safe em toda a suíte: ações secundárias ficam em grades 2×2 gigantes fáceis de acertar com o carro em movimento, sem toques acidentais.</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/garagem.png', 'Garagem com 40+ Carros em Estúdio (incluindo Honda Fit Prata & Grafite e Top 50 Brasil), Troca de Cor e Busca Online')">
-            <img src="images/garagem.png" alt="Garagem de Carros" loading="lazy" />
+          <article class="shot-card" onclick="openLightbox('images/v47_updates_5apps.png', 'Central de Atualizações v4.6+: compara automaticamente as versões dos 5 apps REGISCAR com o GitHub e atualiza todos os desatualizados em sequência com 1 toque')">
+            <img src="images/v47_updates_5apps.png" alt="Central de Atualizações 5 Apps em 1 Toque" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill">Personalização</span>
-              <h3>Garagem 40+ Carros &amp; Busca Online</h3>
-              <p>Modelos em estúdio noturno vistos pela traseira, busca online de qualquer carro e botão para solicitar criação de novos modelos.</p>
+              <span class="shot-pill new">OTA 1 Toque</span>
+              <h3>Atualizar Todos os 5 Apps REGISCAR em 1 Toque</h3>
+              <p>A Central de Atualizações compara Launcher, Rádio, Player, 360° e Fone com o GitHub Releases e baixa/instala todos os apps pendentes em sequência automática.</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/regiscar_360.png', 'RegisCar 360° v1.7.0 (3D Frontal Realista): Honda Fit 2007 Grafite sincronizado automaticamente com a cor da Garagem e placa Mercosul')">
-            <img src="images/regiscar_360.png" alt="RegisCar 360 Realista Frontal Grafite" loading="lazy" />
+          <article class="shot-card" onclick="openLightbox('images/v47_config_garage.png', 'Configurações Drive-Safe 3.0 (v4.7.1): menu lateral esquerdo com 6 seções incluindo atalho direto Atualizações, Garagem 58+ Carros, controle de visibilidade da placa e Tema Padrão')">
+            <img src="images/v47_config_garage.png" alt="Configurações Drive-Safe 3.0 e Garagem 58+ Carros" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill new">RegisCar 360 v1.7</span>
-              <h3>RegisCar 360° Realista — Cor &amp; Placa Sincronizadas</h3>
-              <p>Vista superior 360° + carro em fotos realistas multi-ângulo (ou Modelo 3D), sincronizando automaticamente a cor da Garagem e a placa do Computador de Bordo.</p>
+              <span class="shot-pill new">Config v4.7.1</span>
+              <h3>Configurações Drive-Safe 3.0 &amp; Garagem 58+ Carros</h3>
+              <p>Menu lateral ampliado com atalho direto para Atualizações, troca de Tema Padrão da central, busca online de carros, Top 50 Brasil e controle rápido da placa.</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/regiscar_360_rear.png', 'RegisCar 360° v1.7.0 (3D Traseira Realista): lanternas vermelhas preservadas, pintura Grafite Metálico e placa Mercosul real')">
-            <img src="images/regiscar_360_rear.png" alt="RegisCar 360 Realista Traseira Grafite" loading="lazy" />
+          <article class="shot-card" onclick="openLightbox('images/v47_radares_4fontes.png', 'Motor de Radares & Lombadas Eletrônicas 4 Fontes (v4.4+): OpenStreetMap 25 km (relações, lombadas eletrônicas e semáforos), Rede Colaborativa REGISCAR, MapaRadar/iGO .txt e pontos próprios')">
+            <img src="images/v47_radares_4fontes.png" alt="Motor de Radares 4 Fontes e Assistente de Voz TTS" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill new">RegisCar 360 v1.7</span>
-              <h3>RegisCar 360° — Visão 3D Traseira &amp; Engate de Ré</h3>
-              <p>Alternância instantânea entre Foto Realista e Modelo 3D, ativação automática opcional ao engatar a marcha ré e retorno limpo para a Launcher.</p>
+              <span class="shot-pill new">Radares 4 Fontes</span>
+              <h3>Radares, Lombadas Eletrônicas &amp; Avisos Falados TTS</h3>
+              <p>Combina OSM 25 km (4 servidores), Rede Colaborativa estilo Waze, importação automática de MapaRadar/iGO (.txt/.csv) e marcação em 1 toque com placa R-19 na tela principal.</p>
+            </div>
+          </article>
+
+          <article class="shot-card" onclick="openLightbox('images/regiscar_360.png', 'RegisCar 360° v2.2.0: 6 visões diretas na barra principal (Frente, Trás, Esq., Dir., Rodas/Meio-Fio e Giro 360°), abertura turbo na ré, cor sincronizada da Garagem e placa Mercosul')">
+            <img src="images/regiscar_360.png" alt="RegisCar 360 Realista com Cor e Placa Sincronizadas" loading="lazy" />
+            <div class="shot-info">
+              <span class="shot-pill new">RegisCar 360 v2.2</span>
+              <h3>RegisCar 360° Realista — 6 Botões &amp; Ré Instantânea</h3>
+              <p>Vista superior 360° + carro realista multi-ângulo (incluindo Polo 2018 Preto, Fit, Tucson, Sportage e SUVs), cor e placa sincronizadas com a Garagem e abertura turbo na marcha ré.</p>
             </div>
           </article>
 
@@ -880,25 +1096,16 @@
             <div class="shot-info">
               <span class="shot-pill">Image Stitching GPU</span>
               <h3>Calibração Interativa de Câmeras 360° (4 Cantos)</h3>
-              <p>Arraste as 4 arestas X/Y na tela, compare sobreposição em Raio-X 50%, ajuste fisheye (k1) e copie os magic numbers calibrados.</p>
+              <p>Arraste as 4 arestas X/Y na tela, compare sobreposição em Raio-X 50%, ajuste fisheye (k1) e copie os magic numbers calibrados direto na central.</p>
             </div>
           </article>
 
-          <article class="shot-card" onclick="openLightbox('images/regiscar_radio.png', 'RegisCar Rádio v1.6.0: 6 Favoritas da Home (★1..★6), Cadastro Manual + Busca de Logos, Rádio Online e Comandos de Volante')">
-            <img src="images/regiscar_radio.png" alt="RegisCar Rádio com Favoritas e SWC" loading="lazy" />
+          <article class="shot-card" onclick="openLightbox('images/trocar_cor.png', 'Motor de Pintura Automotiva Realista: pré-visualização ao vivo em 13 cores preservando lanternas vermelhas, vidros e reflexos metálicos')">
+            <img src="images/trocar_cor.png" alt="Seletor de 13 Cores Automotivas" loading="lazy" />
             <div class="shot-info">
-              <span class="shot-pill new">Rádio v1.6</span>
-              <h3>RegisCar Rádio — 6 Favoritas, Logos &amp; Volante SWC</h3>
-              <p>Busca regional inteligente por GPS, cadastro manual de estações com pesquisa de logomarcas, Rádio Online Brasil e controle total pelos botões do volante.</p>
-            </div>
-          </article>
-
-          <article class="shot-card" onclick="openLightbox('images/home_2div_audio.png', 'Layout 2 Divisões Amplas (Áudio): mais espaço para o carro/GPS na esquerda e mídia na direita')">
-            <img src="images/home_2div_audio.png" alt="Layout 2 Divisões — Áudio" loading="lazy" />
-            <div class="shot-info">
-              <span class="shot-pill">Layout 2 Divisões</span>
-              <h3>Modo 2 Divisões Personalizável</h3>
-              <p>Escolha nas Configurações entre 3 colunas clássicas ou 2 colunas amplas com alternância em 1 toque entre Áudio e Vídeos/TV.</p>
+              <span class="shot-pill">13 Cores Metálicas</span>
+              <h3>Repintura Realista para Todos os Carros</h3>
+              <p>Branco Pérola, Prata, Grafite, Preto Ônix, Vermelho Rubi, Azul Metálico, Vinho, Verde, Bege, Laranja e Amarelo preservando lanternas e brilhos 3D na Home e no 360°.</p>
             </div>
           </article>
 
@@ -906,12 +1113,104 @@
             <img src="images/cockpit.png" alt="Modo Cockpit e Telemetria OBD2" loading="lazy" />
             <div class="shot-info">
               <span class="shot-pill">Estrada &amp; OBD2</span>
-              <h3>Modo Cockpit / Viagem</h3>
-              <p>Velocímetro gigante na pista, RPM, temperatura do motor e voltagem via OBD2 Bluetooth (ELM327), bússola GPS e suporte total a comandos do volante.</p>
+              <h3>Modo Cockpit / Viagem em Tela Cheia</h3>
+              <p>Velocímetro gigante na pista, RPM, temperatura do motor e voltagem via OBD2 Bluetooth (ELM327), bússola GPS e suporte total aos comandos do volante.</p>
             </div>
           </article>
 
-          <article class="shot-card" style="grid-column: 1 / -1;" onclick="openLightbox('images/comunidade_pix.png', 'Nova Aba Sugestões & Apoiadores dentro da Launcher: QR Code PIX, Mural de Apoiadores, Dicas e Pedido de Carros')">
+          <!-- PORTAL WEB SHOWCASE: ROTAS NO MAPA + CERCA VIRTUAL (GEOFENCE) -->
+          <div class="portal-showcase">
+            <div class="portal-visual">
+              <svg viewBox="0 0 640 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Prévia do Portal Web REGISCAR: Histórico de Rotas no Mapa e Cerca Virtual (Geofence)">
+                <defs>
+                  <linearGradient id="mapBg" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#0A1320"/>
+                    <stop offset="100%" stop-color="#0E1B2D"/>
+                  </linearGradient>
+                  <filter id="neonGlow" x="-20%" y="-20%" width="140%" height="140%">
+                    <feGaussianBlur stdDeviation="3.5" result="blur"/>
+                    <feMerge>
+                      <feMergeNode in="blur"/>
+                      <feMergeNode in="SourceGraphic"/>
+                    </feMerge>
+                  </filter>
+                </defs>
+                <!-- Map canvas -->
+                <rect width="640" height="360" fill="url(#mapBg)"/>
+                <!-- Stylized city road grid -->
+                <g stroke="#18283E" stroke-width="2">
+                  <line x1="0" y1="75" x2="640" y2="75"/>
+                  <line x1="0" y1="150" x2="640" y2="150"/>
+                  <line x1="0" y1="225" x2="640" y2="225"/>
+                  <line x1="0" y1="300" x2="640" y2="300"/>
+                  <line x1="95" y1="0" x2="95" y2="360"/>
+                  <line x1="210" y1="0" x2="210" y2="360"/>
+                  <line x1="335" y1="0" x2="335" y2="360"/>
+                  <line x1="460" y1="0" x2="460" y2="360"/>
+                  <line x1="565" y1="0" x2="565" y2="360"/>
+                </g>
+                <g stroke="#223652" stroke-width="4" fill="none">
+                  <path d="M 0 118 Q 180 120 335 162 T 640 205"/>
+                  <path d="M 155 0 L 188 360"/>
+                  <path d="M 410 0 L 380 360"/>
+                </g>
+
+                <!-- Top Portal Bar -->
+                <rect x="14" y="14" width="612" height="40" rx="10" fill="#0D1624" fill-opacity="0.94" stroke="#223652"/>
+                <circle cx="34" cy="34" r="6" fill="#2EE59D"/>
+                <text x="48" y="39" fill="#F2F6FC" font-family="Segoe UI, Arial" font-size="13" font-weight="800">PORTAL MINHA GARAGEM • VW Polo 2018 Preto</text>
+                <rect x="448" y="22" width="166" height="24" rx="12" fill="#102C24" stroke="#2EE59D" stroke-opacity="0.6"/>
+                <text x="531" y="38" text-anchor="middle" fill="#2EE59D" font-family="Segoe UI, Arial" font-size="11" font-weight="800">🛡 CERCA ATIVA • 150m</text>
+
+                <!-- Geofence Safe Circle -->
+                <circle cx="485" cy="195" r="76" fill="#2EE59D" fill-opacity="0.11" stroke="#2EE59D" stroke-width="2.2" stroke-dasharray="7 5"/>
+                <circle cx="485" cy="195" r="24" fill="#2EE59D" fill-opacity="0.18"/>
+                <text x="485" y="112" text-anchor="middle" fill="#2EE59D" font-family="Segoe UI, Arial" font-size="11" font-weight="800">ÁREA SEGURA (ESTACIONAMENTO / MANOBRISTA)</text>
+
+                <!-- Recorded Route Polyline (Neon Cyan) -->
+                <path d="M 88 262 C 138 242, 165 182, 222 174 C 280 166, 310 226, 372 216 C 420 208, 444 195, 485 195"
+                      fill="none" stroke="#00D4FF" stroke-width="5" stroke-linecap="round" filter="url(#neonGlow)"/>
+
+                <!-- Start Pin (S) -->
+                <circle cx="88" cy="262" r="14" fill="#0B2D22" stroke="#2EE59D" stroke-width="3"/>
+                <text x="88" y="267" text-anchor="middle" fill="#2EE59D" font-family="Segoe UI, Arial" font-size="12" font-weight="900">S</text>
+                <rect x="44" y="282" width="90" height="20" rx="6" fill="#0C1524" stroke="#223652"/>
+                <text x="89" y="296" text-anchor="middle" fill="#93A4BE" font-family="Segoe UI, Arial" font-size="10" font-weight="700">Saída • 08:12</text>
+
+                <!-- Radar R-19 marker along route -->
+                <circle cx="268" cy="186" r="11" fill="#FFFFFF" stroke="#E53935" stroke-width="3.2"/>
+                <text x="268" y="190" text-anchor="middle" fill="#111111" font-family="Segoe UI, Arial" font-size="9" font-weight="900">60</text>
+
+                <!-- End / Live Car Pin (C) -->
+                <circle cx="485" cy="195" r="15" fill="#06283D" stroke="#00D4FF" stroke-width="3"/>
+                <text x="485" y="200" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, Arial" font-size="12" font-weight="900">C</text>
+
+                <!-- Bottom Route Summary HUD -->
+                <rect x="14" y="308" width="612" height="38" rx="10" fill="#0D1624" fill-opacity="0.95" stroke="#223652"/>
+                <text x="30" y="331" fill="#00D4FF" font-family="Segoe UI, Arial" font-size="12" font-weight="800">🛣 Rota: 14,8 km</text>
+                <text x="155" y="331" fill="#F2F6FC" font-family="Segoe UI, Arial" font-size="12" font-weight="700">⏱ 24 min</text>
+                <text x="242" y="331" fill="#FFB347" font-family="Segoe UI, Arial" font-size="12" font-weight="800">⚡ Máx 78 km/h</text>
+                <text x="372" y="331" fill="#2EE59D" font-family="Segoe UI, Arial" font-size="12" font-weight="800">📷 4 Câmeras • Streaming 1 a 1</text>
+              </svg>
+            </div>
+            <div class="portal-copy">
+              <span class="shot-pill new" style="align-self: flex-start;">Novo na v4.6 &amp; v4.7</span>
+              <h3>Portal Web Minha Garagem — Rotas no Mapa, Cerca Virtual &amp; Câmeras</h3>
+              <p>Entre com sua <strong>Conta Google</strong> no celular (sem criar servidor nem pagar mensalidade) e acompanhe seu carro em tempo real: linha do trajeto percorrido em cada viagem (saída, chegada, distância e velocidade máxima), <strong>Cerca Virtual (Geofence)</strong> autônoma para estacionamento/manobrista com alertas instantâneos e acesso às 4 câmeras.</p>
+              <div class="portal-chips">
+                <span class="portal-chip">🛣 Trajeto GPS no Mapa</span>
+                <span class="portal-chip green">🛡 Cerca Virtual + Alerta</span>
+                <span class="portal-chip">📷 Câmeras 1 a 1</span>
+                <span class="portal-chip green">🚨 Moderação de Radares</span>
+              </div>
+              <div class="app-btns" style="margin-top: 6px;">
+                <a class="btn btn-green btn-sm" href="portal.html">🚗 Abrir Portal Web (Minha Garagem)</a>
+                <a class="btn btn-secondary btn-sm" href="admin.html">🛡️ Painel Admin &amp; Radares</a>
+              </div>
+            </div>
+          </div>
+
+          <article class="shot-card" style="grid-column: 1 / -1;" onclick="openLightbox('images/comunidade_pix.png', 'Aba Sugestões & Apoiadores dentro da Launcher: QR Code PIX, Mural de Apoiadores, Dicas e Pedido de Carros')">
             <img src="images/comunidade_pix.png" alt="Aba Sugestões e Apoiadores PIX na Launcher" loading="lazy" />
             <div class="shot-info">
               <span class="shot-pill new">Comunidade</span>
@@ -1120,6 +1419,39 @@
               </a>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE AUTO CHANGELOG (ALL 5 APPS) -->
+    <section id="changelog">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-tag">Atualizado Automaticamente via GitHub Releases</span>
+          <h2>Histórico de Novidades — Todos os 5 Apps</h2>
+          <p>Acompanhe em tempo real todas as versões publicadas no ecossistema REGISCAR. Filtre por aplicativo e baixe qualquer APK diretamente.</p>
+        </div>
+
+        <div class="cl-toolbar">
+          <div class="cl-filters" id="clFilters">
+            <button type="button" class="cl-pill active" data-app="all" onclick="filterChangelog('all')">Todos os 5 Apps</button>
+            <button type="button" class="cl-pill" data-app="launcher" onclick="filterChangelog('launcher')">🚘 Launcher</button>
+            <button type="button" class="cl-pill" data-app="radio" onclick="filterChangelog('radio')">📻 Rádio</button>
+            <button type="button" class="cl-pill" data-app="player" onclick="filterChangelog('player')">🎧 Player</button>
+            <button type="button" class="cl-pill" data-app="cam360" onclick="filterChangelog('cam360')">📷 360°</button>
+            <button type="button" class="cl-pill" data-app="fone" onclick="filterChangelog('fone')">📞 Fone</button>
+          </div>
+          <div id="clSyncStatus" class="cl-status">
+            <span class="live-dot"></span>
+            <span>Sincronizando releases no GitHub...</span>
+          </div>
+        </div>
+
+        <div id="changelogGrid" class="cl-grid"></div>
+        <div class="cl-more-wrap">
+          <button id="clToggleBtn" type="button" class="btn btn-secondary btn-sm" style="display:none;" onclick="toggleChangelogLimit()">
+            Ver mais versões anteriores
+          </button>
         </div>
       </div>
     </section>
@@ -1687,6 +2019,261 @@
     syncLatestApp('k4811-radio', 'cardRadioVer', 'cardRadioApk', false);
     syncLatestApp('regiscar-player', 'cardPlayerVer', 'cardPlayerApk', false);
     syncLatestApp('regiscar-fone', 'cardFoneVer', 'cardFoneApk', false);
+
+    // =========================================================================
+    // AUTOMATIC LIVE CHANGELOG ACROSS ALL 5 REGISCAR REPOSITORIES
+    // =========================================================================
+    var CL_REPOS = [
+      { key: 'launcher', label: '🚘 REGISCAR Launcher', repo: 'regiscar-launcher' },
+      { key: 'radio',    label: '📻 RegisCar Rádio',    repo: 'k4811-radio' },
+      { key: 'player',   label: '🎧 RegisCar Player',   repo: 'regiscar-player' },
+      { key: 'cam360',   label: '📷 RegisCar 360°',     repo: 'regiscar-360' },
+      { key: 'fone',     label: '📞 RegisCar Fone',     repo: 'regiscar-fone' }
+    ];
+
+    var CL_FALLBACK = [
+      {
+        appKey: 'launcher', appLabel: '🚘 REGISCAR Launcher', tag: 'v4.7.1',
+        title: 'Limpar RAM Automático (5 min) + Atalho Atualizações no Menu Esquerdo',
+        date: '2026-12-30T13:35:00Z',
+        url: 'https://github.com/regisba-ops/regiscar-launcher/releases/tag/v4.7.1',
+        apkUrl: 'https://github.com/regisba-ops/regiscar-launcher/releases/download/v4.7.1/RegisCar-Launcher-v4.7.1.apk',
+        notes: [
+          'Botão 🧹 Limpar RAM de volta na barra principal ao lado esquerdo de Conta Google (Horizontal e Vertical)',
+          'Limpeza automática silenciosa de RAM e cache em segundo plano a cada 5 minutos',
+          'Atalho ⬆ Atualizações copiado para o menu esquerdo das Configurações abaixo de Sistema & Apps'
+        ]
+      },
+      {
+        appKey: 'fone', appLabel: '📞 RegisCar Fone', tag: 'v2.2.0',
+        title: 'Sincronização Bluetooth PBAP (iPhone/Android) + Voz Nativa SpeechRecognizer',
+        date: '2026-12-30T13:15:00Z',
+        url: 'https://github.com/regisba-ops/regiscar-fone/releases/tag/v2.2.0',
+        apkUrl: 'https://github.com/regisba-ops/regiscar-fone/releases/download/v2.2.0/RegisCar-Fone-v2.2.0.apk',
+        notes: [
+          'Cliente Bluetooth OBEX PBAP nativo para importar contatos e histórico de chamadas direto do iPhone 14 e Android',
+          'Reconhecimento de voz nativo integrado ao "Reconhecimento e síntese de fala" do Google com medidor ao vivo',
+          'Interface Drive-Safe 3.0 com menu agrupado ☰ Mais 2×2 e auto-importação de .vcf'
+        ]
+      },
+      {
+        appKey: 'radio', appLabel: '📻 RegisCar Rádio', tag: 'v2.2.1',
+        title: 'Paginação Estável NavRadio (Corrigido retorno automático para Pág. 1)',
+        date: '2026-12-30T13:00:00Z',
+        url: 'https://github.com/regisba-ops/k4811-radio/releases/tag/v2.2.1',
+        apkUrl: 'https://github.com/regisba-ops/k4811-radio/releases/download/v2.2.1/RegisCar-Radio-v2.2.1.apk',
+        notes: [
+          'Corrigido o bug que fazia a paginação (6, 10 ou 12 rádios/pág) voltar para a Página 1 durante callbacks RDS',
+          'Modo NavRadio com ordem livre das estações, teclado de frequência direta e backup/restauração (.json)'
+        ]
+      },
+      {
+        appKey: 'launcher', appLabel: '🚘 REGISCAR Launcher', tag: 'v4.7.0',
+        title: 'Cerca Virtual (Geofence) Autônoma & Alerta de Estacionamento/Manobrista',
+        date: '2026-12-30T12:40:00Z',
+        url: 'https://github.com/regisba-ops/regiscar-launcher/releases/tag/v4.7.0',
+        apkUrl: 'https://github.com/regisba-ops/regiscar-launcher/releases/download/v4.7.0/RegisCar-Launcher-v4.7.0.apk',
+        notes: [
+          'Monitor autônomo de Cerca Virtual (Geofence) direto na central com alertas de saída de área e velocidade máxima',
+          'Controle completo no Portal Web Minha Garagem com círculo interativo no mapa, presets e log de alertas'
+        ]
+      },
+      {
+        appKey: 'launcher', appLabel: '🚘 REGISCAR Launcher', tag: 'v4.6.0',
+        title: 'Histórico de Rotas no Mapa do Portal + Atualizar Todos os 5 Apps em 1 Toque',
+        date: '2026-12-30T12:15:00Z',
+        url: 'https://github.com/regisba-ops/regiscar-launcher/releases/tag/v4.6.0',
+        apkUrl: 'https://github.com/regisba-ops/regiscar-launcher/releases/download/v4.6.0/RegisCar-Launcher-v4.6.0.apk',
+        notes: [
+          'Gravação automática de trajeto GPS das viagens recentes e desenho neon no mapa do Portal (Saída, Chegada, km e máx)',
+          'Botão único "Atualizar Todos os 5 Apps REGISCAR" na Central de Atualizações em sequência automática'
+        ]
+      },
+      {
+        appKey: 'cam360', appLabel: '📷 RegisCar 360°', tag: 'v2.2.0',
+        title: 'VW Polo Comfortline 2018 Preto Realista + 6 Botões Diretos Drive-Safe',
+        date: '2026-12-30T11:50:00Z',
+        url: 'https://github.com/regisba-ops/regiscar-360/releases/tag/v2.2.0',
+        apkUrl: 'https://github.com/regisba-ops/regiscar-360/releases/download/v2.2.0/RegisCar-360-v2.2.0.apk',
+        notes: [
+          'Novo VW Polo Comfortline 2018 Preto sincronizado automaticamente com a Garagem da Launcher',
+          'Barra Drive-Safe com os 6 botões diretos: Frente, Trás, Esq., Dir., Rodas/Meio-Fio e Giro 360°'
+        ]
+      },
+      {
+        appKey: 'launcher', appLabel: '🚘 REGISCAR Launcher', tag: 'v4.5.0',
+        title: 'Editor Visual de Placa por Carro + VW Polo Comfortline 2018 Preto',
+        date: '2026-12-30T11:30:00Z',
+        url: 'https://github.com/regisba-ops/regiscar-launcher/releases/tag/v4.5.0',
+        apkUrl: 'https://github.com/regisba-ops/regiscar-launcher/releases/download/v4.5.0/RegisCar-Launcher-v4.5.0.apk',
+        notes: [
+          'Arraste a placa Mercosul direto na foto do carro, redimensione ou oculte — salvo individualmente por modelo',
+          'Adicionado VW Polo Comfortline 2018 Preto na Garagem Oficial com posição calibrada no parachoque'
+        ]
+      },
+      {
+        appKey: 'player', appLabel: '🎧 RegisCar Player', tag: 'v2.2.0',
+        title: 'Equalizador LED 32 Bandas Integrado no Painel Dividido + Drive-Safe XL',
+        date: '2026-12-29T23:30:00Z',
+        url: 'https://github.com/regisba-ops/regiscar-player/releases/tag/v2.2.0',
+        apkUrl: 'https://github.com/regisba-ops/regiscar-player/releases/download/v2.2.0/RegisCar-Player-v2.2.0.apk',
+        notes: [
+          'Painel direito dividido: Pastas/USB e Músicas em cima + Equalizador LED arco-íris FFT 32 bandas embaixo',
+          'Controles XL Drive-Safe de 72 dp, DSP 5 bandas, BassBoost, Surround 3D e suporte a volante SWC'
+        ]
+      }
+    ];
+
+    var clAllItems = CL_FALLBACK.slice();
+    var clActiveFilter = 'all';
+    var clShowAll = false;
+
+    function parseReleaseBullets(body) {
+      if (!body) return [];
+      var lines = String(body).split(/\r?\n/);
+      var out = [];
+      for (var i = 0; i < lines.length && out.length < 4; i++) {
+        var ln = lines[i].trim();
+        if (!ln || ln.indexOf('#') === 0 || ln.indexOf('---') === 0 || ln.indexOf('![') === 0) continue;
+        ln = ln.replace(/^[-*•]\s+/, '').replace(/\*\*(.*?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').trim();
+        if (ln.length > 6) {
+          if (ln.length > 155) ln = ln.substring(0, 152) + '...';
+          out.push(ln);
+        }
+      }
+      return out;
+    }
+
+    function formatDatePtBr(iso) {
+      if (!iso) return '';
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    }
+
+    function renderChangelog() {
+      var grid = document.getElementById('changelogGrid');
+      var toggleBtn = document.getElementById('clToggleBtn');
+      if (!grid) return;
+
+      var filtered = clAllItems.filter(function (it) {
+        return clActiveFilter === 'all' || it.appKey === clActiveFilter;
+      });
+      filtered.sort(function (a, b) {
+        return new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime();
+      });
+
+      var limit = clShowAll ? 20 : 8;
+      var visible = filtered.slice(0, limit);
+
+      if (!visible.length) {
+        grid.innerHTML = '<div class="queue-empty" style="grid-column:1/-1;">Nenhuma versão encontrada para este filtro.</div>';
+        if (toggleBtn) toggleBtn.style.display = 'none';
+        return;
+      }
+
+      grid.innerHTML = visible.map(function (it) {
+        var notesHtml = (it.notes && it.notes.length)
+          ? '<ul class="cl-notes">' + it.notes.map(function (n) { return '<li>' + escapeHtml(n) + '</li>'; }).join('') + '</ul>'
+          : '<p style="color:var(--muted);font-size:0.86rem;">Melhorias de desempenho, estabilidade e refinamentos Drive-Safe.</p>';
+        var apkBtn = it.apkUrl
+          ? '<a class="btn btn-primary btn-sm" href="' + escapeHtml(it.apkUrl) + '">⬇ APK ' + escapeHtml(it.tag) + '</a>'
+          : '';
+        return (
+          '<article class="cl-card">' +
+            '<div>' +
+              '<div class="cl-top">' +
+                '<div class="cl-badges">' +
+                  '<span class="cl-app ' + escapeHtml(it.appKey) + '">' + escapeHtml(it.appLabel) + '</span>' +
+                  '<span class="cl-ver">' + escapeHtml(it.tag) + '</span>' +
+                '</div>' +
+                '<span class="cl-date">📅 ' + escapeHtml(formatDatePtBr(it.date)) + '</span>' +
+              '</div>' +
+              '<h3 class="cl-title" style="margin-top:10px;">' + escapeHtml(it.title) + '</h3>' +
+              '<div style="margin-top:8px;">' + notesHtml + '</div>' +
+            '</div>' +
+            '<div class="cl-footer">' +
+              apkBtn +
+              '<a class="btn btn-secondary btn-sm" href="' + escapeHtml(it.url) + '" target="_blank" rel="noopener">Notas completas ↗</a>' +
+            '</div>' +
+          '</article>'
+        );
+      }).join('');
+
+      if (toggleBtn) {
+        if (filtered.length > 8) {
+          toggleBtn.style.display = 'inline-flex';
+          toggleBtn.textContent = clShowAll ? 'Mostrar menos versões' : ('Ver mais versões (' + filtered.length + ' releases carregadas)');
+        } else {
+          toggleBtn.style.display = 'none';
+        }
+      }
+    }
+
+    function filterChangelog(appKey) {
+      clActiveFilter = appKey;
+      clShowAll = false;
+      var btns = document.querySelectorAll('#clFilters .cl-pill');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('active', btns[i].getAttribute('data-app') === appKey);
+      }
+      renderChangelog();
+    }
+
+    function toggleChangelogLimit() {
+      clShowAll = !clShowAll;
+      renderChangelog();
+    }
+
+    function loadLiveChangelog() {
+      renderChangelog(); // immediate render with curated fallback
+      var statusEl = document.getElementById('clSyncStatus');
+      var cacheKey = 'regiscar_cl_v1';
+      try {
+        var cached = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
+        if (cached && cached.ts && (Date.now() - cached.ts < 5 * 60 * 1000) && Array.isArray(cached.items) && cached.items.length) {
+          clAllItems = cached.items;
+          renderChangelog();
+          if (statusEl) statusEl.innerHTML = '<span class="live-dot"></span><span>' + clAllItems.length + ' releases sincronizadas ao vivo do GitHub</span>';
+          return;
+        }
+      } catch (e) {}
+
+      Promise.all(CL_REPOS.map(function (cfg) {
+        return fetch('https://api.github.com/repos/regisba-ops/' + cfg.repo + '/releases?per_page=5')
+          .then(function (r) { return r.ok ? r.json() : []; })
+          .then(function (list) {
+            if (!Array.isArray(list)) return [];
+            return list.filter(function (rel) { return rel && !rel.draft; }).map(function (rel) {
+              var apk = (rel.assets || []).find(function (a) { return a && a.name && a.name.endsWith('.apk'); });
+              var rawTitle = (rel.name || rel.tag_name || '').replace(/^REGISCAR\s+(Launcher|Rádio|Player|360°?|Fone)\s+v?[\d.]+\s*[—-]\s*/i, '').trim();
+              return {
+                appKey: cfg.key,
+                appLabel: cfg.label,
+                tag: rel.tag_name || '',
+                title: rawTitle || (cfg.label + ' ' + (rel.tag_name || '')),
+                date: rel.published_at || rel.created_at || '',
+                url: rel.html_url || ('https://github.com/regisba-ops/' + cfg.repo + '/releases'),
+                apkUrl: apk && apk.browser_download_url ? apk.browser_download_url : '',
+                notes: parseReleaseBullets(rel.body)
+              };
+            });
+          })
+          .catch(function () { return []; });
+      })).then(function (groups) {
+        var merged = [];
+        groups.forEach(function (g) { merged = merged.concat(g); });
+        if (merged.length) {
+          clAllItems = merged;
+          try { sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), items: merged })); } catch (e) {}
+          renderChangelog();
+          if (statusEl) statusEl.innerHTML = '<span class="live-dot"></span><span>' + merged.length + ' releases sincronizadas ao vivo do GitHub</span>';
+        } else if (statusEl) {
+          statusEl.innerHTML = '<span class="live-dot"></span><span>Exibindo destaques mais recentes (v4.7.1 / v2.2.1)</span>';
+        }
+      });
+    }
+    loadLiveChangelog();
   </script>
 </body>
 </html>
