@@ -174,6 +174,35 @@
       background: var(--bg2); border: 1px solid var(--stroke); border-radius: 12px;
       padding: 11px 13px; margin-bottom: 8px;
     }
+    .list-row.clickable { cursor: pointer; transition: border-color .15s, background .15s; }
+    .list-row.clickable:hover { border-color: var(--accent); background: #142235; }
+    .list-row.route-active { border-color: var(--accent); background: #10263b; box-shadow: 0 0 14px rgba(0,212,255,.16); }
+    .route-banner {
+      display: none; background: rgba(0,212,255,.11); border: 1px solid var(--accent);
+      border-radius: 13px; padding: 11px 13px; margin-bottom: 10px;
+    }
+    .route-banner-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .route-stats-row {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px;
+    }
+    @media (max-width: 560px) {
+      .route-stats-row { grid-template-columns: repeat(2, 1fr); }
+    }
+    .route-stat-chip {
+      background: rgba(7,11,18,.65); border: 1px solid rgba(34,50,74,.9); border-radius: 9px;
+      padding: 6px 8px; text-align: center;
+    }
+    .route-stat-chip b { display: block; font-size: 14px; color: var(--txt); }
+    .route-stat-chip span { font-size: 10px; color: var(--txt2); text-transform: uppercase; }
+    .rc-pin {
+      width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 800; color: #041019; border: 2px solid #fff;
+      box-shadow: 0 3px 10px rgba(0,0,0,.55);
+    }
+    .rc-pin.start { background: #2ee59d; }
+    .rc-pin.end { background: #ff5c6c; color: #fff; }
     .badge {
       display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800;
     }
@@ -300,6 +329,22 @@
               </div>
             </div>
 
+            <div id="activeRouteBanner" class="route-banner">
+              <div class="route-banner-top">
+                <div>
+                  <b id="routeBannerTitle" style="color:var(--accent); font-size:14px;">🛣 Rota da Viagem</b>
+                  <div id="routeBannerSub" class="muted" style="font-size:12px;"></div>
+                </div>
+                <button class="btn sm primary" onclick="clearRouteOverlay()">📍 Voltar ao Vivo</button>
+              </div>
+              <div class="route-stats-row">
+                <div class="route-stat-chip"><span>Distância</span><b id="rtDist">—</b></div>
+                <div class="route-stat-chip"><span>Tempo</span><b id="rtTime">—</b></div>
+                <div class="route-stat-chip"><span>Vel. Média</span><b id="rtAvg">—</b></div>
+                <div class="route-stat-chip"><span>Vel. Máxima</span><b id="rtMax" style="color:var(--amber);">—</b></div>
+              </div>
+            </div>
+
             <div id="map"></div>
 
             <div id="gpsEmptyHint" class="muted" style="margin-top:10px; text-align:center; display:none;">
@@ -314,6 +359,17 @@
                 🔄 Atualizar Posição &amp; Bordo Agora
               </button>
             </div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
+              <h2 style="margin:0;">🛣 Histórico de Rotas no Mapa</h2>
+              <button class="btn sm" onclick="clearRouteOverlay()">📍 Posição Ao Vivo</button>
+            </div>
+            <p class="muted" style="font-size:12px; margin-bottom:10px;">
+              Toque em uma viagem recente para desenhar o trajeto percorrido (🟢 saída → 🏁 chegada, distância, tempo e velocidade máxima):
+            </p>
+            <div id="trackRoutesList"><p class="muted">Nenhuma viagem recente sincronizada ainda.</p></div>
           </div>
         </div>
 
@@ -524,6 +580,9 @@
     let selectedDeviceId = '';
     let map = null;
     let carMarker = null;
+    let routeLayerGroup = null;
+    let selectedTripIdx = -1;
+    let currentVehicleTrips = [];
     let autoPairedThisSession = false;
 
     // Live camera stream UI state
@@ -852,6 +911,8 @@
 
     function onVehicleChanged() {
       stopCameraStreamLocalOnly();
+      selectedTripIdx = -1;
+      clearRouteOverlay(true);
       selectedDeviceId = document.getElementById('vehicleSelect').value;
       renderActiveVehicle();
     }
@@ -879,7 +940,9 @@
         if (!carMarker) carMarker = L.marker(pos).addTo(map);
         else carMarker.setLatLng(pos);
         carMarker.bindPopup('<b>' + esc(veh.model || 'Meu Carro') + '</b><br/>' + (gps.speedKmh || 0) + ' km/h • ' + formatAgo(gps.updatedAt));
-        map.setView(pos, Math.max(map.getZoom(), 16));
+        if (selectedTripIdx < 0) {
+          map.setView(pos, Math.max(map.getZoom(), 16));
+        }
         const gBtn = document.getElementById('btnGoogleMaps');
         gBtn.href = 'https://www.google.com/maps/dir/?api=1&destination=' + gps.lat + ',' + gps.lon;
         gBtn.style.opacity = '1';
@@ -973,20 +1036,183 @@
         ).join('');
       }
 
-      // Trips
+      // Trips (both in Board tab and interactive Route History in Track tab!)
       const trips = Array.isArray(board.trips) ? board.trips : [];
+      currentVehicleTrips = trips;
+      renderTrackRoutesList(trips);
+      if (selectedTripIdx >= 0 && selectedTripIdx < trips.length) {
+        drawTripRouteOnMap(selectedTripIdx, true);
+      }
+
       const tBox = document.getElementById('bdTripsList');
       if (!trips.length) {
         tBox.innerHTML = '<p class="muted">Nenhum trajeto gravado ainda na central.</p>';
       } else {
-        tBox.innerHTML = trips.map(tr => {
+        tBox.innerHTML = trips.map((tr, idx) => {
           const dt = tr.startTimeMs ? new Date(tr.startTimeMs).toLocaleString('pt-BR', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
-          return '<div class="list-row">'
+          const hasGeo = hasTripCoords(tr);
+          return '<div class="list-row' + (hasGeo ? ' clickable' : '') + '"'
+            + (hasGeo ? (' onclick="openTripRouteFromBoard(' + idx + ')"') : '') + '>'
             + '<div><b>🛣 ' + (tr.distanceKm || 0).toFixed(1) + ' km • ' + formatDur(tr.durationSec) + '</b>'
             + '<div class="muted" style="font-size:12px;">' + esc(dt) + ' • Média ' + Math.round(tr.avgSpeedKmh || 0) + ' km/h • Máx ' + Math.round(tr.maxSpeedKmh || 0) + ' km/h</div></div>'
-            + '<span class="badge ok">' + (tr.odometerEndKm || 0) + ' km</span>'
+            + (hasGeo ? '<span class="badge ok">🗺 Ver Rota</span>' : '<span class="badge ok">' + (tr.odometerEndKm || 0) + ' km</span>')
             + '</div>';
         }).join('');
+      }
+    }
+
+    function hasTripCoords(tr) {
+      if (!tr) return false;
+      if (Array.isArray(tr.path) && tr.path.length >= 2) return true;
+      const hasStart = tr.startLat && tr.startLon && (Math.abs(tr.startLat) > 0.0001 || Math.abs(tr.startLon) > 0.0001);
+      const hasEnd = tr.endLat && tr.endLon && (Math.abs(tr.endLat) > 0.0001 || Math.abs(tr.endLon) > 0.0001);
+      return !!(hasStart || hasEnd);
+    }
+
+    function renderTrackRoutesList(trips) {
+      const box = document.getElementById('trackRoutesList');
+      if (!box) return;
+      if (!trips || !trips.length) {
+        box.innerHTML = '<p class="muted">Nenhuma viagem recente sincronizada ainda. Dirija com o GPS ligado na central REGISCAR v4.6+ para gravar e exibir o traçado automático aqui.</p>';
+        return;
+      }
+      box.innerHTML = trips.map((tr, idx) => {
+        const dtStart = tr.startTimeMs ? new Date(tr.startTimeMs).toLocaleString('pt-BR', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : 'Viagem';
+        const dtEnd = tr.endTimeMs ? new Date(tr.endTimeMs).toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit'}) : '';
+        const hasGeo = hasTripCoords(tr);
+        const ptsCount = Array.isArray(tr.path) ? tr.path.length : 0;
+        const active = (idx === selectedTripIdx);
+        return '<div class="list-row clickable' + (active ? ' route-active' : '') + '" onclick="drawTripRouteOnMap(' + idx + ', false)">'
+          + '<div>'
+          + '<b>🛣 ' + (tr.distanceKm || 0).toFixed(1) + ' km • ' + formatDur(tr.durationSec) + '</b>'
+          + '<div class="muted" style="font-size:12px;">' + esc(dtStart) + (dtEnd ? ' → ' + esc(dtEnd) : '')
+          + ' • Média ' + Math.round(tr.avgSpeedKmh || 0) + ' km/h • Máx <span style="color:var(--amber);">' + Math.round(tr.maxSpeedKmh || 0) + ' km/h</span>'
+          + (ptsCount >= 2 ? (' • ' + ptsCount + ' pts GPS') : '') + '</div>'
+          + '</div>'
+          + (active
+              ? '<span class="badge ok">● NO MAPA</span>'
+              : (hasGeo ? '<span class="badge warn">🗺 Desenhar</span>' : '<span class="badge">Sem GPS</span>'))
+          + '</div>';
+      }).join('');
+    }
+
+    function openTripRouteFromBoard(idx) {
+      const trackBtn = document.querySelector('.tab-btn');
+      openTab('track', trackBtn);
+      setTimeout(() => drawTripRouteOnMap(idx, false), 140);
+    }
+
+    function drawTripRouteOnMap(idx, silent) {
+      const tr = currentVehicleTrips[idx];
+      if (!tr) return;
+      initMapIfNeeded();
+
+      const pts = [];
+      let isExactTrack = false;
+      if (Array.isArray(tr.path) && tr.path.length >= 2) {
+        tr.path.forEach(p => {
+          if (Array.isArray(p) && p.length >= 2 && isFinite(p[0]) && isFinite(p[1]) && (Math.abs(p[0]) > 0.0001 || Math.abs(p[1]) > 0.0001)) {
+            pts.push([Number(p[0]), Number(p[1])]);
+          }
+        });
+        if (pts.length >= 2) isExactTrack = true;
+      }
+      if (pts.length < 2) {
+        if (tr.startLat && tr.startLon && (Math.abs(tr.startLat) > 0.0001 || Math.abs(tr.startLon) > 0.0001)) {
+          pts.push([Number(tr.startLat), Number(tr.startLon)]);
+        }
+        if (tr.endLat && tr.endLon && (Math.abs(tr.endLat) > 0.0001 || Math.abs(tr.endLon) > 0.0001)) {
+          pts.push([Number(tr.endLat), Number(tr.endLon)]);
+        }
+      }
+
+      if (!pts.length) {
+        if (!silent) showToast('Esta viagem antiga não possui coordenadas GPS gravadas.');
+        return;
+      }
+
+      selectedTripIdx = idx;
+      if (routeLayerGroup) {
+        routeLayerGroup.clearLayers();
+      } else {
+        routeLayerGroup = L.layerGroup().addTo(map);
+      }
+
+      const startDt = tr.startTimeMs ? new Date(tr.startTimeMs).toLocaleString('pt-BR', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : 'Início';
+      const endDt = tr.endTimeMs ? new Date(tr.endTimeMs).toLocaleString('pt-BR', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : 'Chegada';
+
+      if (pts.length >= 2) {
+        // Outer cyan glow + crisp neon route line
+        L.polyline(pts, { color: '#00D4FF', weight: 10, opacity: 0.24, lineJoin: 'round' }).addTo(routeLayerGroup);
+        const line = L.polyline(pts, {
+          color: '#00E5FF',
+          weight: 4.5,
+          opacity: 0.95,
+          lineJoin: 'round',
+          dashArray: isExactTrack ? null : '8 8'
+        }).addTo(routeLayerGroup);
+
+        const startIcon = L.divIcon({
+          className: '',
+          html: '<div class="rc-pin start">S</div>',
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        });
+        const endIcon = L.divIcon({
+          className: '',
+          html: '<div class="rc-pin end">C</div>',
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        });
+
+        L.marker(pts[0], { icon: startIcon })
+          .bindPopup('<b>🟢 Ponto de Saída</b><br/>' + esc(startDt) + '<br/>' + pts[0][0].toFixed(5) + ', ' + pts[0][1].toFixed(5))
+          .addTo(routeLayerGroup);
+
+        const lastPt = pts[pts.length - 1];
+        L.marker(lastPt, { icon: endIcon })
+          .bindPopup('<b>🏁 Ponto de Chegada</b><br/>' + esc(endDt) + '<br/>Distância: <b>' + (tr.distanceKm || 0).toFixed(1) + ' km</b> • Tempo: <b>' + formatDur(tr.durationSec) + '</b><br/>Vel. Máx: <b>' + Math.round(tr.maxSpeedKmh || 0) + ' km/h</b>')
+          .addTo(routeLayerGroup);
+
+        if (!silent) {
+          map.fitBounds(line.getBounds(), { padding: [38, 38], maxZoom: 17 });
+        }
+      } else {
+        const onlyIcon = L.divIcon({ className: '', html: '<div class="rc-pin start">S</div>', iconSize: [28, 28], iconAnchor: [14, 14] });
+        L.marker(pts[0], { icon: onlyIcon }).bindPopup('<b>🟢 Ponto registrado</b><br/>' + esc(startDt)).addTo(routeLayerGroup);
+        if (!silent) map.setView(pts[0], 16);
+      }
+
+      // Update floating route summary banner
+      const banner = document.getElementById('activeRouteBanner');
+      if (banner) {
+        banner.style.display = 'block';
+        document.getElementById('routeBannerTitle').textContent = '🛣 Trajeto de ' + startDt + (isExactTrack ? ' (Trilha GPS Completa)' : ' (Saída → Chegada)');
+        document.getElementById('routeBannerSub').textContent = '🟢 Saída: ' + startDt + '  •  🏁 Chegada: ' + endDt;
+        document.getElementById('rtDist').textContent = (tr.distanceKm || 0).toFixed(1) + ' km';
+        document.getElementById('rtTime').textContent = formatDur(tr.durationSec);
+        document.getElementById('rtAvg').textContent = Math.round(tr.avgSpeedKmh || 0) + ' km/h';
+        document.getElementById('rtMax').textContent = Math.round(tr.maxSpeedKmh || 0) + ' km/h';
+      }
+      renderTrackRoutesList(currentVehicleTrips);
+      if (!silent) {
+        const mapEl = document.getElementById('activeRouteBanner');
+        if (mapEl && mapEl.scrollIntoView) mapEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+
+    function clearRouteOverlay(silent) {
+      selectedTripIdx = -1;
+      if (routeLayerGroup) routeLayerGroup.clearLayers();
+      const banner = document.getElementById('activeRouteBanner');
+      if (banner) banner.style.display = 'none';
+      renderTrackRoutesList(currentVehicleTrips);
+      if (!silent) {
+        const v = vehiclesMap[selectedDeviceId];
+        const gps = (v && v.gps_live) ? v.gps_live : null;
+        if (map && gps && gps.lat && gps.lon && (Math.abs(gps.lat) > 0.0001 || Math.abs(gps.lon) > 0.0001)) {
+          map.setView([gps.lat, gps.lon], 16);
+        }
       }
     }
 

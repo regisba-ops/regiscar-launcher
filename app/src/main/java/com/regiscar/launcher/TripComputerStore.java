@@ -81,6 +81,7 @@ public class TripComputerStore {
         public double endLat;
         public double endLon;
         public String photoPath = "";
+        public List<double[]> routePoints = new ArrayList<double[]>();
     }
 
     public static class ConsumptionSummary {
@@ -341,6 +342,19 @@ public class TripComputerStore {
                 t.endLat = o.optDouble("endLat", 0);
                 t.endLon = o.optDouble("endLon", 0);
                 t.photoPath = o.optString("photoPath", "");
+                JSONArray pArr = o.optJSONArray("path");
+                if (pArr != null) {
+                    for (int j = 0; j < pArr.length(); j++) {
+                        JSONArray pt = pArr.optJSONArray(j);
+                        if (pt != null && pt.length() >= 2) {
+                            double plat = pt.optDouble(0, Double.NaN);
+                            double plon = pt.optDouble(1, Double.NaN);
+                            if (!Double.isNaN(plat) && !Double.isNaN(plon)) {
+                                t.routePoints.add(new double[]{plat, plon});
+                            }
+                        }
+                    }
+                }
                 list.add(t);
             }
         } catch (Exception ignored) {
@@ -386,6 +400,18 @@ public class TripComputerStore {
                 o.put("endLat", t.endLat);
                 o.put("endLon", t.endLon);
                 o.put("photoPath", t.photoPath == null ? "" : t.photoPath);
+                if (t.routePoints != null && !t.routePoints.isEmpty()) {
+                    JSONArray pArr = new JSONArray();
+                    for (double[] pt : t.routePoints) {
+                        if (pt != null && pt.length >= 2) {
+                            JSONArray pair = new JSONArray();
+                            pair.put(Math.round(pt[0] * 100000.0) / 100000.0);
+                            pair.put(Math.round(pt[1] * 100000.0) / 100000.0);
+                            pArr.put(pair);
+                        }
+                    }
+                    o.put("path", pArr);
+                }
                 arr.put(o);
             }
             writeText(getTripsFile(), arr.toString(2));

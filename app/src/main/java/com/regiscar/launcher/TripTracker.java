@@ -2,6 +2,9 @@ package com.regiscar.launcher;
 
 import android.location.Location;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class TripTracker {
     public interface Listener {
         void onTripStarted(TripComputerStore.TripRecord previousTrip);
@@ -22,6 +25,10 @@ public class TripTracker {
     private String currentTripPhotoPath = "";
     private Location lastLoc = null;
     private int moveTicks = 0;
+    private final List<double[]> routeSamples = new ArrayList<double[]>();
+    private double lastSampleLat = Double.NaN;
+    private double lastSampleLon = Double.NaN;
+    private long lastSampleMs = 0L;
 
     private static final long AUTO_END_IDLE_MS = 3 * 60 * 1000L; // 3 minutes stopped ends trip
 
@@ -78,6 +85,7 @@ public class TripTracker {
         }
         if (speedKmh > maxSpeedKmh) maxSpeedKmh = speedKmh;
         if (speedKmh >= 3.0) lastMoveTimeMs = now;
+        recordRouteSampleIfNeeded(loc.getLatitude(), loc.getLongitude(), now);
         lastLoc = loc;
 
         if (listener != null) {
@@ -109,9 +117,14 @@ public class TripTracker {
         distanceMeters = 0.0;
         maxSpeedKmh = initialSpeedKmh;
         currentTripPhotoPath = "";
+        routeSamples.clear();
+        lastSampleLat = Double.NaN;
+        lastSampleLon = Double.NaN;
+        lastSampleMs = 0L;
         if (initialLoc != null) {
             startLat = initialLoc.getLatitude();
             startLon = initialLoc.getLongitude();
+            recordRouteSampleIfNeeded(startLat, startLon, startTimeMs);
         } else {
             startLat = 0.0;
             startLon = 0.0;
@@ -145,7 +158,9 @@ public class TripTracker {
             if (lastLoc != null) {
                 rec.endLat = lastLoc.getLatitude();
                 rec.endLon = lastLoc.getLongitude();
+                recordRouteSampleIfNeeded(rec.endLat, rec.endLon, endMs);
             }
+            rec.routePoints = downsampleRoute(routeSamples, 120);
             rec.photoPath = currentTripPhotoPath;
             store.addTrip(rec);
             if (listener != null) {
@@ -154,8 +169,50 @@ public class TripTracker {
         }
         distanceMeters = 0.0;
         startTimeMs = 0L;
+        routeSamples.clear();
         if (listener != null) {
             listener.onTripUpdated(0.0, 0L, false);
         }
+    }
+
+    private void recordRouteSampleIfNeeded(double lat, double lon, long nowMs) {
+        if (Math.abs(lat) < 0.0001 && Math.abs(lon) < 0.0001) return;
+        if (routeSamples.isEmpty() || Double.isNaN(lastSampleLat)) {
+            routeSamples.add(new double[]{lat, lon});
+            lastSampleLat = lat;
+            lastSampleLon = lon;
+            lastSampleMs = nowMs;
+            return;
+        }
+        double distM = RadarManager.haversineMeters(lastSampleLat, lastSampleLon, lat, lon);
+        long dtMs = nowMs - lastSampleMs;
+        if (distM >= 30.0 || (dtMs >= 8000L && distM >= 12.0)) {
+            routeSamples.add(new double[]{lat, lon});
+            lastSampleLat = lat;
+            lastSampleLon = lon;
+            lastSampleMs = nowMs;
+            // Prevent unbounded RAM growth on very long highway drives
+            if (routeSamples.size() > 600) {
+                List<double[]> compact = downsampleRoute(routeSamples, 250);
+                routeSamples.clear();
+                routeSamples.addAll(compact);
+            }
+        }
+    }
+
+    private static List<double[]> downsampleRoute(List<double[]> pts, int maxPts) {
+        List<double[]> out = new ArrayList<double[]>();
+        if (pts == null || pts.isEmpty()) return out;
+        if (pts.size() <= maxPts) {
+            out.addAll(pts);
+            return out;
+        }
+        double step = (pts.size() - 1) / (double) (maxPts - 1);
+        for (int i = 0; i < maxPts - 1; i++) {
+            int idx = (int) Math.round(i * step);
+            if (idx < pts.size()) out.add(pts.get(idx));
+        }
+        out.add(pts.get(pts.size() - 1));
+        return out;
     }
 }

@@ -469,7 +469,7 @@ public class RegisCarCloudManager {
             JSONObject dev = new JSONObject();
             dev.put("deviceId", acc.deviceId);
             dev.put("deviceModel", Build.MANUFACTURER + " " + Build.MODEL);
-            dev.put("appVersion", "4.3.1");
+            dev.put("appVersion", "4.6.0");
             dev.put("online", true);
             dev.put("lastSeen", System.currentTimeMillis());
             dev.put("lastSeenIso", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(new Date()));
@@ -559,15 +559,36 @@ public class RegisCarCloudManager {
 
                 List<TripComputerStore.TripRecord> trips = tripStore.loadTrips();
                 JSONArray tArr = new JSONArray();
-                for (int i = 0; i < Math.min(20, trips.size()); i++) {
+                // Export up to 20 MOST RECENT trips (newest first!) including start/end GPS & route polyline!
+                int startIdx = trips.size() - 1;
+                int endIdx = Math.max(0, trips.size() - 20);
+                for (int i = startIdx; i >= endIdx; i--) {
                     TripComputerStore.TripRecord tr = trips.get(i);
                     JSONObject to = new JSONObject();
+                    to.put("id", tr.id);
                     to.put("startTimeMs", tr.startTimeMs);
+                    to.put("endTimeMs", tr.endTimeMs);
                     to.put("distanceKm", Math.round(tr.distanceKm * 100.0) / 100.0);
                     to.put("durationSec", tr.durationSec);
                     to.put("avgSpeedKmh", Math.round(tr.avgSpeedKmh * 10.0) / 10.0);
                     to.put("maxSpeedKmh", Math.round(tr.maxSpeedKmh * 10.0) / 10.0);
                     to.put("odometerEndKm", Math.round(tr.odometerEndKm));
+                    to.put("startLat", Math.round(tr.startLat * 100000.0) / 100000.0);
+                    to.put("startLon", Math.round(tr.startLon * 100000.0) / 100000.0);
+                    to.put("endLat", Math.round(tr.endLat * 100000.0) / 100000.0);
+                    to.put("endLon", Math.round(tr.endLon * 100000.0) / 100000.0);
+                    if (tr.routePoints != null && !tr.routePoints.isEmpty()) {
+                        JSONArray pArr = new JSONArray();
+                        for (double[] pt : tr.routePoints) {
+                            if (pt != null && pt.length >= 2) {
+                                JSONArray pair = new JSONArray();
+                                pair.put(Math.round(pt[0] * 100000.0) / 100000.0);
+                                pair.put(Math.round(pt[1] * 100000.0) / 100000.0);
+                                pArr.put(pair);
+                            }
+                        }
+                        to.put("path", pArr);
+                    }
                     tArr.put(to);
                 }
                 board.put("trips", tArr);

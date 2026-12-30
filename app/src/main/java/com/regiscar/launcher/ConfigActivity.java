@@ -45,6 +45,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -163,6 +164,8 @@ public class ConfigActivity extends Activity {
     private LinearLayout updatesAppTabsRow;
     private LinearLayout updatesListBox;
     private TextView tvUpdateTargetMeta;
+    private Button btnUpdateAllSuite;
+    private TextView tvSuiteBatchSummary;
     private int selectedUpdateTargetIdx = 0;
     private final java.util.Map<String, List<UpdateManager.ReleaseInfo>> cachedReleasesByApp =
             new java.util.HashMap<String, List<UpdateManager.ReleaseInfo>>();
@@ -170,6 +173,19 @@ public class ConfigActivity extends Activity {
             new java.util.HashMap<String, String>();
     private boolean isDownloadingUpdate = false;
     private volatile boolean isBatchDownloadingCars = false;
+
+    private static class PendingSuiteUpdate {
+        final UpdateManager.AppTarget target;
+        final UpdateManager.ReleaseInfo release;
+        final boolean isInstall;
+        File downloadedApk;
+        PendingSuiteUpdate(UpdateManager.AppTarget t, UpdateManager.ReleaseInfo r, boolean inst) {
+            this.target = t; this.release = r; this.isInstall = inst;
+        }
+    }
+    private final List<PendingSuiteUpdate> suiteUpdateQueue = new ArrayList<PendingSuiteUpdate>();
+    private int suiteUpdateQueueIdx = -1;
+    private boolean waitingForInstallerReturn = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -218,6 +234,19 @@ public class ConfigActivity extends Activity {
         configActivityResumed = true;
         if (activeTab == TAB_SYSTEM) {
             startPerfTicker();
+        }
+        if (waitingForInstallerReturn) {
+            waitingForInstallerReturn = false;
+            uiHandler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (configActivityResumed) {
+                        advanceSuiteUpdateQueue();
+                    }
+                }
+            }, 650L);
+        } else if (activeTab == TAB_UPDATES) {
+            rebuildUpdateAppTabs();
+            refreshSuiteUpdateAllButton();
         }
     }
 
@@ -4925,9 +4954,37 @@ public class ConfigActivity extends Activity {
     // =========================================================================
     private void buildUpdatesTab(LinearLayout body) {
         body.addView(makePageHeader("Central de Atualizações (Ecossistema RegisCar)",
-                "Gerencie em um só lugar as atualizações e versões anteriores do Launcher, Rádio, Player, 360 e Fone."));
+                "Compare os 5 apps com o GitHub e atualize todos em sequência com 1 toque (Launcher, Rádio, Player, 360 e Fone)."));
 
-        // 3 App Switcher Cards: RegisCar Launcher | K4811 Rádio | RegisCar Player
+        // 1-TAP UPDATE ALL 5 SUITE APPS BANNER CARD
+        LinearLayout batchCard = new LinearLayout(this);
+        batchCard.setOrientation(LinearLayout.VERTICAL);
+        batchCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        batchCard.setBackground(makeRounded(palette.bg, Color.parseColor("#2EE59D"), 14, 2));
+        LinearLayout.LayoutParams bcLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bcLp.topMargin = dp(8);
+        batchCard.setLayoutParams(bcLp);
+
+        tvSuiteBatchSummary = new TextView(this);
+        tvSuiteBatchSummary.setText("Comparando versões instaladas dos 5 apps REGISCAR com o GitHub...");
+        tvSuiteBatchSummary.setTextColor(palette.textPrimary);
+        tvSuiteBatchSummary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        tvSuiteBatchSummary.setTypeface(null, Typeface.BOLD);
+        tvSuiteBatchSummary.setPadding(0, 0, 0, dp(8));
+        batchCard.addView(tvSuiteBatchSummary);
+
+        btnUpdateAllSuite = makeBtn("🚀 Atualizar Todos os 5 Apps REGISCAR", Color.parseColor("#2EE59D"), Color.parseColor("#04160F"));
+        btnUpdateAllSuite.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        btnUpdateAllSuite.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
+        btnUpdateAllSuite.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onClickUpdateAllSuiteButton(); }
+        });
+        batchCard.addView(btnUpdateAllSuite);
+        body.addView(batchCard);
+
+        // 5 App Switcher Cards: RegisCar Launcher | Rádio | Player | 360 | Fone
         updatesAppTabsRow = new LinearLayout(this);
         updatesAppTabsRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams atLp = new LinearLayout.LayoutParams(
@@ -5087,6 +5144,275 @@ public class ConfigActivity extends Activity {
             tvUpdateTargetMeta.setText(active.displayName + "  (" + verTxt + ")   •   github.com/"
                     + updateManager.getRepoForTarget(active));
         }
+        refreshSuiteUpdateAllButton();
+    }
+
+    private List<PendingSuiteUpdate> collectPendingSuiteUpdates(boolean includeNotInstalled) {
+        List<PendingSuiteUpdate> companions = new ArrayList<PendingSuiteUpdate>();
+        PendingSuiteUpdate launcherItem = null;
+        for (int i = 0; i < UpdateManager.ALL_TARGETS.length; i++) {
+            UpdateManager.AppTarget t = UpdateManager.ALL_TARGETS[i];
+            List<UpdateManager.ReleaseInfo> rels = cachedReleasesByApp.get(t.id);
+            if (rels == null || rels.isEmpty()) continue;
+            UpdateManager.ReleaseInfo latest = rels.get(0);
+            String inst = updateManager.getInstalledVersionForPackage(t.packageName);
+            boolean notInstalled = inst.isEmpty();
+            boolean newer = !notInstalled && UpdateManager.compareVersions(latest.tagName, inst) > 0;
+            if (newer || (includeNotInstalled && notInstalled)) {
+                PendingSuiteUpdate item = new PendingSuiteUpdate(t, latest, notInstalled);
+                if (UpdateManager.TARGET_LAUNCHER.id.equals(t.id)) {
+                    launcherItem = item;
+                } else {
+                    companions.add(item);
+                }
+            }
+        }
+        // Always update companion apps FIRST and REGISCAR Launcher LAST so the sequence never interrupts itself!
+        if (launcherItem != null) companions.add(launcherItem);
+        return companions;
+    }
+
+    private void refreshSuiteUpdateAllButton() {
+        if (btnUpdateAllSuite == null || tvSuiteBatchSummary == null) return;
+        if (isDownloadingUpdate) return;
+
+        if (!suiteUpdateQueue.isEmpty() && suiteUpdateQueueIdx >= 0 && suiteUpdateQueueIdx < suiteUpdateQueue.size()) {
+            PendingSuiteUpdate cur = suiteUpdateQueue.get(suiteUpdateQueueIdx);
+            tvSuiteBatchSummary.setText("Fila em andamento (" + (suiteUpdateQueueIdx + 1) + "/" + suiteUpdateQueue.size()
+                    + "): " + cur.target.displayName + " " + cur.release.tagName);
+            btnUpdateAllSuite.setText("⏭ Instalar Próximo (" + (suiteUpdateQueueIdx + 1) + "/" + suiteUpdateQueue.size() + "): " + cur.target.displayName);
+            btnUpdateAllSuite.setBackground(makeRounded(Color.parseColor("#FFB74D"), Color.parseColor("#FFB74D"), 12, 0));
+            btnUpdateAllSuite.setTextColor(Color.parseColor("#0A0E14"));
+            return;
+        }
+
+        if (cachedReleasesByApp.size() < UpdateManager.ALL_TARGETS.length) {
+            tvSuiteBatchSummary.setText("Verificando " + cachedReleasesByApp.size() + "/" + UpdateManager.ALL_TARGETS.length
+                    + " apps REGISCAR no GitHub...");
+            btnUpdateAllSuite.setText("⏳ Verificando os 5 Apps no GitHub...");
+            btnUpdateAllSuite.setBackground(makeRounded(palette.btnBg, palette.cardStroke, 12, 1));
+            btnUpdateAllSuite.setTextColor(palette.textSecondary);
+            return;
+        }
+
+        List<PendingSuiteUpdate> outdated = collectPendingSuiteUpdates(false);
+        List<PendingSuiteUpdate> allPending = collectPendingSuiteUpdates(true);
+        int missingCount = allPending.size() - outdated.size();
+
+        if (!outdated.isEmpty()) {
+            StringBuilder names = new StringBuilder();
+            for (int i = 0; i < outdated.size(); i++) {
+                if (i > 0) names.append(", ");
+                names.append(outdated.get(i).target.displayName.replace("RegisCar ", ""))
+                        .append(" ").append(outdated.get(i).release.tagName);
+            }
+            tvSuiteBatchSummary.setText("🔔 " + outdated.size() + " app(s) desatualizado(s): " + names.toString()
+                    + (missingCount > 0 ? ("  •  +" + missingCount + " não instalado(s)") : ""));
+            btnUpdateAllSuite.setText("🚀 Atualizar Todos os " + outdated.size() + " Apps Desatualizados (1 Toque)");
+            btnUpdateAllSuite.setBackground(makeRounded(Color.parseColor("#2EE59D"), Color.parseColor("#2EE59D"), 12, 0));
+            btnUpdateAllSuite.setTextColor(Color.parseColor("#04160F"));
+        } else if (missingCount > 0) {
+            tvSuiteBatchSummary.setText("✅ Todos os apps instalados estão atualizados! Há " + missingCount
+                    + " app(s) da suíte REGISCAR ainda não instalado(s).");
+            btnUpdateAllSuite.setText("📦 Instalar " + missingCount + " App(s) Faltante(s) da Suíte (1 Toque)");
+            btnUpdateAllSuite.setBackground(makeRounded(palette.accent, palette.accent, 12, 0));
+            btnUpdateAllSuite.setTextColor(palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14"));
+        } else {
+            tvSuiteBatchSummary.setText("✅ Todos os 5 apps REGISCAR (Launcher, Rádio, Player, 360 e Fone) estão 100% atualizados!");
+            btnUpdateAllSuite.setText("✅ Tudo Atualizado — Toque para Reverificar os 5 Apps");
+            btnUpdateAllSuite.setBackground(makeRounded(palette.btnBg, Color.parseColor("#2EE59D"), 12, 1));
+            btnUpdateAllSuite.setTextColor(Color.parseColor("#2EE59D"));
+        }
+    }
+
+    private void onClickUpdateAllSuiteButton() {
+        if (isDownloadingUpdate) {
+            Toast.makeText(this, "Download em andamento, aguarde...", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // Resume active queue if user tapped manually
+        if (!suiteUpdateQueue.isEmpty() && suiteUpdateQueueIdx >= 0 && suiteUpdateQueueIdx < suiteUpdateQueue.size()) {
+            launchCurrentQueueInstaller();
+            return;
+        }
+        if (cachedReleasesByApp.size() < UpdateManager.ALL_TARGETS.length) {
+            checkAllEcosystemReleases();
+            return;
+        }
+        final List<PendingSuiteUpdate> outdated = collectPendingSuiteUpdates(false);
+        final List<PendingSuiteUpdate> allWithMissing = collectPendingSuiteUpdates(true);
+
+        if (outdated.isEmpty() && allWithMissing.isEmpty()) {
+            checkAllEcosystemReleases();
+            return;
+        }
+
+        if (!outdated.isEmpty() && allWithMissing.size() > outdated.size()) {
+            int miss = allWithMissing.size() - outdated.size();
+            new AlertDialog.Builder(this)
+                    .setTitle("Atualizar Suíte REGISCAR")
+                    .setMessage("Encontramos " + outdated.size() + " app(s) com atualização disponível e "
+                            + miss + " app(s) ainda não instalado(s). O que deseja fazer?")
+                    .setPositiveButton("Atualizar " + outdated.size() + " Desatualizados", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            startBatchSuiteUpdate(outdated);
+                        }
+                    })
+                    .setNeutralButton("Todos (" + allWithMissing.size() + " Apps)", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            startBatchSuiteUpdate(allWithMissing);
+                        }
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+        } else {
+            startBatchSuiteUpdate(!outdated.isEmpty() ? outdated : allWithMissing);
+        }
+    }
+
+    private void startBatchSuiteUpdate(final List<PendingSuiteUpdate> items) {
+        if (items == null || items.isEmpty()) return;
+        if (!updateManager.canInstallPackages(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Permissão para Instalar Atualizações")
+                    .setMessage("Ative 'Permitir desta fonte' para que a REGISCAR Launcher atualize os 5 aplicativos em sequência.")
+                    .setPositiveButton("Abrir Permissão", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            updateManager.openUnknownSourcesSettings(ConfigActivity.this);
+                        }
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+            return;
+        }
+
+        isDownloadingUpdate = true;
+        suiteUpdateQueue.clear();
+        suiteUpdateQueueIdx = -1;
+        waitingForInstallerReturn = false;
+
+        if (pbUpdateDownload != null) {
+            pbUpdateDownload.setVisibility(View.VISIBLE);
+            pbUpdateDownload.setProgress(0);
+        }
+        if (btnUpdateAllSuite != null) {
+            btnUpdateAllSuite.setText("⬇ Baixando " + items.size() + " APK(s) em sequência...");
+        }
+
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                final List<PendingSuiteUpdate> ready = new ArrayList<PendingSuiteUpdate>();
+                final int total = items.size();
+                for (int i = 0; i < total; i++) {
+                    final int step = i + 1;
+                    final PendingSuiteUpdate item = items.get(i);
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            if (tvSuiteBatchSummary != null) {
+                                tvSuiteBatchSummary.setText("⬇ Baixando (" + step + "/" + total + "): "
+                                        + item.target.displayName + " " + item.release.tagName + "...");
+                            }
+                            if (tvUpdateStatus != null) {
+                                tvUpdateStatus.setText("Baixando (" + step + "/" + total + "): " + item.release.apkName + "...");
+                                tvUpdateStatus.setTextColor(palette.accent);
+                            }
+                        }
+                    });
+                    File apk = updateManager.downloadApk(item.release, new UpdateManager.DownloadProgressListener() {
+                        @Override public void onProgress(final int percent, final long downloadedBytes, final long totalBytes) {
+                            uiHandler.post(new Runnable() {
+                                @Override public void run() {
+                                    if (pbUpdateDownload != null && percent >= 0) {
+                                        int overall = ((step - 1) * 100 + percent) / total;
+                                        pbUpdateDownload.setProgress(overall);
+                                    }
+                                    if (tvUpdateStatus != null) {
+                                        String pTxt = percent >= 0 ? (" " + percent + "%") : "";
+                                        tvUpdateStatus.setText("Baixando (" + step + "/" + total + "): "
+                                                + item.target.displayName + " " + item.release.tagName + pTxt
+                                                + " (" + UpdateManager.formatSize(downloadedBytes) + ")");
+                                    }
+                                }
+                            });
+                        }
+                    });
+                    if (apk != null) {
+                        item.downloadedApk = apk;
+                        ready.add(item);
+                    }
+                }
+
+                uiHandler.post(new Runnable() {
+                    @Override public void run() {
+                        isDownloadingUpdate = false;
+                        if (pbUpdateDownload != null) pbUpdateDownload.setVisibility(View.GONE);
+                        if (ready.isEmpty()) {
+                            if (tvUpdateStatus != null) {
+                                tvUpdateStatus.setText("Falha ao baixar os APKs. Verifique a conexão com a internet.");
+                                tvUpdateStatus.setTextColor(Color.parseColor("#FF5252"));
+                            }
+                            refreshSuiteUpdateAllButton();
+                            return;
+                        }
+                        suiteUpdateQueue.clear();
+                        suiteUpdateQueue.addAll(ready);
+                        suiteUpdateQueueIdx = 0;
+                        if (tvUpdateStatus != null) {
+                            tvUpdateStatus.setText("✅ " + ready.size() + " APK(s) baixado(s)! Iniciando instalação sequencial (Launcher por último)...");
+                            tvUpdateStatus.setTextColor(Color.parseColor("#2EE59D"));
+                        }
+                        launchCurrentQueueInstaller();
+                    }
+                });
+            }
+        });
+    }
+
+    private void launchCurrentQueueInstaller() {
+        if (suiteUpdateQueue.isEmpty() || suiteUpdateQueueIdx < 0 || suiteUpdateQueueIdx >= suiteUpdateQueue.size()) {
+            suiteUpdateQueue.clear();
+            suiteUpdateQueueIdx = -1;
+            waitingForInstallerReturn = false;
+            rebuildUpdateAppTabs();
+            return;
+        }
+        PendingSuiteUpdate cur = suiteUpdateQueue.get(suiteUpdateQueueIdx);
+        String msg = "Instalando (" + (suiteUpdateQueueIdx + 1) + "/" + suiteUpdateQueue.size() + "): "
+                + cur.target.displayName + " " + cur.release.tagName;
+        if (tvSuiteBatchSummary != null) tvSuiteBatchSummary.setText("📦 " + msg);
+        if (tvUpdateStatus != null) {
+            tvUpdateStatus.setText(msg + " — toque em Instalar e aguarde o próximo app!");
+            tvUpdateStatus.setTextColor(Color.parseColor("#2EE59D"));
+        }
+        refreshSuiteUpdateAllButton();
+        waitingForInstallerReturn = true;
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+        if (!updateManager.launchApkInstaller(this, cur.downloadedApk)) {
+            waitingForInstallerReturn = false;
+            Toast.makeText(this, "Não foi possível abrir o instalador para " + cur.target.displayName, Toast.LENGTH_LONG).show();
+            advanceSuiteUpdateQueue();
+        }
+    }
+
+    private void advanceSuiteUpdateQueue() {
+        if (suiteUpdateQueue.isEmpty() || suiteUpdateQueueIdx < 0) return;
+        suiteUpdateQueueIdx++;
+        if (suiteUpdateQueueIdx >= suiteUpdateQueue.size()) {
+            int doneCount = suiteUpdateQueue.size();
+            suiteUpdateQueue.clear();
+            suiteUpdateQueueIdx = -1;
+            waitingForInstallerReturn = false;
+            rebuildUpdateAppTabs();
+            renderSelectedAppReleases();
+            if (tvUpdateStatus != null) {
+                tvUpdateStatus.setText("🎉 Fila concluída! " + doneCount + " app(s) da suíte REGISCAR processado(s).");
+                tvUpdateStatus.setTextColor(Color.parseColor("#2EE59D"));
+            }
+            Toast.makeText(this, "Atualização dos " + doneCount + " apps REGISCAR concluída!", Toast.LENGTH_LONG).show();
+            return;
+        }
+        rebuildUpdateAppTabs();
+        launchCurrentQueueInstaller();
     }
 
     private void openChangeRepoDialog() {
@@ -5115,7 +5441,7 @@ public class ConfigActivity extends Activity {
 
     private void checkAllEcosystemReleases() {
         if (tvUpdateStatus != null) {
-            tvUpdateStatus.setText("Consultando versões no GitHub para Launcher, RegisCar Rádio e RegisCar Player...");
+            tvUpdateStatus.setText("Consultando versões no GitHub para os 5 apps (Launcher, Rádio, Player, 360 e Fone)...");
             tvUpdateStatus.setTextColor(palette.accent);
         }
         if (updatesListBox != null) updatesListBox.removeAllViews();
