@@ -100,6 +100,7 @@ public class MainActivity extends Activity {
     private UpdateManager updateManager;
     private Obd2Manager obd2Manager;
     private VoiceAssistant voiceAssistant;
+    private VoiceCommandController voiceCommandController;
     private RadarManager radarManager;
     private VehicleTrackerManager vehicleTracker;
     private RadarAlertOverlayView radarOverlay;
@@ -656,6 +657,45 @@ public class MainActivity extends Activity {
         });
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        voiceCommandController = new VoiceCommandController(this, new VoiceCommandController.ActionHost() {
+            @Override public void onVoiceOpenRadio(String query) {
+                try {
+                    Intent i = getPackageManager().getLaunchIntentForPackage("com.lelong.k4811.radio");
+                    if (i != null) {
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        if (!TextUtils.isEmpty(query)) i.putExtra("extra_voice_tune_query", query);
+                        startActivity(i);
+                    } else {
+                        Toast.makeText(MainActivity.this, "RegisCar Rádio não instalado.", Toast.LENGTH_SHORT).show();
+                    }
+                } catch (Exception ignored) {}
+            }
+            @Override public void onVoiceOpenCamera360() {
+                try {
+                    Intent i = getPackageManager().getLaunchIntentForPackage("com.regiscar.cam360");
+                    if (i != null) {
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } else {
+                        Toast.makeText(MainActivity.this, "RegisCar 360° não instalado.", Toast.LENGTH_SHORT).show();
+                    }
+                } catch (Exception ignored) {}
+            }
+            @Override public void onVoiceOpenConfig() { openConfigScreen(ConfigActivity.TAB_GARAGE); }
+            @Override public void onVoiceOpenCockpit() {
+                try { startActivity(new Intent(MainActivity.this, CockpitActivity.class)); } catch (Exception ignored) {}
+            }
+            @Override public void onVoiceScreenOff() { triggerScreenOff(); }
+            @Override public void onVoiceClearRam() { triggerClearMemoryAndCache(); }
+            @Override public void onVoicePauseInternalMedia() {
+                try {
+                    if (miniVideoView != null && miniVideoView.isPlaying()) miniVideoView.pause();
+                } catch (Exception ignored) {}
+                try {
+                    if (miniWebView != null) miniWebView.onPause();
+                } catch (Exception ignored) {}
+            }
+        });
 
         buildDashboard();
         requestPermissionsIfNeeded();
@@ -1086,6 +1126,10 @@ public class MainActivity extends Activity {
             audioEqualizerView.stop();
             audioEqualizerView = null;
         }
+        if (voiceCommandController != null) {
+            voiceCommandController.release();
+            voiceCommandController = null;
+        }
         releaseNavWebView();
         releaseMiniVideoViews();
         try { unregisterReceiver(radioBroadcast); } catch (Exception ignored) {}
@@ -1119,6 +1163,10 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (voiceCommandController != null && requestCode == VoiceCommandController.REQ_MIC_VOICE_CMD) {
+            voiceCommandController.onPermissionResult(requestCode, grantResults);
+            return;
+        }
         startGpsSpeedometer();
         applyCustomWallpaperIfPresent();
         updateRadioWidget();
@@ -1880,7 +1928,20 @@ public class MainActivity extends Activity {
 
         if (isDriveSafe) {
             // DRIVE-SAFE UI 4.0 TOP BAR: large targets (48dp height, 10dp dead-zone gaps), zero cramped pills!
-            TextView dsScreenOff = makeDriveSafeTopBtn("🌙 Tela Off", palette.cardBg, palette.textPrimary, true);
+            TextView dsVoiceBtn = makeDriveSafeTopBtn(isPort ? "🎤 Voz" : "🎤 VOZ",
+                    palette.isLight ? Color.parseColor("#E0F2FE") : Color.parseColor("#12263A"),
+                    palette.accent, true);
+            FontStyleManager.markAsTopBarItem(dsVoiceBtn);
+            dsVoiceBtn.setBackground(makeRounded(
+                    palette.isLight ? Color.parseColor("#E0F2FE") : Color.parseColor("#12263A"),
+                    palette.accent, 14, 2));
+            dsVoiceBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    driveSafeConfig.triggerTapFeedback(v);
+                    if (voiceCommandController != null) voiceCommandController.startVoiceCommand();
+                }
+            });
+            TextView dsScreenOff = makeDriveSafeTopBtn(isPort ? "🌙 Off" : "🌙 Tela Off", palette.cardBg, palette.textPrimary, true);
             dsScreenOff.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { driveSafeConfig.triggerTapFeedback(v); triggerScreenOff(); }
             });
@@ -1912,6 +1973,9 @@ public class MainActivity extends Activity {
                 sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
                 topBar.addView(sp);
 
+                // Voice button directly to the LEFT of Limpar RAM!
+                addMarginStart(dsVoiceBtn, 8);
+                topBar.addView(dsVoiceBtn);
                 addMarginStart(dsClearRam, 8);
                 topBar.addView(dsClearRam);
                 addMarginStart(tvCloudTopBtn, 8);
@@ -1943,14 +2007,15 @@ public class MainActivity extends Activity {
                 r2lp.topMargin = dp(8);
                 dsRow2.setLayoutParams(r2lp);
 
-                TextView[] row2Btns = new TextView[]{dsScreenOff, dsBright, dsClearRam, tvCloudTopBtn, dsQuickGrid};
+                TextView[] row2Btns = new TextView[]{dsScreenOff, dsBright, dsVoiceBtn, dsClearRam, tvCloudTopBtn, dsQuickGrid};
                 for (int bi = 0; bi < row2Btns.length; bi++) {
                     LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-                    if (bi > 0) blp.leftMargin = dp(6);
+                    if (bi > 0) blp.leftMargin = dp(5);
                     row2Btns[bi].setLayoutParams(blp);
                     row2Btns[bi].setGravity(Gravity.CENTER);
                     row2Btns[bi].setSingleLine(true);
-                    row2Btns[bi].setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                    row2Btns[bi].setPadding(dp(4), 0, dp(4), 0);
+                    row2Btns[bi].setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
                     dsRow2.addView(row2Btns[bi]);
                 }
                 rootLayout.addView(dsRow2);

@@ -340,8 +340,8 @@ public class ConfigActivity extends Activity {
             sidebarScroll.addView(sidebarMenu);
             leftCol.addView(sidebarScroll);
 
-            Button btnBack = makeBtn("← Tela Principal", palette.btnBg, palette.textPrimary);
-            btnBack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            Button btnBack = makeBtn("Home", palette.btnBg, palette.textPrimary);
+            HomeButtonHelper.styleHomeButton(this, btnBack, "Home", palette.isLight);
             btnBack.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
             btnBack.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { finish(); }
@@ -370,10 +370,9 @@ public class ConfigActivity extends Activity {
             brand.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             hdr.addView(brand);
 
-            Button btnBack = makeBtn("← Voltar", palette.btnBg, palette.textPrimary);
-            btnBack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            Button btnBack = makeBtn("Home", palette.btnBg, palette.textPrimary);
+            HomeButtonHelper.styleHomeButton(this, btnBack, "Home", palette.isLight);
             btnBack.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
-            btnBack.setPadding(dp(16), 0, dp(16), 0);
             btnBack.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { finish(); }
             });
@@ -4281,30 +4280,30 @@ public class ConfigActivity extends Activity {
 
         radCard.addView(beepBox);
 
-        // Distance & Tolerance selectors
-        LinearLayout radParamsRow = new LinearLayout(this);
-        radParamsRow.setOrientation(LinearLayout.HORIZONTAL);
-        radParamsRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams rprLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
-        rprLp.topMargin = dp(8);
-        radParamsRow.setLayoutParams(rprLp);
+        // Distance & Tolerance selectors (2 clean Drive-Safe rows: 50m default + 100/200/300/600/1000m)
+        LinearLayout radDistRow = new LinearLayout(this);
+        radDistRow.setOrientation(LinearLayout.HORIZONTAL);
+        radDistRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rdrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        rdrLp.topMargin = dp(8);
+        radDistRow.setLayoutParams(rdrLp);
 
         TextView lblDist = new TextView(this);
         lblDist.setText("Antecipação:");
         lblDist.setTextColor(palette.textSecondary);
-        lblDist.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        lblDist.setPadding(0, 0, dp(6), 0);
-        radParamsRow.addView(lblDist);
+        lblDist.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        lblDist.setPadding(0, 0, dp(8), 0);
+        radDistRow.addView(lblDist);
 
-        int[] distOpts = new int[]{400, 600, 800, 1000};
+        int[] distOpts = new int[]{50, 100, 200, 300, 600, 1000};
         int curDist = radarManager.getAlertDistanceMeters();
         for (int i = 0; i < distOpts.length; i++) {
             final int dm = distOpts[i];
             boolean sel = (dm == curDist);
             Button b = makeBtn(dm + "m", sel ? palette.accent : palette.btnBg, sel ? onAccentText : palette.textPrimary);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            if (i > 0) lp.leftMargin = dp(4);
+            if (i > 0) lp.leftMargin = dp(5);
             b.setLayoutParams(lp);
             b.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -4312,25 +4311,33 @@ public class ConfigActivity extends Activity {
                     selectTab(TAB_SYSTEM);
                 }
             });
-            radParamsRow.addView(b);
+            radDistRow.addView(b);
         }
+        radCard.addView(radDistRow);
+
+        LinearLayout radTolRow = new LinearLayout(this);
+        radTolRow.setOrientation(LinearLayout.HORIZONTAL);
+        radTolRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rtrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        rtrLp.topMargin = dp(6);
+        radTolRow.setLayoutParams(rtrLp);
 
         TextView lblTol = new TextView(this);
-        lblTol.setText("  Tolerância:");
+        lblTol.setText("Tolerância de velocidade:");
         lblTol.setTextColor(palette.textSecondary);
-        lblTol.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        lblTol.setPadding(dp(6), 0, dp(6), 0);
-        radParamsRow.addView(lblTol);
+        lblTol.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        lblTol.setPadding(0, 0, dp(8), 0);
+        radTolRow.addView(lblTol);
 
         int[] tolOpts = new int[]{0, 3, 5};
         int curTol = radarManager.getSpeedToleranceKmh();
         for (int i = 0; i < tolOpts.length; i++) {
             final int tk = tolOpts[i];
             boolean sel = (tk == curTol);
-            Button b = makeBtn("+" + tk, sel ? palette.accent2 : palette.btnBg, sel ? Color.parseColor("#0A0E14") : palette.textPrimary);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(50), ViewGroup.LayoutParams.MATCH_PARENT);
-            if (i > 0) lp.leftMargin = dp(4);
+            Button b = makeBtn("+" + tk + " km/h", sel ? palette.accent2 : palette.btnBg, sel ? Color.parseColor("#0A0E14") : palette.textPrimary);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
             b.setLayoutParams(lp);
             b.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -4338,9 +4345,9 @@ public class ConfigActivity extends Activity {
                     selectTab(TAB_SYSTEM);
                 }
             });
-            radParamsRow.addView(b);
+            radTolRow.addView(b);
         }
-        radCard.addView(radParamsRow);
+        radCard.addView(radTolRow);
 
         String gpsDiag = "Sem sinal GPS ainda";
         try {

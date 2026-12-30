@@ -307,11 +307,11 @@ public class RadarManager {
     }
 
     public int getAlertDistanceMeters() {
-        return prefs.getInt("alert_dist_m", 600);
+        return prefs.getInt("alert_dist_m", 50);
     }
 
     public void setAlertDistanceMeters(int meters) {
-        prefs.edit().putInt("alert_dist_m", Math.max(250, Math.min(1500, meters))).apply();
+        prefs.edit().putInt("alert_dist_m", Math.max(50, Math.min(1500, meters))).apply();
     }
 
     public int getSpeedToleranceKmh() {

@@ -70,7 +70,7 @@ public class RadarAlertOverlayView extends View {
 
     public void updateAlert(RadarManager.AlertState newState, int maxDistMeters) {
         this.state = newState;
-        this.maxAlertDistM = Math.max(250, maxDistMeters);
+        this.maxAlertDistM = Math.max(50, maxDistMeters);
         if (newState == null || newState.level == RadarManager.LEVEL_NONE) {
             setVisibility(GONE);
         } else {

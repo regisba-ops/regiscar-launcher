@@ -274,7 +274,9 @@ public class CockpitActivity extends Activity {
         });
         top.addView(btnDayNight);
 
-        TextView btnBack = makePill("← Home", palette.accent, palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14"));
+        TextView btnBack = new TextView(this);
+        HomeButtonHelper.styleHomeButton(this, btnBack, "Home", palette.isLight);
+        btnBack.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
         addMarginStart(btnBack, 8);
         btnBack.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
