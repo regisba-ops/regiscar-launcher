@@ -888,6 +888,44 @@ public class RegisCarCloudManager {
                 stopLiveCameraStream();
                 result.put("status", "done");
                 result.put("message", "Streaming de câmera encerrado.");
+            } else if ("STREAM_DVR_VIDEO".equals(type)) {
+                if (!acc.allowCameras) {
+                    result.put("status", "denied");
+                    result.put("message", "Acesso remoto às câmeras desativado na central.");
+                } else {
+                    String path = cmd.optString("path", "");
+                    int startSec = Math.max(0, cmd.optInt("startSec", 0));
+                    File vf = new File(path);
+                    if (vf.exists() && vf.isFile()) {
+                        startDvrVideoStream(vf, startSec);
+                        result.put("status", "done");
+                        result.put("fileName", vf.getName());
+                        result.put("message", "▶ Streaming do vídeo DVR iniciado: " + vf.getName());
+                    } else {
+                        result.put("status", "error");
+                        result.put("message", "Vídeo DVR não encontrado na central: " + path);
+                    }
+                }
+            } else if ("TOGGLE_DVR_KEEP".equals(type)) {
+                if (!acc.allowCameras) {
+                    result.put("status", "denied");
+                    result.put("message", "Acesso remoto às câmeras desativado na central.");
+                } else {
+                    String path = cmd.optString("path", "");
+                    File f = new File(path);
+                    if (f.exists() && f.isFile()) {
+                        boolean keptNow = toggleRemoteDvrKeepFile(f);
+                        JSONArray idx = buildDvrCatalogJson(60);
+                        httpPutJson(buildVehiclePath(acc, "/dvr_index"), idx.toString());
+                        result.put("status", "done");
+                        result.put("message", keptNow
+                                ? ("🔒 Marcado como MANTER: " + f.getName())
+                                : ("🔓 Status MANTER removido: " + f.getName()));
+                    } else {
+                        result.put("status", "error");
+                        result.put("message", "Arquivo não encontrado: " + path);
+                    }
+                }
             } else if ("FETCH_DVR_FILE".equals(type)) {
                 if (!acc.allowCameras) {
                     result.put("status", "denied");
@@ -996,28 +1034,65 @@ public class RegisCarCloudManager {
         JSONArray arr = new JSONArray();
         List<File> found = new ArrayList<>();
         File ext = Environment.getExternalStorageDirectory();
+        String[] dvrFolders = new String[]{"dvr-full", "dvr-front", "dvr-rear", "dvr-left", "dvr-right"};
+        for (String df : dvrFolders) {
+            collectMediaFiles(new File(ext, "RegisCar/DVR/" + df), found, 0);
+        }
         File[] roots = new File[]{
+                new File(ext, "RegisCar/360_evidencias"),
                 new File(ext, "RegisCar/360_captures"),
                 new File(ext, "RegisCar/tracker_photos"),
+                new File(ext, "ivicar/video"),
                 new File(ext, "DVR"),
                 new File(ext, "DCIM/Camera")
         };
-        for (File r : roots) {
-            collectMediaFiles(r, found, 0);
+        for (File r : roots) collectMediaFiles(r, found, 0);
+
+        // Also scan mounted USB pendrives (/storage/* and /mnt/media_rw/*) for RegisCar/DVR/* & ivicar/video
+        String[] usbBases = new String[]{"/storage", "/mnt/media_rw", "/mnt/usb_storage"};
+        for (String ub : usbBases) {
+            File bd = new File(ub);
+            File[] kids = bd.listFiles();
+            if (kids == null) continue;
+            for (File k : kids) {
+                if (k == null || !k.isDirectory() || !k.canRead()) continue;
+                String kn = k.getName().toLowerCase(Locale.US);
+                if (kn.equals("emulated") || kn.equals("self") || kn.equals("sdcard") || kn.equals("user") || kn.equals("pass_through")) continue;
+                for (String df : dvrFolders) {
+                    collectMediaFiles(new File(k, "RegisCar/DVR/" + df), found, 0);
+                }
+                collectMediaFiles(new File(k, "ivicar/video"), found, 0);
+            }
         }
-        java.util.Collections.sort(found, new Comparator<File>() {
+
+        // Deduplicate & sort newest first
+        java.util.LinkedHashMap<String, File> uniq = new java.util.LinkedHashMap<String, File>();
+        for (File f : found) uniq.put(f.getAbsolutePath(), f);
+        List<File> dedup = new ArrayList<File>(uniq.values());
+        java.util.Collections.sort(dedup, new Comparator<File>() {
             @Override public int compare(File a, File b) {
                 return Long.compare(b.lastModified(), a.lastModified());
             }
         });
+
         SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US);
-        for (int i = 0; i < Math.min(maxItems, found.size()); i++) {
-            File f = found.get(i);
+        for (int i = 0; i < Math.min(maxItems, dedup.size()); i++) {
+            File f = dedup.get(i);
             try {
+                String abs = f.getAbsolutePath();
+                String low = f.getName().toLowerCase(Locale.US);
+                boolean isVid = low.endsWith(".mp4") || low.endsWith(".ts");
+                String folderTag = detectDvrFolderTag(abs, isVid);
+                String storageTag = (abs.contains("/storage/emulated") || abs.startsWith("/sdcard")) ? "SDCard" : "USB";
+                boolean kept = abs.contains("360_evidencias") || new File(abs + ".keep").exists();
+
                 JSONObject o = new JSONObject();
                 o.put("name", f.getName());
-                o.put("path", f.getAbsolutePath());
-                o.put("type", f.getName().toLowerCase(Locale.US).endsWith(".mp4") ? "video" : "photo");
+                o.put("path", abs);
+                o.put("type", isVid ? "video" : "photo");
+                o.put("folder", folderTag);
+                o.put("storage", storageTag);
+                o.put("kept", kept);
                 o.put("sizeKb", Math.max(1, f.length() / 1024L));
                 o.put("date", sdf.format(new Date(f.lastModified())));
                 arr.put(o);
@@ -1026,8 +1101,29 @@ public class RegisCarCloudManager {
         return arr;
     }
 
+    private static String detectDvrFolderTag(String absPath, boolean isVideo) {
+        String low = absPath == null ? "" : absPath.toLowerCase(Locale.US);
+        if (low.contains("dvr-full")) return "dvr-full";
+        if (low.contains("dvr-front")) return "dvr-front";
+        if (low.contains("dvr-rear")) return "dvr-rear";
+        if (low.contains("dvr-left")) return "dvr-left";
+        if (low.contains("dvr-right")) return "dvr-right";
+        if (low.contains("360_evidencias")) return "evidencia";
+        return isVideo ? "dvr-full" : "fotos";
+    }
+
+    private static boolean toggleRemoteDvrKeepFile(File f) {
+        File marker = new File(f.getAbsolutePath() + ".keep");
+        if (marker.exists()) {
+            marker.delete();
+            return false;
+        }
+        try { marker.createNewFile(); } catch (Throwable ignored) {}
+        return true;
+    }
+
     private void collectMediaFiles(File dir, List<File> out, int depth) {
-        if (dir == null || !dir.exists() || !dir.isDirectory() || depth > 3 || out.size() >= 120) return;
+        if (dir == null || !dir.exists() || !dir.isDirectory() || depth > 3 || out.size() >= 180) return;
         File[] list = dir.listFiles();
         if (list == null) return;
         for (File f : list) {
@@ -1035,7 +1131,7 @@ public class RegisCarCloudManager {
                 collectMediaFiles(f, out, depth + 1);
             } else if (f.isFile() && f.length() > 4096) {
                 String n = f.getName().toLowerCase(Locale.US);
-                if (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".mp4")) {
+                if (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".mp4") || n.endsWith(".ts")) {
                     out.add(f);
                 }
             }
@@ -1144,6 +1240,90 @@ public class RegisCarCloudManager {
             }
         }, "RegisCarLiveStream");
         streamWorkerThread.start();
+    }
+
+    /**
+     * Streams a recorded DVR MP4/TS video from head unit storage (SDCard or USB) to the Web Portal
+     * frame-by-frame via Firebase RTDB /live_stream using Android MediaMetadataRetriever (no server needed!).
+     */
+    private synchronized void startDvrVideoStream(final File videoFile, final int startSec) {
+        stopLiveCameraStream();
+        streamRunning = true;
+        streamExpiresAtMs = System.currentTimeMillis() + (180 * 1000L);
+        streamWorkerThread = new Thread(new Runnable() {
+            @Override public void run() {
+                android.media.MediaMetadataRetriever mmr = new android.media.MediaMetadataRetriever();
+                try {
+                    mmr.setDataSource(videoFile.getAbsolutePath());
+                    String durStr = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
+                    long durMs = 15000L;
+                    try { if (!TextUtils.isEmpty(durStr)) durMs = Math.max(1000L, Long.parseLong(durStr)); } catch (Exception ignored) {}
+                    int durSec = Math.max(1, (int) (durMs / 1000L));
+                    int stepSec = durSec > 120 ? 3 : (durSec > 45 ? 2 : 1);
+                    int seq = 0;
+
+                    for (int posSec = startSec; posSec <= durSec && streamRunning && System.currentTimeMillis() < streamExpiresAtMs; posSec += stepSec) {
+                        long t0 = System.currentTimeMillis();
+                        ensureFreshIdTokenSync();
+                        CloudAccount acc = getAccount();
+                        if (!acc.isRegistered() || !acc.hasCloudBackend() || !acc.allowCameras) break;
+
+                        Bitmap bmp = mmr.getFrameAtTime(posSec * 1000000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                        if (bmp != null) {
+                            String uri = bitmapToCompressedDataUri(bmp, 540, 68);
+                            bmp.recycle();
+                            if (!TextUtils.isEmpty(uri)) {
+                                seq++;
+                                JSONObject payload = new JSONObject();
+                                payload.put("active", true);
+                                payload.put("channel", "dvr");
+                                payload.put("channelLabel", "🎬 DVR: " + videoFile.getName());
+                                payload.put("statusMsg", "Reproduzindo gravação • " + posSec + "s / " + durSec + "s");
+                                payload.put("frameSeq", seq);
+                                payload.put("updatedAt", System.currentTimeMillis());
+                                payload.put("imageDataUri", uri);
+                                httpPutJson(buildVehiclePath(acc, "/live_stream"), payload.toString());
+                            }
+                        }
+                        long spent = System.currentTimeMillis() - t0;
+                        long sleepMs = Math.max(350L, 1200L - spent);
+                        try { Thread.sleep(sleepMs); } catch (InterruptedException ie) { break; }
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    try { mmr.release(); } catch (Throwable ignored) {}
+                    streamRunning = false;
+                    try {
+                        CloudAccount acc = getAccount();
+                        if (acc.isRegistered() && acc.hasCloudBackend()) {
+                            JSONObject off = new JSONObject();
+                            off.put("active", false);
+                            off.put("statusMsg", "Fim da reprodução DVR: " + videoFile.getName());
+                            off.put("updatedAt", System.currentTimeMillis());
+                            httpPatchJson(buildVehiclePath(acc, "/live_stream"), off.toString());
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+        }, "RegisCarDvrVideoStream");
+        streamWorkerThread.start();
+    }
+
+    private static String bitmapToCompressedDataUri(Bitmap src, int maxDim, int quality) {
+        try {
+            int w = src.getWidth(), h = src.getHeight();
+            Bitmap scaled = src;
+            if (w > maxDim || h > maxDim) {
+                float sc = Math.min((float) maxDim / w, (float) maxDim / h);
+                scaled = Bitmap.createScaledBitmap(src, Math.max(1, Math.round(w * sc)), Math.max(1, Math.round(h * sc)), true);
+            }
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos);
+            if (scaled != src) scaled.recycle();
+            return "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+        } catch (Throwable e) {
+            return "";
+        }
     }
 
     public synchronized void stopLiveCameraStream() {

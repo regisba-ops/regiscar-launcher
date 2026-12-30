@@ -519,11 +519,20 @@
           </div>
 
           <div class="card">
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
-              <h2 style="margin:0;">🎬 Fotos &amp; Vídeos Gravados (DVR)</h2>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+              <h2 style="margin:0;">🎬 Fotos &amp; Vídeos Gravados (DVR 360°)</h2>
               <button class="btn sm" onclick="sendRemoteCommand('LIST_DVR', {})">🔄 Atualizar Lista</button>
             </div>
-            <div id="dvrListBox"><p class="muted">Toque em "Atualizar Lista" para listar as fotos e vídeos salvos na central.</p></div>
+            <div class="cam-pills" style="margin-bottom:10px;">
+              <button class="cam-pill active" data-df="all" onclick="setDvrFolderFilter('all', this)">Todos</button>
+              <button class="cam-pill" data-df="kept" onclick="setDvrFolderFilter('kept', this)">🔒 Mantidos</button>
+              <button class="cam-pill" data-df="dvr-full" onclick="setDvrFolderFilter('dvr-full', this)">🌐 dvr-full</button>
+              <button class="cam-pill" data-df="dvr-front" onclick="setDvrFolderFilter('dvr-front', this)">⬆ dvr-front</button>
+              <button class="cam-pill" data-df="dvr-rear" onclick="setDvrFolderFilter('dvr-rear', this)">⬇ dvr-rear</button>
+              <button class="cam-pill" data-df="dvr-left" onclick="setDvrFolderFilter('dvr-left', this)">⬅ dvr-left</button>
+              <button class="cam-pill" data-df="dvr-right" onclick="setDvrFolderFilter('dvr-right', this)">➡ dvr-right</button>
+            </div>
+            <div id="dvrListBox"><p class="muted">Toque em "Atualizar Lista" para listar as gravações do SDCard e Pendrives USB e assistir via streaming!</p></div>
           </div>
 
           <div class="card">
@@ -1841,15 +1850,58 @@
       box.innerHTML = html;
     }
 
+    let cachedDvrItems = [];
+    let activeDvrFolderFilter = 'all';
+
+    function setDvrFolderFilter(folder, btn) {
+      activeDvrFolderFilter = folder;
+      document.querySelectorAll('[data-df]').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      renderDvrList(cachedDvrItems);
+    }
+
     function renderDvrList(items) {
+      cachedDvrItems = Array.isArray(items) ? items : [];
       const box = document.getElementById('dvrListBox');
-      if (!Array.isArray(items) || !items.length) return;
-      box.innerHTML = items.slice(0, 15).map(it =>
-        '<div class="list-row">'
-        + '<div><b>' + (it.type === 'video' ? '🎬 ' : '🖼 ') + esc(it.name) + '</b><div class="muted" style="font-size:12px;">' + esc(it.date || '') + ' • ' + (it.sizeKb || 0) + ' KB</div></div>'
-        + '<button class="btn sm" onclick="fetchDvr(\'' + esc(it.path).replace(/'/g, "\\'") + '\')">Ver</button>'
-        + '</div>'
-      ).join('');
+      if (!cachedDvrItems.length) return;
+      const filtered = cachedDvrItems.filter(it => {
+        if (activeDvrFolderFilter === 'all') return true;
+        if (activeDvrFolderFilter === 'kept') return !!it.kept;
+        return (it.folder || '') === activeDvrFolderFilter;
+      });
+      if (!filtered.length) {
+        box.innerHTML = '<p class="muted">Nenhum arquivo encontrado no filtro <b>' + esc(activeDvrFolderFilter) + '</b>.</p>';
+        return;
+      }
+      box.innerHTML = filtered.slice(0, 30).map(it => {
+        const safePath = esc(it.path).replace(/'/g, "\\'");
+        const folderBadge = it.folder ? (' • 📁 ' + esc(it.folder)) : '';
+        const storageBadge = it.storage ? (' • ' + esc(it.storage)) : '';
+        const keepBadge = it.kept ? ' <span style="color:#FFB347;font-weight:800;">🔒 MANTER</span>' : '';
+        const streamBtn = it.type === 'video'
+          ? '<button class="btn sm primary" onclick="streamDvrVideo(\'' + safePath + '\')">▶ Streaming</button>'
+          : '<button class="btn sm primary" onclick="fetchDvr(\'' + safePath + '\')">👁 Ver Foto</button>';
+        return '<div class="list-row" style="gap:8px; flex-wrap:wrap;">'
+          + '<div style="flex:1; min-width:190px;"><b>' + (it.type === 'video' ? '🎬 ' : '🖼 ') + esc(it.name) + '</b>' + keepBadge
+          + '<div class="muted" style="font-size:12px;">' + esc(it.date || '') + ' • ' + (it.sizeKb || 0) + ' KB' + folderBadge + storageBadge + '</div></div>'
+          + '<div style="display:flex; gap:6px; align-items:center;">'
+          + streamBtn
+          + '<button class="btn sm" title="Proteger contra limpeza automática (10%)" onclick="toggleDvrKeep(\'' + safePath + '\')">' + (it.kept ? '🔓' : '🔒 Manter') + '</button>'
+          + '</div>'
+          + '</div>';
+      }).join('');
+    }
+
+    function streamDvrVideo(path) {
+      sendRemoteCommand('STREAM_DVR_VIDEO', { path: path, startSec: 0 });
+      showToast('▶ Iniciando streaming do vídeo DVR gravado no palco acima...');
+      const stage = document.getElementById('streamStage');
+      if (stage) stage.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function toggleDvrKeep(path) {
+      sendRemoteCommand('TOGGLE_DVR_KEEP', { path: path });
+      showToast('🔒 Atualizando status MANTER na central...');
     }
 
     function fetchDvr(path) { sendRemoteCommand('FETCH_DVR_FILE', { path: path }); }
