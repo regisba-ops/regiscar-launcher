@@ -349,6 +349,13 @@ public class CarCatalog {
                 null
         ));
         list.add(new CarModel(
+                "top31_chery_tiggo7",
+                "#31 Caoa Chery Tiggo 7 — Vermelho",
+                "Top 2026 Brasil • SUV Médio • Vermelho Metálico",
+                R.drawable.car_top31_chery_tiggo7,
+                null
+        ));
+        list.add(new CarModel(
                 "top41_honda_city",
                 "#41 Honda City — Prata",
                 "Top 2026 Brasil • Sedan Touring • Prata Lunar",

@@ -612,7 +612,7 @@ public class ConfigActivity extends Activity {
         });
         top50Row.addView(btnTop50);
 
-        final Button btnBatchTop = makeBtn(isBatchDownloadingCars ? "Parar Download em Lote" : "Baixar +15 Carros Top 2026 (1 Toque)",
+        final Button btnBatchTop = makeBtn(isBatchDownloadingCars ? "Parar Download em Lote" : "Baixar 16 Restantes Top 50 (1 Toque)",
                 palette.btnBg, palette.accent);
         btnBatchTop.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         LinearLayout.LayoutParams btLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f);
@@ -801,30 +801,31 @@ public class ConfigActivity extends Activity {
     private void toggleBatchDownloadTopCars(final Button btnBatch) {
         if (isBatchDownloadingCars) {
             isBatchDownloadingCars = false;
-            btnBatch.setText("Baixar +15 Carros Top 2026 (1 Toque)");
+            btnBatch.setText("Baixar 16 Restantes Top 50 (1 Toque)");
             return;
         }
         final String[][] pack = new String[][]{
-                {"#14 Toyota Yaris Cross Cinza", "Toyota Yaris Cross cinza"},
-                {"#17 Fiat Fastback Preto", "Fiat Fastback preto"},
-                {"#19 Fiat Toro Vinho", "Fiat Toro vinho"},
-                {"#21 Jeep Renegade Laranja", "Jeep Renegade laranja"},
-                {"#22 Nissan Kicks Vermelho", "Nissan Kicks vermelho"},
-                {"#23 Fiat Pulse Azul", "Fiat Pulse azul"},
-                {"#24 Chevrolet Onix Plus Prata", "Chevrolet Onix Plus prata"},
-                {"#28 VW Virtus Prata", "Volkswagen Virtus prata"},
-                {"#29 BYD Song Plus Azul", "BYD Song Plus azul"},
-                {"#30 GWM Haval H6 Cinza", "GWM Haval H6 cinza"},
-                {"#31 Tiggo 7 Vermelho", "Caoa Chery Tiggo 7 vermelho"},
-                {"#33 Ford Ranger Azul", "Ford Ranger azul"},
-                {"#35 Ram Rampage Vermelho", "Ram Rampage vermelho"},
-                {"#41 Honda City Cinza", "Honda City sedan cinza"},
-                {"#45 Peugeot 208 Azul", "Peugeot 208 azul"}
+                {"#32 Renault Kardian Laranja", "Renault Kardian traseira laranja"},
+                {"#33 Ford Ranger Azul", "Ford Ranger traseira azul"},
+                {"#35 Ram Rampage Vermelho", "Ram Rampage traseira vermelho"},
+                {"#36 Chevrolet Montana Verde", "Chevrolet Montana traseira verde"},
+                {"#37 Citroen Basalt Vermelho", "Citroen Basalt traseira vermelho"},
+                {"#38 BYD Dolphin Azul", "BYD Dolphin traseira azul"},
+                {"#39 Peugeot 2008 Cinza", "Peugeot 2008 traseira cinza"},
+                {"#40 Chevrolet Spin Branco", "Chevrolet Spin traseira branco"},
+                {"#42 Honda City Hatch Vermelho", "Honda City Hatch traseira vermelho"},
+                {"#43 Jeep Commander Marrom", "Jeep Commander traseira marrom"},
+                {"#44 Renault Duster Verde", "Renault Duster traseira verde"},
+                {"#45 Peugeot 208 Azul", "Peugeot 208 traseira azul"},
+                {"#47 Caoa Chery Tiggo 5X Branco", "Caoa Chery Tiggo 5X traseira branco"},
+                {"#48 BYD King Preto", "BYD King traseira preto"},
+                {"#49 Nissan Versa Vermelho", "Nissan Versa traseira vermelho"},
+                {"#50 Mitsubishi Triton Laranja", "Mitsubishi L200 Triton traseira laranja"}
         };
         isBatchDownloadingCars = true;
         btnBatch.setText("Baixando 0/" + pack.length + " (Parar)");
         if (tvSearchStatus != null) {
-            tvSearchStatus.setText("Baixando Pack +15 Carros Top 2026 vistos pela traseira para sua garagem...");
+            tvSearchStatus.setText("Baixando os 16 modelos restantes para completar 50/50 Top Brasil na sua garagem...");
         }
         bg.execute(new Runnable() {
             @Override public void run() {
