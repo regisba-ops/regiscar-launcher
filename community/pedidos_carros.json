@@ -1,6 +1,18 @@
 {
   "projeto": "REGISCAR Launcher",
   "descricao": "Pedidos de criacao de novos carros (marca, modelo, ano e cor) enviados pelos usuarios.",
-  "atualizado_em": "2026-12-28",
-  "pedidos": []
+  "atualizado_em": "2026-12-31",
+  "pedidos": [
+    {
+      "issue": 1,
+      "data": "2026-12-31",
+      "marca": "Ford",
+      "modelo": "New Fsta",
+      "ano": "2015",
+      "cor": "Preto",
+      "solicitante": "Geovane",
+      "titulo": "[Carro] New Fiesta 2015 Preto",
+      "status": "pendente"
+    }
+  ]
 }
