@@ -79,9 +79,10 @@ public class VoiceAssistant {
                 @Override
                 public void onInit(int status) {
                     if (status == TextToSpeech.SUCCESS && tts != null) {
-                        int res = tts.setLanguage(new Locale("pt", "BR"));
+                        Locale loc = I18n.getLocale(ctx);
+                        int res = tts.setLanguage(loc);
                         if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                            tts.setLanguage(new Locale("pt"));
+                            tts.setLanguage(new Locale("pt", "BR"));
                         }
                         tts.setSpeechRate(1.02f);
                         tts.setPitch(1.0f);
@@ -351,6 +352,18 @@ public class VoiceAssistant {
             } catch (Throwable ignored) {}
             try { wavFile.delete(); } catch (Exception ignored) {}
         }
+    }
+
+    public void refreshLanguage() {
+        try {
+            if (tts != null && ready) {
+                Locale loc = I18n.getLocale(ctx);
+                int res = tts.setLanguage(loc);
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(new Locale("pt", "BR"));
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     public void openAndroidTtsSettings(Context activityCtx) {

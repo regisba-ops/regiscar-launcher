@@ -150,6 +150,14 @@ public class CarCatalog {
                 null
         ));
         list.add(new CarModel(
+                "honda_civic_g9_branco",
+                "Honda Civic G9 Branco",
+                "Sedan • 9ª Geração (FB) • Branco Pérola",
+                R.drawable.car_honda_civic_prata,
+                null,
+                "branco"
+        ));
+        list.add(new CarModel(
                 "hyundai_new_tucson_2018_prata",
                 "Hyundai New Tucson 2018 Prata",
                 "SUV Médio • Geração TL • Prata Metálico",
@@ -161,6 +169,20 @@ public class CarCatalog {
                 "VW Polo Comfortline 2018 Preto",
                 "Hatchback • 200 TSI Comfortline • Preto Ninja",
                 R.drawable.car_vw_polo_2018_preto,
+                null
+        ));
+        list.add(new CarModel(
+                "ford_new_fiesta_2015_preto",
+                "Ford New Fiesta 2015 Preto",
+                "Hatchback • Kinetic Design • Preto Metálico",
+                R.drawable.car_ford_new_fiesta_2015_preto,
+                null
+        ));
+        list.add(new CarModel(
+                "mitsubishi_tr4_2015",
+                "Mitsubishi Pajero TR4 2015",
+                "SUV 4x4 Compacto • Estepe na Tampa • Prata Metálico",
+                R.drawable.car_mitsubishi_tr4_2015,
                 null
         ));
         list.add(new CarModel(

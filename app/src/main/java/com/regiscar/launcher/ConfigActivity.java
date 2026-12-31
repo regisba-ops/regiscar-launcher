@@ -570,6 +570,7 @@ public class ConfigActivity extends Activity {
         if (fontStyleManager != null) {
             fontStyleManager.applyToTree(getWindow().getDecorView(), palette != null && palette.isLight);
         }
+        I18n.applyToViewTree(this, getWindow().getDecorView());
     }
 
     // =========================================================================
@@ -3732,12 +3733,96 @@ public class ConfigActivity extends Activity {
 
     // =========================================================================
     // TAB 6: SISTEMA & RECURSOS (MANOBRISTA, RADARES, CÂMERA 360, VOZ & BACKUP)
+    private void buildLanguageCard(LinearLayout body, int onAccentText) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setBackground(makeRounded(palette.bg, palette.accent, 14, 1));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.bottomMargin = dp(12);
+        card.setLayoutParams(clp);
+
+        TextView title = new TextView(this);
+        title.setText("🌐 IDIOMA / LANGUAGE");
+        title.setTextColor(palette.accent);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        title.setTypeface(null, Typeface.BOLD);
+        card.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("Português (padrão), English, Español, 中文 e Русский");
+        sub.setTextColor(palette.textSecondary);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sub.setPadding(0, dp(2), 0, dp(10));
+        card.addView(sub);
+
+        String curLang = I18n.getLanguage(this);
+        // Row 1: Português | English | Español
+        LinearLayout r1 = new LinearLayout(this);
+        r1.setOrientation(LinearLayout.HORIZONTAL);
+        r1.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        for (int i = 0; i < 3; i++) {
+            final String code = I18n.LANGUAGES[i][0];
+            final String label = I18n.LANGUAGES[i][1];
+            boolean sel = code.equals(curLang);
+            Button b = makeBtn(label, sel ? palette.accent : palette.btnBg,
+                    sel ? onAccentText : palette.textPrimary);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(8);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    I18n.setLanguage(ConfigActivity.this, code);
+                    if (voiceAssistant != null) voiceAssistant.refreshLanguage();
+                    Toast.makeText(ConfigActivity.this, label, Toast.LENGTH_SHORT).show();
+                    buildShell();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            r1.addView(b);
+        }
+        card.addView(r1);
+
+        // Row 2: 中文 | Русский
+        LinearLayout r2 = new LinearLayout(this);
+        r2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        r2Lp.topMargin = dp(8);
+        r2.setLayoutParams(r2Lp);
+        for (int i = 3; i < 5; i++) {
+            final String code = I18n.LANGUAGES[i][0];
+            final String label = I18n.LANGUAGES[i][1];
+            boolean sel = code.equals(curLang);
+            Button b = makeBtn(label, sel ? palette.accent : palette.btnBg,
+                    sel ? onAccentText : palette.textPrimary);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 3) lp.leftMargin = dp(8);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    I18n.setLanguage(ConfigActivity.this, code);
+                    if (voiceAssistant != null) voiceAssistant.refreshLanguage();
+                    Toast.makeText(ConfigActivity.this, label, Toast.LENGTH_SHORT).show();
+                    buildShell();
+                    selectTab(TAB_SYSTEM);
+                }
+            });
+            r2.addView(b);
+        }
+        card.addView(r2);
+        body.addView(card);
+    }
+
     // =========================================================================
     private void buildSystemTab(LinearLayout body) {
         body.addView(makePageHeader("Sistema & Recursos da Central",
                 "Tema padrão, orientação de tela, Modo Manobrista, bloqueio do rádio original, radares, voz TTS, câmera 360° e backup (.zip)."));
 
         final int onAccentText = palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14");
+
+        // LANGUAGE / IDIOMA SELECTOR (PT DEFAULT, EN, ES, ZH, RU)
+        buildLanguageCard(body, onAccentText);
 
         // DEFAULT LAUNCHER / SYSTEM THEME SELECTOR (RIGHT AT THE START OF SYSTEM SETTINGS!)
         buildDefaultLauncherCard(body, false);

@@ -189,6 +189,7 @@ public class MainActivity extends Activity {
     private DriveSafeConfig driveSafeConfig;
     private RegisCarCloudManager cloudManager;
     private boolean lastAppliedDriveSafe = true;
+    private String lastAppliedLang = "";
     private long lastCloudFullSyncMs = 0L;
     private final Runnable cloudPollTicker = new Runnable() {
         @Override public void run() {
@@ -796,14 +797,17 @@ public class MainActivity extends Activity {
         String curFontKey = fontStyleManager != null ? fontStyleManager.getStateSignature() : "";
         String curTopKey = topBarConfig != null ? topBarConfig.getStateSignature() : "";
         boolean curDriveSafe = driveSafeConfig != null && driveSafeConfig.isEnabled();
+        String curLang = I18n.getLanguage(this);
         if ((themeConfig != null && !curKey.equals(lastAppliedVisualKey))
                 || (fontStyleManager != null && !curFontKey.equals(lastAppliedFontKey))
                 || (topBarConfig != null && !curTopKey.equals(lastAppliedTopBarKey))
-                || (curDriveSafe != lastAppliedDriveSafe)) {
+                || (curDriveSafe != lastAppliedDriveSafe)
+                || !curLang.equals(lastAppliedLang)) {
             lastAppliedVisualKey = curKey;
             lastAppliedFontKey = curFontKey;
             lastAppliedTopBarKey = curTopKey;
             lastAppliedDriveSafe = curDriveSafe;
+            lastAppliedLang = curLang;
             buildDashboard();
         } else {
             applySelectedCar();
@@ -2842,6 +2846,7 @@ public class MainActivity extends Activity {
         updateVolumeLabel();
         rebuildDock();
         syncAudioEqualizerVisibility();
+        I18n.applyToViewTree(this, rootLayout);
         if (fontStyleManager != null) {
             fontStyleManager.applyToTree(rootLayout, palette != null && palette.isLight);
         }
