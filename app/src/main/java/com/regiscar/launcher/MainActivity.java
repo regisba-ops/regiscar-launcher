@@ -2042,44 +2042,52 @@ public class MainActivity extends Activity {
         brLp.topMargin = dp(8);
         bodyRow.setLayoutParams(brLp);
 
-        // LEFT VERTICAL GLASS DOCK (6 REGISCAR Ecosystem Apps in Pioneer Golfinho style!)
+        // LEFT VERTICAL GLASS DOCK (7 REGISCAR Ecosystem Apps with large metallic Pioneer OEL vector icons!)
         LinearLayout leftDock = new LinearLayout(this);
         leftDock.setOrientation(isPort ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         leftDock.setLayoutParams(isPort
-                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(72))
-                : new LinearLayout.LayoutParams(dp(106), ViewGroup.LayoutParams.MATCH_PARENT));
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(82))
+                : new LinearLayout.LayoutParams(dp(116), ViewGroup.LayoutParams.MATCH_PARENT));
+
+        String activeAudio = mediaSlots.getAudioMode();
+        boolean radioActive = MediaSlotConfig.AUDIO_RADIO.equals(activeAudio);
 
         final Object[][] dockItems = new Object[][]{
-                {"🎵", "MÚSICA", true, new Runnable() {
+                {R.drawable.ic_pioneer_music, "MÚSICA", !radioActive, new Runnable() {
                     @Override public void run() {
                         mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_MP3);
                         appRegistry.launchPackage("com.regiscar.player", "com.spotify.music");
                     }
                 }},
-                {"📻", "RÁDIO", false, new Runnable() {
+                {R.drawable.ic_pioneer_radio, "RÁDIO", radioActive, new Runnable() {
                     @Override public void run() {
                         mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_RADIO);
                         appRegistry.launchPackage("com.lelong.k4811.radio", "com.nwd.radio");
                     }
                 }},
-                {"🎥", "360°", false, new Runnable() {
+                {R.drawable.ic_pioneer_cam360, "360°", false, new Runnable() {
                     @Override public void run() {
                         if (!appRegistry.launchPackage("com.regiscar.cam360", "com.ivicar.avm")) {
                             appRegistry.launchPackage("com.google.android.youtube", "com.waze");
                         }
                     }
                 }},
-                {"📞", "FONE BT", false, new Runnable() {
+                {R.drawable.ic_pioneer_bt, "FONE", false, new Runnable() {
                     @Override public void run() {
                         appRegistry.launchPackage("com.regiscar.fone", "com.nwd.android.phone");
                     }
                 }},
-                {"🎚", "EQ DSP", false, new Runnable() {
+                {R.drawable.ic_pioneer_eq, "EQ", false, new Runnable() {
                     @Override public void run() {
                         startActivity(new Intent(MainActivity.this, PioneerEqActivity.class));
                     }
                 }},
-                {"⚙", "AJUSTES", false, new Runnable() {
+                {R.drawable.ic_pioneer_apps, "APPS", false, new Runnable() {
+                    @Override public void run() {
+                        openAllAppsDrawer();
+                    }
+                }},
+                {R.drawable.ic_pioneer_settings, "AJUSTES", false, new Runnable() {
                     @Override public void run() {
                         openConfigScreen(ConfigActivity.TAB_DRIVER_PROFILE);
                     }
@@ -2087,7 +2095,7 @@ public class MainActivity extends Activity {
         };
 
         for (int i = 0; i < dockItems.length; i++) {
-            final String ico = (String) dockItems[i][0];
+            final int icoRes = (Integer) dockItems[i][0];
             final String lbl = (String) dockItems[i][1];
             final boolean highlight = (Boolean) dockItems[i][2];
             final Runnable action = (Runnable) dockItems[i][3];
@@ -2095,30 +2103,43 @@ public class MainActivity extends Activity {
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
-            tile.setBackground(makeRounded(
-                    highlight ? Color.parseColor("#CC0A3B7A") : glassBg,
-                    highlight ? cyan : glassStroke, 14, highlight ? 2 : 1));
+            tile.setPadding(dp(4), dp(4), dp(4), dp(4));
+
+            GradientDrawable tileBg = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    highlight
+                            ? new int[]{Color.parseColor("#E6007BFF"), Color.parseColor("#E0003C9E"), Color.parseColor("#D8001D5C")}
+                            : new int[]{Color.parseColor("#AA0D203B"), Color.parseColor("#B8061224")});
+            tileBg.setCornerRadius(dp(12));
+            tileBg.setStroke(dp(highlight ? 2 : 1),
+                    highlight ? Color.parseColor("#B8E6FF") : Color.parseColor("#708EB4"));
+            tile.setBackground(tileBg);
+
             LinearLayout.LayoutParams tlp = isPort
                     ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
                     : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
             if (i > 0) {
-                if (isPort) tlp.leftMargin = dp(6);
-                else tlp.topMargin = dp(6);
+                if (isPort) tlp.leftMargin = dp(5);
+                else tlp.topMargin = dp(5);
             }
             tile.setLayoutParams(tlp);
 
-            TextView tIco = new TextView(this);
-            tIco.setText(ico);
-            tIco.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-            tIco.setGravity(Gravity.CENTER);
-            tile.addView(tIco);
+            ImageView ivIco = new ImageView(this);
+            ivIco.setImageResource(icoRes);
+            ivIco.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            int icoSz = isPort ? dp(28) : dp(36);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(icoSz, icoSz);
+            ilp.bottomMargin = dp(2);
+            ivIco.setLayoutParams(ilp);
+            tile.addView(ivIco);
 
             TextView tLbl = new TextView(this);
             tLbl.setText(lbl);
-            tLbl.setTextColor(Color.WHITE);
-            tLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-            tLbl.setTypeface(null, Typeface.BOLD);
+            tLbl.setTextColor(highlight ? Color.WHITE : Color.parseColor("#D4E6F8"));
+            tLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 9.5f : 11.5f);
+            tLbl.setTypeface(Typeface.SANS_SERIF, highlight ? Typeface.BOLD : Typeface.NORMAL);
             tLbl.setGravity(Gravity.CENTER);
+            tLbl.setSingleLine(true);
             tile.addView(tLbl);
 
             tile.setOnClickListener(new View.OnClickListener() {
