@@ -762,6 +762,13 @@ public class MainActivity extends Activity {
         scheduleStartupAutomationsIfNeeded();
         uiHandler.postDelayed(new Runnable() {
             @Override public void run() {
+                if (OnboardingWizardActivity.shouldShowOnFirstRun(MainActivity.this)) {
+                    try {
+                        AppRegistry.markUserLaunch();
+                        startActivity(new Intent(MainActivity.this, OnboardingWizardActivity.class));
+                        return;
+                    } catch (Throwable ignored) {}
+                }
                 showSuiteAppsInstallPromptIfNeeded();
             }
         }, 1800);
@@ -1260,6 +1267,10 @@ public class MainActivity extends Activity {
 
     private void bindRadioService() {
         try {
+            HeadUnitPlatformDetector.PlatformInfo plat = HeadUnitPlatformDetector.detect(this);
+            if (!plat.supportsNwdRadioAidl) {
+                return;
+            }
             Intent intent = new Intent("com.nwd.radio.service.ACTION_RADIO_SERVICE");
             intent.setComponent(new ComponentName("com.nwd.radio.service", "com.nwd.radio.service.RadioService"));
             bindService(intent, radioConn, Context.BIND_AUTO_CREATE);
@@ -7572,6 +7583,7 @@ public class MainActivity extends Activity {
         if (!isBootGuardWindowActive()) return;
         if (nwdReverseActive) return;
         if (mainActivityInForeground) return;
+        if (OnboardingWizardActivity.isWizardForeground) return;
         if (AppRegistry.isRecentUserLaunch(9000L)) return;
 
         // Pull REGISCAR Launcher explicitly back to foreground WITHOUT stopping hardware FM audio!
@@ -7744,7 +7756,8 @@ public class MainActivity extends Activity {
                 UpdateManager.TARGET_RADIO,
                 UpdateManager.TARGET_PLAYER,
                 UpdateManager.TARGET_CAM360,
-                UpdateManager.TARGET_FONE
+                UpdateManager.TARGET_FONE,
+                UpdateManager.TARGET_BOOT
         };
         for (UpdateManager.AppTarget t : companions) {
             if (appRegistry != null && !appRegistry.isInstalled(t.packageName)) {
@@ -7896,6 +7909,7 @@ public class MainActivity extends Activity {
         if ("player".equals(id)) return "Player MP3/USB por pastas com capas e letras online";
         if ("cam360".equals(id)) return "Câmeras 360° + carro 3D sincronizado com a Garagem";
         if ("fone".equals(id)) return "Telefone Bluetooth com discador, contatos e histórico";
+        if ("boot".equals(id)) return "Resgate de emergência e seletor rápido de tema padrão da central";
         return "Aplicativo oficial do ecossistema REGISCAR";
     }
 

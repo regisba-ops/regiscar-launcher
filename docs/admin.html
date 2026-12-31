@@ -349,7 +349,7 @@
         <div class="card">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
             <div>
-              <h2 style="font-size:17px; color:var(--accent);">📦 Controle de Versões dos 5 Apps REGISCAR</h2>
+              <h2 style="font-size:17px; color:var(--accent);">📦 Controle de Versões dos 6 Apps REGISCAR</h2>
               <p class="muted" style="font-size:12px;">Versões em <b>Teste Beta (Pre-release)</b> aparecem automaticamente somente para <b>regisba2026@gmail.com</b>. Após testar na bancada e no carro, clique em <b>🚀 Liberar p/ Todos</b> aqui mesmo — ou clique em <b>⛔ Desativar p/ Usuários</b> caso alguma versão apresente problema.</p>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -359,6 +359,7 @@
                 <option value="player">RegisCar Player</option>
                 <option value="cam360">RegisCar 360°</option>
                 <option value="fone">RegisCar Fone</option>
+                <option value="boot">RegisCar Boot (Resgate de Tema)</option>
               </select>
               <button class="btn sm primary" onclick="loadAdminReleases()">↻ Atualizar Lista</button>
             </div>
@@ -571,7 +572,8 @@
       radio: 'regisba-ops/k4811-radio',
       player: 'regisba-ops/regiscar-player',
       cam360: 'regisba-ops/regiscar-360',
-      fone: 'regisba-ops/regiscar-fone'
+      fone: 'regisba-ops/regiscar-fone',
+      boot: 'regisba-ops/regiscar-boot'
     };
     let releaseControlCache = {};
 

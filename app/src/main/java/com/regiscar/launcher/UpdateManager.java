@@ -64,9 +64,12 @@ public class UpdateManager {
     public static final AppTarget TARGET_FONE = new AppTarget(
             "fone", "RegisCar Fone", "com.regiscar.fone",
             "regisba-ops/regiscar-fone", "/sdcard/RegisCar/fone/");
+    public static final AppTarget TARGET_BOOT = new AppTarget(
+            "boot", "RegisCar Boot", "com.regiscar.boot",
+            "regisba-ops/regiscar-boot", "/sdcard/RegisCar/");
 
     public static final AppTarget[] ALL_TARGETS = new AppTarget[]{
-            TARGET_LAUNCHER, TARGET_RADIO, TARGET_PLAYER, TARGET_CAM360, TARGET_FONE
+            TARGET_LAUNCHER, TARGET_RADIO, TARGET_PLAYER, TARGET_CAM360, TARGET_FONE, TARGET_BOOT
     };
 
     public static class ReleaseInfo {

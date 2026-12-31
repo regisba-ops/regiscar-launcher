@@ -1400,14 +1400,14 @@
             </div>
           </div>
 
-          <div class="app-card" style="grid-column: 1 / -1;">
+          <div class="app-card">
             <div>
               <div class="app-top">
                 <h3 class="app-title">📞 RegisCar Fone (Bluetooth)</h3>
                 <span id="cardFoneVer" class="ver-tag">v2.3.1</span>
               </div>
               <p class="app-desc" style="margin-top: 10px;">
-                <strong>Novidade v2.3.0:</strong> <strong>Discagem Bluetooth real multi-camada (Android HFP Client + HFP RFCOMM ATD + áudio SCO corrigido + botão 📲 BT Central)</strong> e <strong>Confirmação 100% por Voz Mãos-Livres</strong> (o app pergunta por áudio *"Deseja ligar para 153?"* e ouve *"Sim"* ou *"Não"* sem precisar tocar na tela!) + PBAP iPhone/Android!
+                <strong>Novidade v2.3.0:</strong> <strong>Discagem Bluetooth real multi-camada (Android HFP Client + HFP RFCOMM ATD + áudio SCO corrigido + botão 📲 BT Central)</strong> e <strong>Confirmação 100% por Voz Mãos-Livres</strong> + PBAP iPhone/Android!
               </p>
             </div>
             <div class="app-btns">
@@ -1415,6 +1415,26 @@
                 ⬇ Baixar APK Direto
               </a>
               <a class="btn btn-secondary btn-sm" href="https://github.com/regisba-ops/regiscar-fone/releases/latest" target="_blank" rel="noopener">
+                Releases &amp; Código
+              </a>
+            </div>
+          </div>
+
+          <div class="app-card">
+            <div>
+              <div class="app-top">
+                <h3 class="app-title">🛡 RegisCar Boot (Resgate de Tema)</h3>
+                <span id="cardBootVer" class="ver-tag">v1.0.0</span>
+              </div>
+              <p class="app-desc" style="margin-top: 10px;">
+                <strong>Utilitário independente e ultraleve (20 KB):</strong> Serve exclusivamente para trocar o <strong>tema padrão da central</strong> ou <strong>voltar imediatamente ao tema original de fábrica</strong> caso alguma launcher trave. Detecta automaticamente centrais <strong>NWD/K4811, FYT/SYU, Topway TS10/TS18, XYAuto, MTC e Allwinner</strong>.
+              </p>
+            </div>
+            <div class="app-btns">
+              <a id="cardBootApk" class="btn btn-primary btn-sm" href="https://github.com/regisba-ops/regiscar-boot/releases/download/v1.0.0/RegisCar-Boot-v1.0.0.apk">
+                ⬇ Baixar APK Direto
+              </a>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/regisba-ops/regiscar-boot/releases/latest" target="_blank" rel="noopener">
                 Releases &amp; Código
               </a>
             </div>
@@ -1428,18 +1448,19 @@
       <div class="container">
         <div class="sec-head">
           <span class="sec-tag">Atualizado Automaticamente via GitHub Releases</span>
-          <h2>Histórico de Novidades — Todos os 5 Apps</h2>
+          <h2>Histórico de Novidades — Todos os 6 Apps</h2>
           <p>Acompanhe em tempo real todas as versões publicadas no ecossistema REGISCAR. Filtre por aplicativo e baixe qualquer APK diretamente.</p>
         </div>
 
         <div class="cl-toolbar">
           <div class="cl-filters" id="clFilters">
-            <button type="button" class="cl-pill active" data-app="all" onclick="filterChangelog('all')">Todos os 5 Apps</button>
+            <button type="button" class="cl-pill active" data-app="all" onclick="filterChangelog('all')">Todos os 6 Apps</button>
             <button type="button" class="cl-pill" data-app="launcher" onclick="filterChangelog('launcher')">🚘 Launcher</button>
             <button type="button" class="cl-pill" data-app="radio" onclick="filterChangelog('radio')">📻 Rádio</button>
             <button type="button" class="cl-pill" data-app="player" onclick="filterChangelog('player')">🎧 Player</button>
             <button type="button" class="cl-pill" data-app="cam360" onclick="filterChangelog('cam360')">📷 360°</button>
             <button type="button" class="cl-pill" data-app="fone" onclick="filterChangelog('fone')">📞 Fone</button>
+            <button type="button" class="cl-pill" data-app="boot" onclick="filterChangelog('boot')">🛡 Boot</button>
           </div>
           <div id="clSyncStatus" class="cl-status">
             <span class="live-dot"></span>
@@ -2019,16 +2040,18 @@
     syncLatestApp('k4811-radio', 'cardRadioVer', 'cardRadioApk', false);
     syncLatestApp('regiscar-player', 'cardPlayerVer', 'cardPlayerApk', false);
     syncLatestApp('regiscar-fone', 'cardFoneVer', 'cardFoneApk', false);
+    syncLatestApp('regiscar-boot', 'cardBootVer', 'cardBootApk', false);
 
     // =========================================================================
-    // AUTOMATIC LIVE CHANGELOG ACROSS ALL 5 REGISCAR REPOSITORIES
+    // AUTOMATIC LIVE CHANGELOG ACROSS ALL 6 REGISCAR REPOSITORIES
     // =========================================================================
     var CL_REPOS = [
       { key: 'launcher', label: '🚘 REGISCAR Launcher', repo: 'regiscar-launcher' },
       { key: 'radio',    label: '📻 RegisCar Rádio',    repo: 'k4811-radio' },
       { key: 'player',   label: '🎧 RegisCar Player',   repo: 'regiscar-player' },
       { key: 'cam360',   label: '📷 RegisCar 360°',     repo: 'regiscar-360' },
-      { key: 'fone',     label: '📞 RegisCar Fone',     repo: 'regiscar-fone' }
+      { key: 'fone',     label: '📞 RegisCar Fone',     repo: 'regiscar-fone' },
+      { key: 'boot',     label: '🛡 RegisCar Boot',     repo: 'regiscar-boot' }
     ];
 
     var CL_FALLBACK = [

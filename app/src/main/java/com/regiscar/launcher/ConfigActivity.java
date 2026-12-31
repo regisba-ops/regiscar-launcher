@@ -7605,10 +7605,13 @@ public class ConfigActivity extends Activity {
         hdr.setTypeface(null, Typeface.BOLD);
         card.addView(hdr);
 
+        HeadUnitPlatformDetector.PlatformInfo plat = HeadUnitPlatformDetector.detect(this);
         TextView sub = new TextView(this);
-        sub.setText(isRegisDefault
-                ? "✓ REGISCAR Launcher está definida como Tema Padrão da central. Você pode voltar para o Tema do Sistema quando quiser."
-                : "○ Tema padrão atual da central: " + curDefLabel + ". Toque abaixo para definir a REGISCAR como padrão ou abrir as Configurações do Veículo.");
+        sub.setText((isRegisDefault
+                ? "✓ REGISCAR Launcher está definida como Tema Padrão da central."
+                : "○ Tema padrão atual da central: " + curDefLabel + ".")
+                + "\n⚙ Plataforma detectada: " + plat.displayName
+                + "\n💡 " + plat.summaryHeadline);
         sub.setTextColor(palette.textSecondary);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         sub.setPadding(0, dp(3), 0, dp(8));
@@ -7619,20 +7622,20 @@ public class ConfigActivity extends Activity {
         row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
 
         Button bSetRegis = makeBtn(
-                isRegisDefault ? "✓ REGISCAR Padrão" : "★ Definir REGISCAR Padrão",
+                isRegisDefault ? "✓ REGISCAR Padrão" : "★ Definir REGISCAR",
                 isRegisDefault ? Color.parseColor("#0F2D24") : palette.accent,
                 isRegisDefault ? Color.parseColor("#2EE59D") : onAccentText);
         bSetRegis.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        bSetRegis.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.15f));
+        bSetRegis.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.1f));
         bSetRegis.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 openDefaultLauncherSelector(true);
             }
         });
 
-        Button bSetSys = makeBtn("↩ Voltar Tema do Sistema", palette.btnBg, Color.parseColor("#FFB74D"));
+        Button bSetSys = makeBtn("↩ Tema Original", palette.btnBg, Color.parseColor("#FFB74D"));
         bSetSys.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.1f);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.0f);
         slp.leftMargin = dp(6);
         bSetSys.setLayoutParams(slp);
         bSetSys.setOnClickListener(new View.OnClickListener() {
@@ -7641,20 +7644,35 @@ public class ConfigActivity extends Activity {
             }
         });
 
-        Button bCarSet = makeBtn("⚙ Config. Veículo", palette.btnBg, palette.textPrimary);
+        Button bCarSet = makeBtn("⚙ Config. " + plat.shortName, palette.btnBg, palette.textPrimary);
         bCarSet.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.95f);
         vlp.leftMargin = dp(6);
         bCarSet.setLayoutParams(vlp);
         bCarSet.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                openOriginalCarSettingsApp();
+                HeadUnitPlatformDetector.openHeadUnitCarSettings(ConfigActivity.this,
+                        HeadUnitPlatformDetector.detect(ConfigActivity.this));
+            }
+        });
+
+        Button bWizard = makeBtn("🧭 Assistente", Color.parseColor("#1B3152"), Color.parseColor("#00D2FF"));
+        bWizard.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.9f);
+        wlp.leftMargin = dp(6);
+        bWizard.setLayoutParams(wlp);
+        bWizard.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    startActivity(new Intent(ConfigActivity.this, OnboardingWizardActivity.class));
+                } catch (Throwable ignored) {}
             }
         });
 
         row.addView(bSetRegis);
         row.addView(bSetSys);
         row.addView(bCarSet);
+        row.addView(bWizard);
         card.addView(row);
         body.addView(card);
     }
