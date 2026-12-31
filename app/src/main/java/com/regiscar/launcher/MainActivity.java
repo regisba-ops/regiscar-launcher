@@ -1754,6 +1754,11 @@ public class MainActivity extends Activity {
 
     private void applyCustomWallpaperIfPresent() {
         if (rootLayout == null) return;
+        // Preserve transparent root over HD ocean backdrop in Pioneer Dolphin skin!
+        if (SkinConfig.isPioneerDolphin(this)) {
+            rootLayout.setBackgroundColor(Color.TRANSPARENT);
+            return;
+        }
         // In Daylight High-Contrast mode, always keep the clean bright background for maximum sunlight readability
         if (palette != null && palette.isLight) {
             rootLayout.setBackgroundColor(palette.bg);
@@ -2225,7 +2230,8 @@ public class MainActivity extends Activity {
                 {MediaSlotConfig.AUDIO_SPOTIFY, "SPOTIFY"},
                 {MediaSlotConfig.AUDIO_YTMUSIC, "YT MUSIC"},
                 {MediaSlotConfig.AUDIO_MP3, "MP3"},
-                {"cockpit", "COCKPIT"}
+                {"cockpit", "COCKPIT"},
+                {"all_apps", "⊞ APPS"}
         };
         for (int i = 0; i < srcPills.length; i++) {
             final String id = srcPills[i][0];
@@ -2234,16 +2240,18 @@ public class MainActivity extends Activity {
             p.setText(srcPills[i][1]);
             p.setGravity(Gravity.CENTER);
             p.setTextColor(sel ? Color.parseColor("#041022") : Color.parseColor("#CBE4FA"));
-            p.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            p.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
             p.setTypeface(null, Typeface.BOLD);
             p.setBackground(makeRounded(sel ? green : glassBg, sel ? cyan : glassStroke, 18, 1));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            if (i > 0) lp.leftMargin = dp(6);
+            if (i > 0) lp.leftMargin = dp(5);
             p.setLayoutParams(lp);
             p.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if ("cockpit".equals(id)) {
                         startActivity(new Intent(MainActivity.this, CockpitActivity.class));
+                    } else if ("all_apps".equals(id)) {
+                        openAllAppsDrawer();
                     } else {
                         mediaSlots.setAudioMode(id);
                         buildDashboard();

@@ -117,7 +117,7 @@ public class FloatingNavBarService extends Service {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (wm == null) return;
 
-        boolean left = isOnLeftSide(this);
+        boolean topMode = !isOnLeftSide(this); // Default: TOP horizontal bar (never blocks side buttons!)
         int type = (Build.VERSION.SDK_INT >= 26)
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
@@ -129,18 +129,25 @@ public class FloatingNavBarService extends Service {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
-        lp.gravity = (left ? Gravity.START : Gravity.END) | Gravity.CENTER_VERTICAL;
-        lp.x = dp(4);
-        lp.y = 0;
+        if (topMode) {
+            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            lp.x = 0;
+            lp.y = dp(4);
+        } else {
+            lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+            lp.x = dp(4);
+            lp.y = 0;
+        }
 
         if (!expanded) {
             TextView tab = new TextView(this);
-            tab.setText(left ? "❯" : "❮");
+            tab.setText(topMode ? "⌄" : "❯");
             tab.setTextColor(Color.parseColor("#00E5FF"));
-            tab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            tab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
             tab.setTypeface(null, Typeface.BOLD);
             tab.setGravity(Gravity.CENTER);
-            tab.setPadding(dp(8), dp(22), dp(8), dp(22));
+            if (topMode) tab.setPadding(dp(24), dp(3), dp(24), dp(5));
+            else tab.setPadding(dp(8), dp(22), dp(8), dp(22));
             tab.setBackground(makeBg(Color.parseColor("#CC081526"), Color.parseColor("#8800D4FF"), 14));
             tab.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -154,27 +161,27 @@ public class FloatingNavBarService extends Service {
         }
 
         LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setGravity(Gravity.CENTER_HORIZONTAL);
-        bar.setPadding(dp(5), dp(8), dp(5), dp(8));
-        bar.setBackground(makeBg(Color.parseColor("#D9081424"), Color.parseColor("#6600D4FF"), 18));
+        bar.setOrientation(topMode ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        bar.setGravity(Gravity.CENTER);
+        bar.setPadding(dp(topMode ? 8 : 5), dp(topMode ? 4 : 8), dp(topMode ? 8 : 5), dp(topMode ? 4 : 8));
+        bar.setBackground(makeBg(Color.parseColor("#E0081424"), Color.parseColor("#7700D4FF"), 18));
 
-        bar.addView(makeBarBtn(isMuted ? "🔇" : "🔈", Color.parseColor("#FFB74D"), new View.OnClickListener() {
+        bar.addView(makeBarBtn(isMuted ? "🔇" : "🔈", Color.parseColor("#FFB74D"), topMode, new View.OnClickListener() {
             @Override public void onClick(View v) { toggleMute(); }
         }));
-        bar.addView(makeBarBtn("🔊+", Color.parseColor("#00E5FF"), new View.OnClickListener() {
-            @Override public void onClick(View v) { adjustVol(AudioManager.ADJUST_RAISE); }
-        }));
-        bar.addView(makeBarBtn("🔉−", Color.parseColor("#00E5FF"), new View.OnClickListener() {
+        bar.addView(makeBarBtn("🔉−", Color.parseColor("#00E5FF"), topMode, new View.OnClickListener() {
             @Override public void onClick(View v) { adjustVol(AudioManager.ADJUST_LOWER); }
         }));
-        bar.addView(makeBarBtn("🏠", Color.parseColor("#2EE59D"), new View.OnClickListener() {
+        bar.addView(makeBarBtn("🔊+", Color.parseColor("#00E5FF"), topMode, new View.OnClickListener() {
+            @Override public void onClick(View v) { adjustVol(AudioManager.ADJUST_RAISE); }
+        }));
+        bar.addView(makeBarBtn("🏠", Color.parseColor("#2EE59D"), topMode, new View.OnClickListener() {
             @Override public void onClick(View v) { goHome(); }
         }));
-        bar.addView(makeBarBtn("🌙", Color.parseColor("#CBD5E1"), new View.OnClickListener() {
+        bar.addView(makeBarBtn("🌙", Color.parseColor("#CBD5E1"), topMode, new View.OnClickListener() {
             @Override public void onClick(View v) { triggerScreenOff(); }
         }));
-        bar.addView(makeBarBtn(left ? "❮" : "❯", Color.parseColor("#94A3B8"), new View.OnClickListener() {
+        bar.addView(makeBarBtn(topMode ? "⌃" : "❮", Color.parseColor("#94A3B8"), topMode, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 expanded = false;
                 rebuildOverlay();
@@ -185,16 +192,21 @@ public class FloatingNavBarService extends Service {
         wm.addView(overlayView, lp);
     }
 
-    private TextView makeBarBtn(String txt, int fg, View.OnClickListener click) {
+    private TextView makeBarBtn(String txt, int fg, boolean horizontal, View.OnClickListener click) {
         TextView tv = new TextView(this);
         tv.setText(txt);
         tv.setTextColor(fg);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         tv.setTypeface(null, Typeface.BOLD);
         tv.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(42));
-        lp.topMargin = dp(4);
-        lp.bottomMargin = dp(4);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(46), dp(38));
+        if (horizontal) {
+            lp.leftMargin = dp(4);
+            lp.rightMargin = dp(4);
+        } else {
+            lp.topMargin = dp(4);
+            lp.bottomMargin = dp(4);
+        }
         tv.setLayoutParams(lp);
         tv.setBackground(makeBg(Color.parseColor("#8811223A"), Color.parseColor("#3300D4FF"), 11));
         tv.setOnClickListener(click);

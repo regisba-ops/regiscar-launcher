@@ -4002,7 +4002,7 @@ public class ConfigActivity extends Activity {
         });
         row.addView(bToggle);
 
-        Button bSide = makeBtn(onLeft ? "Lado: Esquerdo ⇄" : "Lado: Direito ⇄", palette.btnBg, palette.accent);
+        Button bSide = makeBtn(onLeft ? "Posição: Lateral Esq. ⇄" : "Posição: Topo ⇄", palette.btnBg, palette.accent);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         slp.leftMargin = dp(8);
         bSide.setLayoutParams(slp);
@@ -5386,9 +5386,113 @@ public class ConfigActivity extends Activity {
     // =========================================================================
     // TAB 5: UNIFIED GITHUB OTA UPDATES (LAUNCHER + K4811 RÁDIO + PLAYER)
     // =========================================================================
+    private void buildBetaTesterReviewCard(LinearLayout body) {
+        final String curVer = "v" + updateManager.getInstalledVersionName();
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setBackground(makeRounded(palette.bg, Color.parseColor("#FFB74D"), 14, 2));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        card.setLayoutParams(lp);
+
+        TextView ttl = new TextView(this);
+        ttl.setText("🧪 PROGRAMA BETA TESTER — Versão em Teste: " + curVer);
+        ttl.setTextColor(Color.parseColor("#FFB74D"));
+        ttl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        ttl.setTypeface(null, Typeface.BOLD);
+        card.addView(ttl);
+
+        final TextView sub = new TextView(this);
+        sub.setText("Você está validando a versão " + curVer + ". Aprove ou reprove abaixo — sua avaliação aparece no Portal Admin para o administrador decidir a liberação geral.");
+        sub.setTextColor(palette.textSecondary);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        sub.setPadding(0, dp(4), 0, dp(10));
+        card.addView(sub);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+
+        Button bApprove = makeBtn("✅ Aprovar Versão " + curVer, Color.parseColor("#2EE59D"), Color.parseColor("#04160F"));
+        bApprove.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bApprove.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                sub.setText("⏳ Enviando aprovação para o Portal Admin...");
+                bg.execute(new Runnable() {
+                    @Override public void run() {
+                        final boolean ok = updateManager.submitBetaReviewSync("launcher", curVer, true, "");
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                sub.setText(ok
+                                        ? "✅ Versão " + curVer + " marcada como APROVADA no Portal Admin! (Aguardando liberação do Administrador)"
+                                        : "⚠ Erro ao enviar avaliação. Verifique a internet da central.");
+                                Toast.makeText(ConfigActivity.this, ok ? "Avaliação APROVADA enviada!" : "Falha ao enviar avaliação.", Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        row.addView(bApprove);
+
+        Button bReject = makeBtn("❌ Reprovar (Informar Motivo)", Color.parseColor("#D32F2F"), Color.WHITE);
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        rl.leftMargin = dp(8);
+        bReject.setLayoutParams(rl);
+        bReject.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final EditText etReason = makeInput("Descreva o problema encontrado (obrigatório)...");
+                etReason.setMinLines(3);
+                LinearLayout box = new LinearLayout(ConfigActivity.this);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setPadding(dp(16), dp(10), dp(16), dp(6));
+                box.addView(etReason);
+                new AlertDialog.Builder(ConfigActivity.this)
+                        .setTitle("❌ Reprovar Versão Beta " + curVer)
+                        .setMessage("Informe o motivo da reprovação (obrigatório) para aparecer no Portal Admin:")
+                        .setView(box)
+                        .setPositiveButton("Enviar Reprovação", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dialog, int which) {
+                                final String reason = etReason.getText().toString().trim();
+                                if (reason.length() < 3) {
+                                    Toast.makeText(ConfigActivity.this, "Digite o motivo da reprovação antes de enviar!", Toast.LENGTH_LONG).show();
+                                    return;
+                                }
+                                sub.setText("⏳ Registrando reprovação no Portal Admin...");
+                                bg.execute(new Runnable() {
+                                    @Override public void run() {
+                                        final boolean ok = updateManager.submitBetaReviewSync("launcher", curVer, false, reason);
+                                        uiHandler.post(new Runnable() {
+                                            @Override public void run() {
+                                                sub.setText(ok
+                                                        ? "❌ Versão " + curVer + " marcada como REPROVADA no Portal Admin: \"" + reason + "\""
+                                                        : "⚠ Erro ao enviar reprovação. Verifique a internet.");
+                                                Toast.makeText(ConfigActivity.this, ok ? "Reprovação registrada no Admin!" : "Falha ao enviar.", Toast.LENGTH_LONG).show();
+                                            }
+                                        });
+                                    }
+                                });
+                            }
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            }
+        });
+        row.addView(bReject);
+        card.addView(row);
+        body.addView(card);
+    }
+
     private void buildUpdatesTab(LinearLayout body) {
         body.addView(makePageHeader("Central de Atualizações (Ecossistema RegisCar)",
                 "Compare os 5 apps com o GitHub e atualize todos em sequência com 1 toque (Launcher, Rádio, Player, 360 e Fone)."));
+
+        // BETA TESTER VALIDATION CARD (only visible to approved Beta Testers!)
+        if (updateManager != null && updateManager.isTestAccount()) {
+            buildBetaTesterReviewCard(body);
+        }
 
         // 1-TAP UPDATE ALL 5 SUITE APPS BANNER CARD
         LinearLayout batchCard = new LinearLayout(this);

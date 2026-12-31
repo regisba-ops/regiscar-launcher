@@ -85,16 +85,114 @@ public class UpdateManager {
     public static final String TEST_EMAIL = "regisba2026@gmail.com";
     public static final String ADMIN_EMAIL = "regisba@gmail.com";
     private static final String FIREBASE_RTDB = "https://regiscar-e09c4-default-rtdb.firebaseio.com";
+    private static volatile Boolean cachedRemoteTester = null;
+    private static volatile long cachedRemoteTesterMs = 0L;
 
     public boolean isTestAccount() {
         try {
             RegisCarCloudManager.CloudAccount acc = RegisCarCloudManager.getInstance(ctx).getAccount();
             if (acc != null && acc.userEmail != null) {
                 String em = acc.userEmail.trim().toLowerCase(Locale.US);
-                return TEST_EMAIL.equals(em) || ADMIN_EMAIL.equals(em);
+                if (TEST_EMAIL.equals(em) || ADMIN_EMAIL.equals(em)) return true;
+                if (cachedRemoteTester != null && (System.currentTimeMillis() - cachedRemoteTesterMs) < 300000L) {
+                    return cachedRemoteTester;
+                }
             }
         } catch (Throwable ignored) {}
         return false;
+    }
+
+    /** Refreshes dynamic tester role from Firebase /testers/<emailKey> (called on background thread). */
+    public boolean refreshIsTestAccountSync() {
+        try {
+            RegisCarCloudManager.CloudAccount acc = RegisCarCloudManager.getInstance(ctx).getAccount();
+            if (acc == null || acc.userEmail == null || acc.userEmail.trim().isEmpty()) return false;
+            String em = acc.userEmail.trim().toLowerCase(Locale.US);
+            if (TEST_EMAIL.equals(em) || ADMIN_EMAIL.equals(em)) {
+                cachedRemoteTester = true;
+                cachedRemoteTesterMs = System.currentTimeMillis();
+                return true;
+            }
+            String emailKey = em.replaceAll("[.#$\\[\\]/]", "_");
+            HttpURLConnection c = null;
+            try {
+                URL u = new URL(FIREBASE_RTDB + "/testers/" + emailKey + ".json");
+                c = (HttpURLConnection) u.openConnection();
+                c.setRequestMethod("GET");
+                c.setConnectTimeout(5000);
+                c.setReadTimeout(6000);
+                if (c.getResponseCode() == 200) {
+                    BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                    br.close();
+                    String raw = sb.toString().trim();
+                    boolean isT = raw.startsWith("{") && !raw.equals("null");
+                    cachedRemoteTester = isT;
+                    cachedRemoteTesterMs = System.currentTimeMillis();
+                    return isT;
+                }
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        } catch (Throwable ignored) {}
+        return isTestAccount();
+    }
+
+    /**
+     * Submits a Tester's Beta review (approved / rejected + mandatory reason) to Firebase RTDB
+     * (/beta_feedback/<appId>/<safeTag>/<uid>). Does NOT auto-release to production — only Admins can release!
+     */
+    public boolean submitBetaReviewSync(String appId, String versionTag, boolean approved, String reason) {
+        HttpURLConnection c = null;
+        try {
+            RegisCarCloudManager.CloudAccount acc = RegisCarCloudManager.getInstance(ctx).getAccount();
+            if (acc == null || acc.userEmail == null || acc.userEmail.trim().isEmpty()) return false;
+            String safeApp = (appId == null || appId.trim().isEmpty()) ? "launcher" : appId.trim();
+            String cleanTag = (versionTag == null ? ("v" + getInstalledVersionName()) : versionTag.trim());
+            if (!cleanTag.startsWith("v")) cleanTag = "v" + cleanTag;
+            String safeTag = cleanTag.replace(".", "_").replace("/", "_");
+            String whoKey = (acc.uid != null && !acc.uid.trim().isEmpty())
+                    ? acc.uid.trim()
+                    : acc.userEmail.trim().toLowerCase(Locale.US).replaceAll("[.#$\\[\\]/]", "_");
+
+            String carModel = "";
+            try {
+                TripComputerStore.VehicleProfile vp = new TripComputerStore(ctx).loadVehicle();
+                if (vp != null && vp.model != null) carModel = vp.model;
+            } catch (Throwable ignored) {}
+
+            JSONObject body = new JSONObject();
+            body.put("uid", acc.uid != null ? acc.uid : "");
+            body.put("email", acc.userEmail.trim().toLowerCase(Locale.US));
+            body.put("name", acc.userName != null ? acc.userName : "");
+            body.put("carModel", carModel);
+            body.put("version", cleanTag);
+            body.put("status", approved ? "approved" : "rejected");
+            body.put("reason", reason != null ? reason.trim() : "");
+            body.put("ts", System.currentTimeMillis());
+
+            String urlStr = FIREBASE_RTDB + "/beta_feedback/" + safeApp + "/" + safeTag + "/" + whoKey + ".json";
+            if (acc.idToken != null && !acc.idToken.trim().isEmpty()) {
+                urlStr += "?auth=" + acc.idToken.trim();
+            }
+            c = (HttpURLConnection) new URL(urlStr).openConnection();
+            c.setRequestMethod("PUT");
+            c.setDoOutput(true);
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            byte[] bytes = body.toString().getBytes("UTF-8");
+            c.getOutputStream().write(bytes);
+            c.getOutputStream().flush();
+            int code = c.getResponseCode();
+            return code >= 200 && code < 300;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     private JSONObject fetchReleaseControlMap(String appId) {
@@ -218,7 +316,7 @@ public class UpdateManager {
             while ((line = br.readLine()) != null) sb.append(line);
             br.close();
 
-            boolean isTester = isTestAccount();
+            boolean isTester = refreshIsTestAccountSync();
             JSONObject ctrlMap = fetchReleaseControlMap(target.id);
             JSONArray arr = new JSONArray(sb.toString());
             for (int i = 0; i < arr.length(); i++) {

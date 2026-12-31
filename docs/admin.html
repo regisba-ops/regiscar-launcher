@@ -294,6 +294,7 @@
             <option value="all">Todas as contas</option>
             <option value="online">Somente online agora</option>
             <option value="admins">Somente administradores</option>
+            <option value="testers">Somente Beta Testers</option>
           </select>
           <button class="btn sm amber" onclick="exportCsv()">⬇ Exportar CSV</button>
         </div>
@@ -424,6 +425,8 @@
     let isSuperAdmin = false;
     let allUsersObj = {};
     let adminsMap = {};
+    let testersMap = {};
+    let betaFeedbackCache = {};
     let communityRadarsObj = {};
     let radarMap = null;
     let radarMarkersLayer = null;
@@ -524,6 +527,11 @@
         renderUsers();
       }, () => {});
 
+      fbDb.ref('testers').on('value', snap => {
+        testersMap = snap.val() || {};
+        renderUsers();
+      }, () => {});
+
       fbDb.ref('users').on('value', snap => {
         document.getElementById('permAlert').style.display = 'none';
         allUsersObj = snap.val() || {};
@@ -574,11 +582,13 @@
       if (!box) return;
       box.innerHTML = '<p class="muted">Carregando versões de ' + repo + '...</p>';
       try {
-        const [ctrlSnap, ghRes] = await Promise.all([
+        const [ctrlSnap, fbSnap, ghRes] = await Promise.all([
           fbDb.ref('release_control/' + appId).once('value'),
+          fbDb.ref('beta_feedback/' + appId).once('value'),
           fetch('https://api.github.com/repos/' + repo + '/releases?per_page=20')
         ]);
         releaseControlCache[appId] = ctrlSnap.val() || {};
+        betaFeedbackCache[appId] = fbSnap.val() || {};
         const rels = await ghRes.json();
         if (!Array.isArray(rels) || !rels.length) {
           box.innerHTML = '<p class="muted">Nenhuma versão encontrada para este app.</p>';
@@ -593,18 +603,72 @@
     function renderAdminReleasesList(appId, rels) {
       const box = document.getElementById('releasesControlList');
       const ctrlMap = releaseControlCache[appId] || {};
+      const fbMap = betaFeedbackCache[appId] || {};
       let html = '';
       rels.forEach(r => {
         if (r.draft) return;
         const tag = String(r.tag_name || '').trim();
+        const tagNoV = tag.replace(/^v/i, '');
         const safeTag = tag.replace(/[./]/g, '_');
         const c = ctrlMap[safeTag] || {};
         const disabled = !!c.disabled;
         const betaOnly = (!!r.prerelease || !!c.betaOnly) && !c.forcePublic;
         const dateStr = r.published_at ? new Date(r.published_at).toLocaleString('pt-BR') : '—';
-        let statusBadge = '<span class="badge on">✅ Liberada p/ Todos</span>';
+        let statusBadge = '<span class="badge on">✅ Produção (Liberada p/ Todos)</span>';
         if (disabled) statusBadge = '<span class="badge" style="background:rgba(255,92,108,.2);color:var(--red);">⛔ Desativada p/ Usuários</span>';
-        else if (betaOnly) statusBadge = '<span class="badge adm">🧪 Somente Teste (regisba2026)</span>';
+        else if (betaOnly) statusBadge = '<span class="badge adm">🧪 Beta (Somente Testers)</span>';
+
+        // Find users currently running this version (for launcher)
+        const installedUsers = [];
+        if (appId === 'launcher') {
+          Object.keys(allUsersObj || {}).forEach(uid => {
+            const u = allUsersObj[uid] || {};
+            const prof = u.profile || {};
+            const vehs = u.vehicles || {};
+            Object.keys(vehs).forEach(vid => {
+              const v = vehs[vid] || {};
+              const av = String(v.appVersion || '').replace(/^v/i, '').trim();
+              if (av && av === tagNoV) {
+                const carNm = (v.vehicle && (v.vehicle.model || v.vehicle.garageCarName)) || 'Central';
+                installedUsers.push((prof.name || prof.email || uid) + ' (' + carNm + ')');
+              }
+            });
+          });
+        }
+
+        // Tester approvals & rejections for this version
+        const votesObj = fbMap[safeTag] || {};
+        const approvedList = [];
+        const rejectedList = [];
+        Object.keys(votesObj).forEach(k => {
+          const v = votesObj[k];
+          if (!v) return;
+          const who = (v.name || v.email || k) + (v.email && v.name ? ' (' + v.email + ')' : '');
+          if (v.status === 'approved') {
+            approvedList.push(who);
+          } else if (v.status === 'rejected') {
+            rejectedList.push({ who: who, reason: v.reason || 'Sem motivo informado' });
+          }
+        });
+
+        let qaHtml = '<div style="margin-top:10px; padding:10px 12px; border-radius:10px; background:var(--bg2); border:1px solid var(--stroke); font-size:12px;">';
+        if (appId === 'launcher') {
+          qaHtml += '<div><b>📱 Instalada em (' + installedUsers.length + '):</b> <span class="muted">'
+            + (installedUsers.length ? esc(installedUsers.join(' • ')) : 'Nenhuma central reportou esta versão ainda') + '</span></div>';
+        }
+        qaHtml += '<div style="margin-top:5px;"><b style="color:var(--green);">✅ Aprovada por Testers (' + approvedList.length + '):</b> '
+          + '<span class="muted">' + (approvedList.length ? esc(approvedList.join(' • ')) : 'Nenhuma aprovação ainda') + '</span></div>';
+        qaHtml += '<div style="margin-top:5px;"><b style="color:var(--red);">❌ Reprovada por Testers (' + rejectedList.length + '):</b> ';
+        if (!rejectedList.length) {
+          qaHtml += '<span class="muted">Nenhuma reprovação</span></div>';
+        } else {
+          qaHtml += '</div>';
+          rejectedList.forEach(rj => {
+            qaHtml += '<div style="margin-top:4px; padding:6px 9px; border-radius:8px; background:rgba(255,92,108,.12); border:1px solid rgba(255,92,108,.35); color:#ffb3bc;">'
+              + '<b>' + esc(rj.who) + ':</b> ' + esc(rj.reason) + '</div>';
+          });
+        }
+        qaHtml += '</div>';
 
         html += '<div class="user-card" style="margin-bottom:10px; padding:13px;">'
           + '<div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">'
@@ -615,9 +679,9 @@
               ? '<button class="btn sm primary" onclick="setReleaseStatus(\'' + appId + '\',\'' + safeTag + '\',false,false,true)">✅ Reativar p/ Todos</button>'
               : '<button class="btn sm danger" onclick="setReleaseStatus(\'' + appId + '\',\'' + safeTag + '\',true,false,false)">⛔ Desativar p/ Usuários</button>')
           + (betaOnly
-              ? '<button class="btn sm primary" onclick="setReleaseStatus(\'' + appId + '\',\'' + safeTag + '\',false,false,true)">🚀 Liberar p/ Todos</button>'
-              : '<button class="btn sm amber" onclick="setReleaseStatus(\'' + appId + '\',\'' + safeTag + '\',false,true,false)">🧪 Só Teste (regisba2026)</button>')
-          + '</div></div></div>';
+              ? '<button class="btn sm primary" onclick="setReleaseStatus(\'' + appId + '\',\'' + safeTag + '\',false,false,true)">🚀 Aprovar Beta → Liberar p/ Todos</button>'
+              : '<button class="btn sm amber" onclick="setReleaseStatus(\'' + appId + '\',\'' + safeTag + '\',false,true,false)">🧪 Restringir só a Testers</button>')
+          + '</div></div>' + qaHtml + '</div>';
       });
       box.innerHTML = html || '<p class="muted">Nenhuma release publicada.</p>';
     }
@@ -924,8 +988,10 @@
         let userHasOnline = false;
 
         const userEmailLow = (prof.email || '').trim().toLowerCase();
+        const emailKey = userEmailLow.replace(/[.#$\[\]\/]/g, '_');
         const isTargetSuper = (userEmailLow === SUPER_ADMIN_EMAIL);
         const isTargetAdmin = isTargetSuper || !!adminsMap[uid];
+        const isTargetTester = (userEmailLow === 'regisba2026@gmail.com') || !!testersMap[emailKey] || !!testersMap[uid];
 
         vIds.forEach(vid => {
           totalVehicles++;
@@ -937,6 +1003,7 @@
 
         if (statusFilter === 'online' && !userHasOnline) return;
         if (statusFilter === 'admins' && !isTargetAdmin) return;
+        if (statusFilter === 'testers' && !isTargetTester) return;
 
         // Text search across user & all vehicles
         const blob = [
@@ -979,16 +1046,24 @@
         let roleBadge = '';
         if (isTargetSuper) roleBadge = '<span class="badge adm">👑 SUPER ADMIN</span>';
         else if (isTargetAdmin) roleBadge = '<span class="badge adm">🛡 ADMIN</span>';
+        if (isTargetTester) roleBadge += ' <span class="badge ver">🧪 TESTER</span>';
 
+        const safeUid = esc(uid).replace(/'/g, "\\'");
+        const safeEm = esc(prof.email || '').replace(/'/g, "\\'");
+        const safeNm = esc(prof.name || '').replace(/'/g, "\\'");
         let adminActionBtn = '';
         if (isSuperAdmin && !isTargetSuper) {
-          const safeUid = esc(uid).replace(/'/g, "\\'");
-          const safeEm = esc(prof.email || '').replace(/'/g, "\\'");
-          const safeNm = esc(prof.name || '').replace(/'/g, "\\'");
           if (isTargetAdmin) {
-            adminActionBtn = '<button class="btn sm danger" onclick="toggleUserAdmin(\'' + safeUid + '\',\'' + safeEm + '\',\'' + safeNm + '\',false)">✕ Remover Admin</button>';
+            adminActionBtn += '<button class="btn sm danger" onclick="toggleUserAdmin(\'' + safeUid + '\',\'' + safeEm + '\',\'' + safeNm + '\',false)">✕ Remover Admin</button>';
           } else {
-            adminActionBtn = '<button class="btn sm amber" onclick="toggleUserAdmin(\'' + safeUid + '\',\'' + safeEm + '\',\'' + safeNm + '\',true)">🛡 Tornar Admin</button>';
+            adminActionBtn += '<button class="btn sm amber" onclick="toggleUserAdmin(\'' + safeUid + '\',\'' + safeEm + '\',\'' + safeNm + '\',true)">🛡 Tornar Admin</button>';
+          }
+        }
+        if (userEmailLow && userEmailLow !== 'regisba2026@gmail.com') {
+          if (isTargetTester) {
+            adminActionBtn += ' <button class="btn sm danger" onclick="toggleUserTester(\'' + safeUid + '\',\'' + safeEm + '\',\'' + safeNm + '\',false)">✕ Remover Tester</button>';
+          } else {
+            adminActionBtn += ' <button class="btn sm primary" onclick="toggleUserTester(\'' + safeUid + '\',\'' + safeEm + '\',\'' + safeNm + '\',true)">🧪 Tornar Tester</button>';
           }
         }
 
@@ -1016,6 +1091,28 @@
       document.getElementById('usersList').innerHTML = cards.length
         ? cards.join('')
         : '<div class="card"><p class="muted">Nenhuma conta encontrada para o filtro atual.</p></div>';
+    }
+
+    async function toggleUserTester(uid, email, name, makeTester) {
+      const em = String(email || '').trim().toLowerCase();
+      if (!em) { alert('Usuário sem e-mail cadastrado.'); return; }
+      const emailKey = em.replace(/[.#$\[\]\/]/g, '_');
+      try {
+        if (makeTester) {
+          await fbDb.ref('testers/' + emailKey).set({
+            uid: uid || '',
+            email: em,
+            name: name || '',
+            grantedBy: (fbAuth.currentUser && fbAuth.currentUser.email) || SUPER_ADMIN_EMAIL,
+            grantedAt: Date.now()
+          });
+        } else {
+          await fbDb.ref('testers/' + emailKey).remove();
+          if (uid) await fbDb.ref('testers/' + uid).remove().catch(() => {});
+        }
+      } catch (e) {
+        alert('Erro ao atualizar perfil Tester: ' + (e.message || e));
+      }
     }
 
     function exportCsv() {
