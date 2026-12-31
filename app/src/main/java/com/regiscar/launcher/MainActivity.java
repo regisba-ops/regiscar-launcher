@@ -1881,8 +1881,8 @@ public class MainActivity extends Activity {
         final boolean isPort = ScreenOrientationHelper.isPortrait(this);
         final int cyan = Color.parseColor("#00E5FF");
         final int green = Color.parseColor("#2EE59D");
-        final int glassBg = Color.parseColor("#B0061B38");
-        final int glassStroke = Color.parseColor("#6600D4FF");
+        final int glassBg = Color.parseColor("#66051833");
+        final int glassStroke = Color.parseColor("#7700D4FF");
 
         FrameLayout homeFrame = new FrameLayout(this);
         homeFrame.setLayoutParams(new ViewGroup.LayoutParams(
@@ -2274,20 +2274,21 @@ public class MainActivity extends Activity {
         centerCol.addView(srcRow);
         bodyRow.addView(centerCol);
 
-        // RIGHT COLUMN: Compact Pioneer OEL Glass Equalizer Card (matching reference size & oceanic palette) + Golfinho Badge
+        // RIGHT COLUMN: Compact Pioneer OEL Glass Equalizer Card (leaving bottom-right clear for the HD Golfinho 1999 emblem!)
         LinearLayout rightCol = new LinearLayout(this);
         rightCol.setOrientation(LinearLayout.VERTICAL);
-        rightCol.setGravity(Gravity.CENTER_VERTICAL);
+        rightCol.setGravity(isPort ? Gravity.CENTER_VERTICAL : Gravity.TOP);
         rightCol.setLayoutParams(isPort
-                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220))
-                : new LinearLayout.LayoutParams(dp(316), ViewGroup.LayoutParams.MATCH_PARENT));
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(190))
+                : new LinearLayout.LayoutParams(dp(330), ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout eqCard = new LinearLayout(this);
         eqCard.setOrientation(LinearLayout.VERTICAL);
         eqCard.setPadding(dp(14), dp(12), dp(14), dp(12));
         eqCard.setBackground(makeRounded(glassBg, glassStroke, 18, 1));
         LinearLayout.LayoutParams ecLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, isPort ? dp(165) : dp(270));
+                ViewGroup.LayoutParams.MATCH_PARENT, isPort ? dp(170) : dp(295));
+        if (!isPort) ecLp.topMargin = dp(34);
         eqCard.setLayoutParams(ecLp);
 
         LinearLayout eqTop = new LinearLayout(this);
@@ -2396,28 +2397,19 @@ public class MainActivity extends Activity {
         eqCard.addView(eqBot);
         rightCol.addView(eqCard);
 
-        // Bottom Dolphin 1999 Classic Emblem Pill
-        LinearLayout emblem = new LinearLayout(this);
-        emblem.setOrientation(LinearLayout.HORIZONTAL);
-        emblem.setGravity(Gravity.CENTER);
-        emblem.setPadding(dp(12), dp(8), dp(12), dp(8));
-        emblem.setBackground(makeRounded(glassBg, glassStroke, 18, 1));
-        LinearLayout.LayoutParams emLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
-        emLp.topMargin = dp(10);
-        emblem.setLayoutParams(emLp);
-        TextView tvEmb = new TextView(this);
-        tvEmb.setText("🐬  GOLFINHO • CLÁSSICO 1999");
-        tvEmb.setTextColor(Color.parseColor("#CBE8FF"));
-        tvEmb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tvEmb.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        emblem.addView(tvEmb);
-        emblem.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, PioneerEqActivity.class));
-            }
-        });
-        rightCol.addView(emblem);
+        // Transparent tap zone over the HD backdrop's built-in "GOLFINHO CLÁSSICO 1999" emblem
+        if (!isPort) {
+            View emblemHit = new View(this);
+            LinearLayout.LayoutParams emLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+            emblemHit.setLayoutParams(emLp);
+            emblemHit.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    startActivity(new Intent(MainActivity.this, PioneerEqActivity.class));
+                }
+            });
+            rightCol.addView(emblemHit);
+        }
         bodyRow.addView(rightCol);
         rootLayout.addView(bodyRow);
         homeFrame.addView(rootLayout);
