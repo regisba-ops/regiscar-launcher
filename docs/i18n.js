@@ -245,7 +245,18 @@
 
     var trimmed = ptText.trim();
     if (!trimmed) return ptText;
-    if (EXACT[trimmed]) {
+    var norm = trimmed.replace(/\s+/g, ' ');
+    var extDict = window.RC_I18N_DICT || null;
+    if (extDict && extDict[norm] && extDict[norm][idx]) {
+      return ptText.replace(trimmed, extDict[norm][idx]);
+    }
+    if (extDict && extDict[trimmed] && extDict[trimmed][idx]) {
+      return ptText.replace(trimmed, extDict[trimmed][idx]);
+    }
+    if (EXACT[norm] && EXACT[norm][idx]) {
+      return ptText.replace(trimmed, EXACT[norm][idx]);
+    }
+    if (EXACT[trimmed] && EXACT[trimmed][idx]) {
       return ptText.replace(trimmed, EXACT[trimmed][idx]);
     }
     var out = ptText;

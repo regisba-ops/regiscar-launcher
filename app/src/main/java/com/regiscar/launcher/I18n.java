@@ -10,11 +10,17 @@ import android.widget.TextView;
 
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
+
+import org.json.JSONArray;
 
 /**
  * Global Multi-Language Engine for REGISCAR Launcher & Ecosystem.
@@ -47,6 +53,7 @@ public class I18n {
     };
 
     private static volatile String cachedLang = null;
+    private static volatile boolean rawDictLoaded = false;
 
     // Exact phrase dictionary: Portuguese (normalized) -> [en, es, zh, ru]
     private static final Map<String, String[]> EXACT = new HashMap<String, String[]>();
@@ -291,16 +298,52 @@ public class I18n {
         return -1; // PT
     }
 
+    private static synchronized void ensureRawDictLoaded(Context ctx) {
+        if (rawDictLoaded || ctx == null) return;
+        rawDictLoaded = true;
+        try {
+            InputStream is = ctx.getApplicationContext().getResources().openRawResource(R.raw.i18n_dict);
+            BufferedReader br = new BufferedReader(new InputStreamReader(is, "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+            br.close();
+            JSONObject obj = new JSONObject(sb.toString());
+            Iterator<String> it = obj.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                JSONArray arr = obj.optJSONArray(k);
+                if (arr != null && arr.length() >= 4) {
+                    String[] vals = new String[]{
+                            arr.optString(0, k),
+                            arr.optString(1, k),
+                            arr.optString(2, k),
+                            arr.optString(3, k)
+                    };
+                    if (!EXACT.containsKey(k)) {
+                        EXACT.put(k, vals);
+                    }
+                    String trimmed = k.trim();
+                    if (!EXACT.containsKey(trimmed)) {
+                        EXACT.put(trimmed, vals);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
     /** Translates a Portuguese UI string to the active language. */
     public static String t(Context ctx, String ptText) {
         if (ptText == null || ptText.isEmpty()) return ptText;
         String lang = getLanguage(ctx);
         int idx = langIdx(lang);
         if (idx < 0) return ptText;
+        ensureRawDictLoaded(ctx);
 
         String trimmed = ptText.trim();
-        String[] exact = EXACT.get(trimmed);
-        if (exact != null && idx < exact.length) {
+        String[] exact = EXACT.get(ptText);
+        if (exact == null) exact = EXACT.get(trimmed);
+        if (exact != null && idx < exact.length && exact[idx] != null && !exact[idx].isEmpty()) {
             return exact[idx];
         }
         // Fallback: replace known dynamic fragments

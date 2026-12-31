@@ -2984,6 +2984,7 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { openAllAppsDrawer(); }
         });
         dockRow.addView(allBtn);
+        I18n.applyToViewTree(this, dockRow);
         if (fontStyleManager != null) {
             fontStyleManager.applyToTree(dockRow, palette != null && palette.isLight);
         }
@@ -3186,6 +3187,8 @@ public class MainActivity extends Activity {
                 }
             });
             leftActionRow.addView(btnMaps);
+            I18n.applyToViewTree(this, leftContentFrame);
+            I18n.applyToViewTree(this, leftActionRow);
             return;
         }
 
