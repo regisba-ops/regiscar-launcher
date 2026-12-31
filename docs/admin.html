@@ -283,6 +283,7 @@
       <div class="admin-tabs">
         <button class="admin-tab-btn active" onclick="openAdminTab('users', this)">👥 Contas &amp; Veículos</button>
         <button class="admin-tab-btn" onclick="openAdminTab('radars', this)">🚨 Mapa de Radares Colaborativos (<span id="tabRadarCount">0</span>)</button>
+        <button class="admin-tab-btn" onclick="openAdminTab('releases', this)">📦 Versões &amp; Controle</button>
       </div>
 
       <!-- ABA 1: CONTAS & VEÍCULOS -->
@@ -339,6 +340,29 @@
           <div id="radarsModList">
             <p class="muted">Carregando radares colaborativos...</p>
           </div>
+        </div>
+      </div>
+
+      <!-- ABA 3: CONTROLE DE VERSÕES & LIBERAÇÃO (KILL-SWITCH / TESTE BETA) -->
+      <div id="pane-releases" class="admin-pane">
+        <div class="card">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+            <div>
+              <h2 style="font-size:17px; color:var(--accent);">📦 Controle de Versões dos 5 Apps REGISCAR</h2>
+              <p class="muted" style="font-size:12px;">Versões em <b>Teste Beta (Pre-release)</b> aparecem automaticamente somente para <b>regisba2026@gmail.com</b>. Após testar na bancada e no carro, clique em <b>🚀 Liberar p/ Todos</b> aqui mesmo — ou clique em <b>⛔ Desativar p/ Usuários</b> caso alguma versão apresente problema.</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <select id="releaseAppSelect" onchange="loadAdminReleases()" style="padding:8px 12px; border-radius:10px; border:1px solid var(--stroke); background:var(--bg2); color:var(--txt); font-weight:700;">
+                <option value="launcher">REGISCAR Launcher</option>
+                <option value="radio">RegisCar Rádio</option>
+                <option value="player">RegisCar Player</option>
+                <option value="cam360">RegisCar 360°</option>
+                <option value="fone">RegisCar Fone</option>
+              </select>
+              <button class="btn sm primary" onclick="loadAdminReleases()">↻ Atualizar Lista</button>
+            </div>
+          </div>
+          <div id="releasesControlList"><p class="muted">Carregando releases...</p></div>
         </div>
       </div>
     </section>
@@ -529,6 +553,87 @@
           renderRadarsModeration();
           fitAllRadarsOnMap();
         }, 120);
+      } else if (tab === 'releases') {
+        loadAdminReleases();
+      }
+    }
+
+    const RELEASE_REPOS = {
+      launcher: 'regisba-ops/regiscar-launcher',
+      radio: 'regisba-ops/k4811-radio',
+      player: 'regisba-ops/regiscar-player',
+      cam360: 'regisba-ops/regiscar-360',
+      fone: 'regisba-ops/regiscar-fone'
+    };
+    let releaseControlCache = {};
+
+    async function loadAdminReleases() {
+      const appId = (document.getElementById('releaseAppSelect') || {}).value || 'launcher';
+      const repo = RELEASE_REPOS[appId] || RELEASE_REPOS.launcher;
+      const box = document.getElementById('releasesControlList');
+      if (!box) return;
+      box.innerHTML = '<p class="muted">Carregando versões de ' + repo + '...</p>';
+      try {
+        const [ctrlSnap, ghRes] = await Promise.all([
+          fbDb.ref('release_control/' + appId).once('value'),
+          fetch('https://api.github.com/repos/' + repo + '/releases?per_page=20')
+        ]);
+        releaseControlCache[appId] = ctrlSnap.val() || {};
+        const rels = await ghRes.json();
+        if (!Array.isArray(rels) || !rels.length) {
+          box.innerHTML = '<p class="muted">Nenhuma versão encontrada para este app.</p>';
+          return;
+        }
+        renderAdminReleasesList(appId, rels);
+      } catch (e) {
+        box.innerHTML = '<p class="muted" style="color:var(--red);">Erro ao carregar versões: ' + (e.message || e) + '</p>';
+      }
+    }
+
+    function renderAdminReleasesList(appId, rels) {
+      const box = document.getElementById('releasesControlList');
+      const ctrlMap = releaseControlCache[appId] || {};
+      let html = '';
+      rels.forEach(r => {
+        if (r.draft) return;
+        const tag = String(r.tag_name || '').trim();
+        const safeTag = tag.replace(/[./]/g, '_');
+        const c = ctrlMap[safeTag] || {};
+        const disabled = !!c.disabled;
+        const betaOnly = (!!r.prerelease || !!c.betaOnly) && !c.forcePublic;
+        const dateStr = r.published_at ? new Date(r.published_at).toLocaleString('pt-BR') : '—';
+        let statusBadge = '<span class="badge on">✅ Liberada p/ Todos</span>';
+        if (disabled) statusBadge = '<span class="badge" style="background:rgba(255,92,108,.2);color:var(--red);">⛔ Desativada p/ Usuários</span>';
+        else if (betaOnly) statusBadge = '<span class="badge adm">🧪 Somente Teste (regisba2026)</span>';
+
+        html += '<div class="user-card" style="margin-bottom:10px; padding:13px;">'
+          + '<div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">'
+          + '<div><strong style="font-size:15px; color:var(--txt);">' + esc(tag) + '</strong> ' + statusBadge
+          + '<div class="muted" style="font-size:12px; margin-top:3px;">' + esc(r.name || tag) + ' • ' + esc(dateStr) + '</div></div>'
+          + '<div style="display:flex; gap:7px; flex-wrap:wrap;">'
+          + (disabled
+              ? '<button class="btn sm primary" onclick="setReleaseStatus(\'' + appId + '\',\'' + safeTag + '\',false,false,true)">✅ Reativar p/ Todos</button>'
+              : '<button class="btn sm danger" onclick="setReleaseStatus(\'' + appId + '\',\'' + safeTag + '\',true,false,false)">⛔ Desativar p/ Usuários</button>')
+          + (betaOnly
+              ? '<button class="btn sm primary" onclick="setReleaseStatus(\'' + appId + '\',\'' + safeTag + '\',false,false,true)">🚀 Liberar p/ Todos</button>'
+              : '<button class="btn sm amber" onclick="setReleaseStatus(\'' + appId + '\',\'' + safeTag + '\',false,true,false)">🧪 Só Teste (regisba2026)</button>')
+          + '</div></div></div>';
+      });
+      box.innerHTML = html || '<p class="muted">Nenhuma release publicada.</p>';
+    }
+
+    async function setReleaseStatus(appId, safeTag, disabled, betaOnly, forcePublic) {
+      try {
+        await fbDb.ref('release_control/' + appId + '/' + safeTag).set({
+          disabled: !!disabled,
+          betaOnly: !!betaOnly,
+          forcePublic: !!forcePublic,
+          updatedBy: (fbAuth.currentUser && fbAuth.currentUser.email) || 'admin',
+          updatedAt: Date.now()
+        });
+        loadAdminReleases();
+      } catch (e) {
+        alert('Erro ao salvar controle de versão no Firebase: ' + (e.message || e));
       }
     }
 

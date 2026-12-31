@@ -1542,23 +1542,26 @@ public class MainActivity extends Activity {
             remoteAudioTitle = radioTitle;
             remoteAudioSub = radioSub;
             if (tvAudioPermHint != null) tvAudioPermHint.setVisibility(View.GONE);
-            if (btnAudioPlayPause != null) btnAudioPlayPause.setVisibility(View.GONE);
+            if (btnAudioPlayPause != null && !SkinConfig.isPioneerDolphin(this)) btnAudioPlayPause.setVisibility(View.GONE);
             if (btnAudioCenter != null) btnAudioCenter.setText("Abrir Rádio");
+            if (tvDolphinSourcePill != null) tvDolphinSourcePill.setText("📻 " + (am ? "AM " : "FM ") + radioTitle + "  ●");
 
             syncHomeRadioFavoritesIfNeeded(am, freqDisp);
 
-            String logoKey = (am ? "AM_" : "FM_") + freqDisp;
-            Bitmap bmp = loadRadioLogoCached(logoKey);
-            if (bmp != null) {
-                ivRadioLogo.setImageBitmap(bmp);
-                ivRadioLogo.setVisibility(View.VISIBLE);
-                tvRadioPlaceholder.setVisibility(View.GONE);
-                syncAudioEqualizerOverlayInfo(radioTitle, radioSub, true, true);
-                return;
+            if (ivRadioLogo != null && tvRadioPlaceholder != null) {
+                String logoKey = (am ? "AM_" : "FM_") + freqDisp;
+                Bitmap bmp = loadRadioLogoCached(logoKey);
+                if (bmp != null) {
+                    ivRadioLogo.setImageBitmap(bmp);
+                    ivRadioLogo.setVisibility(View.VISIBLE);
+                    tvRadioPlaceholder.setVisibility(View.GONE);
+                    syncAudioEqualizerOverlayInfo(radioTitle, radioSub, true, true);
+                    return;
+                }
+                ivRadioLogo.setVisibility(View.GONE);
+                tvRadioPlaceholder.setText(freqDisp + "\n" + (am ? "AM" : "FM"));
+                tvRadioPlaceholder.setVisibility(View.VISIBLE);
             }
-            ivRadioLogo.setVisibility(View.GONE);
-            tvRadioPlaceholder.setText(freqDisp + "\n" + (am ? "AM" : "FM"));
-            tvRadioPlaceholder.setVisibility(View.VISIBLE);
             syncAudioEqualizerOverlayInfo(radioTitle, radioSub, true, true);
             return;
         }
@@ -1600,21 +1603,24 @@ public class MainActivity extends Activity {
                 remoteAudioSub = "Pronto para tocar MP3/USB";
             }
 
-            Bitmap art = getRegisCarPlayerArtwork();
-            if (art != null) {
-                ivRadioLogo.setImageBitmap(art);
-                ivRadioLogo.setVisibility(View.VISIBLE);
-                tvRadioPlaceholder.setVisibility(View.GONE);
-            } else {
-                Drawable appIcon = appRegistry.getAppIcon("com.regiscar.player");
-                if (appIcon != null) {
-                    ivRadioLogo.setImageDrawable(appIcon);
+            if (tvDolphinSourcePill != null) tvDolphinSourcePill.setText("🎵 MP3 • RegisCar Player  ●");
+            if (ivRadioLogo != null && tvRadioPlaceholder != null) {
+                Bitmap art = getRegisCarPlayerArtwork();
+                if (art != null) {
+                    ivRadioLogo.setImageBitmap(art);
                     ivRadioLogo.setVisibility(View.VISIBLE);
                     tvRadioPlaceholder.setVisibility(View.GONE);
                 } else {
-                    ivRadioLogo.setVisibility(View.GONE);
-                    tvRadioPlaceholder.setText("MP3");
-                    tvRadioPlaceholder.setVisibility(View.VISIBLE);
+                    Drawable appIcon = appRegistry.getAppIcon("com.regiscar.player");
+                    if (appIcon != null) {
+                        ivRadioLogo.setImageDrawable(appIcon);
+                        ivRadioLogo.setVisibility(View.VISIBLE);
+                        tvRadioPlaceholder.setVisibility(View.GONE);
+                    } else {
+                        ivRadioLogo.setVisibility(View.GONE);
+                        tvRadioPlaceholder.setText("MP3");
+                        tvRadioPlaceholder.setVisibility(View.VISIBLE);
+                    }
                 }
             }
             syncAudioEqualizerOverlayInfo(remoteAudioTitle, remoteAudioSub, rpPlaying, false);
@@ -1659,20 +1665,23 @@ public class MainActivity extends Activity {
             tvAudioPermHint.setVisibility(needPerm ? View.VISIBLE : View.GONE);
         }
 
-        if (np.artwork != null) {
-            ivRadioLogo.setImageBitmap(np.artwork);
-            ivRadioLogo.setVisibility(View.VISIBLE);
-            tvRadioPlaceholder.setVisibility(View.GONE);
-        } else {
-            Drawable appIcon = !TextUtils.isEmpty(pkg) ? appRegistry.getAppIcon(pkg) : null;
-            if (appIcon != null) {
-                ivRadioLogo.setImageDrawable(appIcon);
+        if (tvDolphinSourcePill != null) tvDolphinSourcePill.setText("🎵 " + friendly + "  ●");
+        if (ivRadioLogo != null && tvRadioPlaceholder != null) {
+            if (np.artwork != null) {
+                ivRadioLogo.setImageBitmap(np.artwork);
                 ivRadioLogo.setVisibility(View.VISIBLE);
                 tvRadioPlaceholder.setVisibility(View.GONE);
             } else {
-                ivRadioLogo.setVisibility(View.GONE);
-                tvRadioPlaceholder.setText(friendly);
-                tvRadioPlaceholder.setVisibility(View.VISIBLE);
+                Drawable appIcon = !TextUtils.isEmpty(pkg) ? appRegistry.getAppIcon(pkg) : null;
+                if (appIcon != null) {
+                    ivRadioLogo.setImageDrawable(appIcon);
+                    ivRadioLogo.setVisibility(View.VISIBLE);
+                    tvRadioPlaceholder.setVisibility(View.GONE);
+                } else {
+                    ivRadioLogo.setVisibility(View.GONE);
+                    tvRadioPlaceholder.setText(friendly);
+                    tvRadioPlaceholder.setVisibility(View.VISIBLE);
+                }
             }
         }
         syncAudioEqualizerOverlayInfo(remoteAudioTitle, remoteAudioSub, np.isPlaying, false);
@@ -2246,21 +2255,20 @@ public class MainActivity extends Activity {
         centerCol.addView(srcRow);
         bodyRow.addView(centerCol);
 
-        // RIGHT COLUMN: OEL Glass Equalizer Card + Volume + Golfinho 1999 Badge
+        // RIGHT COLUMN: Compact Pioneer OEL Glass Equalizer Card (matching reference size & oceanic palette) + Golfinho Badge
         LinearLayout rightCol = new LinearLayout(this);
         rightCol.setOrientation(LinearLayout.VERTICAL);
         rightCol.setGravity(Gravity.CENTER_VERTICAL);
         rightCol.setLayoutParams(isPort
                 ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220))
-                : new LinearLayout.LayoutParams(dp(340), ViewGroup.LayoutParams.MATCH_PARENT));
+                : new LinearLayout.LayoutParams(dp(316), ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout eqCard = new LinearLayout(this);
         eqCard.setOrientation(LinearLayout.VERTICAL);
         eqCard.setPadding(dp(14), dp(12), dp(14), dp(12));
         eqCard.setBackground(makeRounded(glassBg, glassStroke, 18, 1));
         LinearLayout.LayoutParams ecLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        ecLp.topMargin = dp(10);
+                ViewGroup.LayoutParams.MATCH_PARENT, isPort ? dp(165) : dp(270));
         eqCard.setLayoutParams(ecLp);
 
         LinearLayout eqTop = new LinearLayout(this);
@@ -2283,6 +2291,7 @@ public class MainActivity extends Activity {
         eqCard.addView(eqTop);
 
         audioEqualizerView = new AudioEqualizerView(this);
+        audioEqualizerView.setOceanPalette(true);
         LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         avLp.topMargin = dp(8);
         avLp.bottomMargin = dp(4);
@@ -2468,8 +2477,14 @@ public class MainActivity extends Activity {
         palette = themeConfig.getCurrent();
         lastAppliedSkin = SkinConfig.getActiveSkin(this);
         if (SkinConfig.SKIN_PIONEER_DOLPHIN.equals(lastAppliedSkin)) {
-            buildPioneerDolphinDashboard();
-            return;
+            try {
+                buildPioneerDolphinDashboard();
+                return;
+            } catch (Throwable t) {
+                SkinConfig.setActiveSkin(this, SkinConfig.SKIN_CLASSIC);
+                lastAppliedSkin = SkinConfig.SKIN_CLASSIC;
+                Toast.makeText(this, "Skin restaurada para Clássica por segurança.", Toast.LENGTH_SHORT).show();
+            }
         }
 
         final boolean isPort = ScreenOrientationHelper.isPortrait(this);

@@ -103,6 +103,41 @@ public class AudioEqualizerView extends View {
         return Color.rgb(r, g, bl);
     }
 
+    public void setOceanPalette(boolean ocean) {
+        int[] stops = ocean
+                ? new int[]{
+                        Color.parseColor("#0D47A1"),
+                        Color.parseColor("#0288D1"),
+                        Color.parseColor("#00D4FF"),
+                        Color.parseColor("#00E5FF"),
+                        Color.parseColor("#2EE59D"),
+                        Color.parseColor("#00D4FF"),
+                        Color.parseColor("#0288D1"),
+                        Color.parseColor("#0D47A1")
+                }
+                : new int[]{
+                        Color.parseColor("#D500F9"),
+                        Color.parseColor("#651FFF"),
+                        Color.parseColor("#2979FF"),
+                        Color.parseColor("#00E5FF"),
+                        Color.parseColor("#00E676"),
+                        Color.parseColor("#76FF03"),
+                        Color.parseColor("#FFEA00"),
+                        Color.parseColor("#FF9100"),
+                        Color.parseColor("#FF1744")
+                };
+        for (int i = 0; i < NUM_BARS; i++) {
+            float t = (float) i / (NUM_BARS - 1);
+            float scaled = t * (stops.length - 1);
+            int idx = Math.min(stops.length - 2, (int) scaled);
+            float frac = scaled - idx;
+            int col = lerpColor(stops[idx], stops[idx + 1], frac);
+            barColors[i] = col;
+            barGlowColors[i] = Color.argb(135, Color.red(col), Color.green(col), Color.blue(col));
+        }
+        invalidate();
+    }
+
     public void setAudioState(boolean isPlaying, boolean isMuted, boolean isHardwareRadio) {
         this.activePlaying = isPlaying;
         this.muted = isMuted;

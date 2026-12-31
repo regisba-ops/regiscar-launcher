@@ -79,6 +79,46 @@ public class UpdateManager {
         public long apkSizeBytes;
         public int compareToInstalled; // >0 newer (or app not installed), 0 same, <0 older
         public boolean targetNotInstalled;
+        public boolean isBetaOnly;
+    }
+
+    public static final String TEST_EMAIL = "regisba2026@gmail.com";
+    public static final String ADMIN_EMAIL = "regisba@gmail.com";
+    private static final String FIREBASE_RTDB = "https://regiscar-e09c4-default-rtdb.firebaseio.com";
+
+    public boolean isTestAccount() {
+        try {
+            RegisCarCloudManager.CloudAccount acc = RegisCarCloudManager.getInstance(ctx).getAccount();
+            if (acc != null && acc.userEmail != null) {
+                String em = acc.userEmail.trim().toLowerCase(Locale.US);
+                return TEST_EMAIL.equals(em) || ADMIN_EMAIL.equals(em);
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private JSONObject fetchReleaseControlMap(String appId) {
+        HttpURLConnection c = null;
+        try {
+            URL u = new URL(FIREBASE_RTDB + "/release_control/" + appId + ".json");
+            c = (HttpURLConnection) u.openConnection();
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(6000);
+            if (c.getResponseCode() == 200) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+                String raw = sb.toString().trim();
+                if (raw.startsWith("{")) return new JSONObject(raw);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (c != null) c.disconnect();
+        }
+        return null;
     }
 
     public interface DownloadProgressListener {
@@ -178,15 +218,37 @@ public class UpdateManager {
             while ((line = br.readLine()) != null) sb.append(line);
             br.close();
 
+            boolean isTester = isTestAccount();
+            JSONObject ctrlMap = fetchReleaseControlMap(target.id);
             JSONArray arr = new JSONArray(sb.toString());
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject obj = arr.getJSONObject(i);
                 if (obj.optBoolean("draft", false)) continue;
 
+                boolean ghPre = obj.optBoolean("prerelease", false);
+                String tag = obj.optString("tag_name", "").trim();
+                String safeTag = tag.replace(".", "_").replace("/", "_");
+                JSONObject ctrl = (ctrlMap != null) ? ctrlMap.optJSONObject(safeTag) : null;
+                boolean adminDisabled = (ctrl != null && ctrl.optBoolean("disabled", false));
+                boolean adminBetaOnly = (ctrl != null && ctrl.optBoolean("betaOnly", false));
+                boolean adminForcePublic = (ctrl != null && ctrl.optBoolean("forcePublic", false));
+
+                // Non-test users NEVER see disabled releases or beta/prerelease test builds!
+                if (!isTester) {
+                    if (adminDisabled) continue;
+                    if ((ghPre || adminBetaOnly) && !adminForcePublic) continue;
+                }
+
                 ReleaseInfo info = new ReleaseInfo();
-                info.tagName = obj.optString("tag_name", "").trim();
+                info.tagName = tag;
+                info.isBetaOnly = ghPre || adminBetaOnly;
                 info.title = obj.optString("name", "").trim();
                 if (info.title.isEmpty()) info.title = target.displayName + " " + info.tagName;
+                if (isTester && adminDisabled) {
+                    info.title = "[⛔ DESATIVADA P/ USUÁRIOS] " + info.title;
+                } else if (isTester && info.isBetaOnly && !adminForcePublic) {
+                    info.title = "[🧪 TESTE BETA] " + info.title;
+                }
                 info.body = obj.optString("body", "").trim();
                 info.publishedDate = formatIsoDate(obj.optString("published_at", ""));
 
