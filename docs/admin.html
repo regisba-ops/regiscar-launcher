@@ -582,19 +582,26 @@
       if (!box) return;
       box.innerHTML = '<p class="muted">Carregando versões de ' + repo + '...</p>';
       try {
+        let permWarn = '';
         const [ctrlSnap, fbSnap, ghRes] = await Promise.all([
-          fbDb.ref('release_control/' + appId).once('value'),
-          fbDb.ref('beta_feedback/' + appId).once('value'),
+          fbDb.ref('release_control/' + appId).once('value').catch(err => { permWarn = err && err.message ? err.message : 'permission_denied'; return null; }),
+          fbDb.ref('beta_feedback/' + appId).once('value').catch(() => null),
           fetch('https://api.github.com/repos/' + repo + '/releases?per_page=20')
         ]);
-        releaseControlCache[appId] = ctrlSnap.val() || {};
-        betaFeedbackCache[appId] = fbSnap.val() || {};
+        releaseControlCache[appId] = (ctrlSnap && ctrlSnap.val()) ? ctrlSnap.val() : {};
+        betaFeedbackCache[appId] = (fbSnap && fbSnap.val()) ? fbSnap.val() : {};
         const rels = await ghRes.json();
         if (!Array.isArray(rels) || !rels.length) {
           box.innerHTML = '<p class="muted">Nenhuma versão encontrada para este app.</p>';
           return;
         }
         renderAdminReleasesList(appId, rels);
+        if (permWarn) {
+          box.insertAdjacentHTML('afterbegin',
+            '<div style="background:rgba(255,183,77,.14);border:1px solid var(--amber);border-radius:12px;padding:12px;margin-bottom:12px;font-size:12px;color:#ffd28a;">'
+            + '⚠ <b>Atualize as Regras do Firebase Realtime Database</b> para liberar leitura/escrita em <code>release_control</code>, <code>testers</code> e <code>beta_feedback</code>. As versões do GitHub abaixo já foram carregadas!'
+            + '</div>');
+        }
       } catch (e) {
         box.innerHTML = '<p class="muted" style="color:var(--red);">Erro ao carregar versões: ' + (e.message || e) + '</p>';
       }
