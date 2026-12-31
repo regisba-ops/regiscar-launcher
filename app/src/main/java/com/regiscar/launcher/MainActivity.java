@@ -1790,6 +1790,21 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String getInstalledShortVersion() {
+        try {
+            String vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (vn != null && !vn.trim().isEmpty()) {
+                String clean = vn.trim();
+                String[] parts = clean.split("\\.");
+                if (parts.length >= 2) {
+                    return parts[0] + "." + parts[1];
+                }
+                return clean;
+            }
+        } catch (Exception ignored) {}
+        return "4.12";
+    }
+
     // ---- BUILD DASHBOARD UI ----
     private void buildDashboard() {
         releaseNavWebView();
@@ -1812,7 +1827,8 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView brand = new TextView(this);
-        brand.setText(isDriveSafe ? "REGISCAR 4.0" : "REGISCAR");
+        String verShort = getInstalledShortVersion();
+        brand.setText("REGISCAR " + verShort);
         brand.setTextColor(palette.accent);
         brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, isDriveSafe ? 19 : 17);
         brand.setTypeface(null, Typeface.BOLD);

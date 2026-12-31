@@ -2464,7 +2464,7 @@ public class ConfigActivity extends Activity {
         brLp.topMargin = dp(8);
         btnRow.setLayoutParams(brLp);
 
-        Button bPick = makeBtn("Escolher ELM327", palette.btnBg, palette.textPrimary);
+        Button bPick = makeBtn("🔍 Buscar ELM327 (BT)", palette.btnBg, palette.accent);
         bPick.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         bPick.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         bPick.setOnClickListener(new View.OnClickListener() {
@@ -2648,7 +2648,8 @@ public class ConfigActivity extends Activity {
         if (tvObdStatus == null || d == null) return;
         String savedName = obd2Manager.getSavedDeviceName();
         String savedInfo = savedName.isEmpty() ? "Nenhum adaptador selecionado" : ("Adaptador: " + savedName);
-        tvObdStatus.setText("Status: " + d.statusText + "   |   " + savedInfo);
+        String diag = (d.diagText != null && !d.diagText.isEmpty() && d.connected) ? ("  •  " + d.diagText) : "";
+        tvObdStatus.setText("Status: " + d.statusText + "   |   " + savedInfo + diag);
         tvObdStatus.setTextColor(d.connected ? Color.parseColor("#2EE59D") : palette.textSecondary);
 
         Locale br = new Locale("pt", "BR");
@@ -2718,39 +2719,173 @@ public class ConfigActivity extends Activity {
     }
 
     private void openObdDevicePickerDialog() {
-        final List<Obd2Manager.PairedDeviceInfo> devs = obd2Manager.listPairedBluetoothDevices();
-        if (devs.isEmpty()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Nenhum Bluetooth Pareado")
-                    .setMessage("Pareie primeiro seu adaptador ELM327 / OBDII nas configurações de Bluetooth da central (PIN geralmente 1234 ou 0000) e tente novamente.")
-                    .setPositiveButton("Abrir Bluetooth", new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface d, int w) {
-                            try { startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)); }
-                            catch (Exception ignored) {}
+        final int onAcc = palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14");
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(14), dp(12), dp(14), dp(12));
+        root.setBackgroundColor(palette.bg);
+
+        final TextView tvScanStatus = new TextView(this);
+        tvScanStatus.setText("Iniciando busca de dispositivos Bluetooth próximos...");
+        tvScanStatus.setTextColor(palette.accent);
+        tvScanStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvScanStatus.setTypeface(null, Typeface.BOLD);
+        tvScanStatus.setPadding(0, 0, 0, dp(8));
+        root.addView(tvScanStatus);
+
+        LinearLayout toolsRow = new LinearLayout(this);
+        toolsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        trLp.bottomMargin = dp(10);
+        toolsRow.setLayoutParams(trLp);
+
+        final Button bRescan = makeBtn("🔄 Buscar Agora", palette.accent, onAcc);
+        bRescan.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        bRescan.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        toolsRow.addView(bRescan);
+
+        Button bManualMac = makeBtn("⌨ MAC Manual", palette.btnBg, palette.textPrimary);
+        bManualMac.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams mmLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        mmLp.leftMargin = dp(6);
+        bManualMac.setLayoutParams(mmLp);
+        toolsRow.addView(bManualMac);
+
+        Button bSysBt = makeBtn("⚙ BT Central", palette.btnBg, palette.accent2);
+        bSysBt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        sbLp.leftMargin = dp(6);
+        bSysBt.setLayoutParams(sbLp);
+        toolsRow.addView(bSysBt);
+        root.addView(toolsRow);
+
+        ScrollView sv = new ScrollView(this);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(290)));
+        final LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(listBox);
+        root.addView(sv);
+
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("🔍 Buscar & Conectar OBD2 (Bluetooth)")
+                .setView(root)
+                .setNegativeButton("Fechar", null)
+                .create();
+
+        final Obd2Manager.ScanListener scanCb = new Obd2Manager.ScanListener() {
+            @Override
+            public void onScanDeviceListChanged(final List<Obd2Manager.PairedDeviceInfo> devices, boolean scanning, String statusMsg) {
+                tvScanStatus.setText((scanning ? "📡 " : "✓ ") + statusMsg);
+                bRescan.setText(scanning ? "⏳ Buscando..." : "🔄 Buscar Agora");
+                listBox.removeAllViews();
+                if (devices == null || devices.isEmpty()) {
+                    TextView empty = new TextView(ConfigActivity.this);
+                    empty.setText("Nenhum dispositivo encontrado ainda.\nVerifique se o ELM327 está plugado na porta OBD2 do carro com a ignição ligada e toque em 'Buscar Agora' ou 'BT Central'.");
+                    empty.setTextColor(palette.textSecondary);
+                    empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                    empty.setPadding(dp(8), dp(12), dp(8), dp(12));
+                    listBox.addView(empty);
+                    return;
+                }
+                for (final Obd2Manager.PairedDeviceInfo di : devices) {
+                    LinearLayout item = new LinearLayout(ConfigActivity.this);
+                    item.setOrientation(LinearLayout.HORIZONTAL);
+                    item.setGravity(Gravity.CENTER_VERTICAL);
+                    item.setPadding(dp(12), dp(10), dp(12), dp(10));
+                    int stroke = di.looksLikeObd ? Color.parseColor("#2EE59D") : palette.cardStroke;
+                    item.setBackground(makeRounded(palette.cardBg, stroke, 12, di.looksLikeObd ? 2 : 1));
+                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    ilp.bottomMargin = dp(7);
+                    item.setLayoutParams(ilp);
+
+                    LinearLayout infoCol = new LinearLayout(ConfigActivity.this);
+                    infoCol.setOrientation(LinearLayout.VERTICAL);
+                    infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    TextView t1 = new TextView(ConfigActivity.this);
+                    t1.setText((di.looksLikeObd ? "🚗 " : "📶 ") + di.name);
+                    t1.setTextColor(di.looksLikeObd ? Color.parseColor("#2EE59D") : palette.textPrimary);
+                    t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                    t1.setTypeface(null, Typeface.BOLD);
+                    infoCol.addView(t1);
+
+                    String meta = di.address + (di.isPaired ? "  •  Pareado" : "  •  Novo (tocar para parear)");
+                    if (di.rssi != 0) meta += "  •  " + di.rssi + " dBm";
+                    if (di.looksLikeObd) meta += "  •  OBD2";
+                    TextView t2 = new TextView(ConfigActivity.this);
+                    t2.setText(meta);
+                    t2.setTextColor(palette.textSecondary);
+                    t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                    infoCol.addView(t2);
+                    item.addView(infoCol);
+
+                    TextView pill = new TextView(ConfigActivity.this);
+                    pill.setText(di.isPaired ? "Conectar" : "Parear");
+                    pill.setTextColor(di.looksLikeObd ? Color.parseColor("#06101A") : palette.accent);
+                    pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                    pill.setTypeface(null, Typeface.BOLD);
+                    pill.setPadding(dp(12), dp(7), dp(12), dp(7));
+                    pill.setBackground(makeRounded(di.looksLikeObd ? Color.parseColor("#2EE59D") : palette.btnBg, stroke, 10, 1));
+                    item.addView(pill);
+
+                    item.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            obd2Manager.stopBluetoothScan();
+                            dlg.dismiss();
+                            Toast.makeText(ConfigActivity.this,
+                                    (di.isPaired ? "Conectando a " : "Pareando e conectando a ") + di.name + "...",
+                                    Toast.LENGTH_SHORT).show();
+                            obd2Manager.pairAndConnectDevice(di.name, di.address);
+                            selectTab(TAB_OBD2);
                         }
-                    })
-                    .setNegativeButton("Fechar", null)
-                    .show();
-            return;
-        }
-        String[] labels = new String[devs.size()];
-        for (int i = 0; i < devs.size(); i++) {
-            Obd2Manager.PairedDeviceInfo di = devs.get(i);
-            labels[i] = (di.looksLikeObd ? "★ " : "") + di.name + "  (" + di.address + ")";
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("Escolher Adaptador OBD2 (ELM327)")
-                .setItems(labels, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        Obd2Manager.PairedDeviceInfo chosen = devs.get(which);
-                        obd2Manager.setSavedDevice(chosen.name, chosen.address);
-                        Toast.makeText(ConfigActivity.this, "Selecionado: " + chosen.name + ". Conectando...", Toast.LENGTH_SHORT).show();
-                        obd2Manager.connectSavedDevice();
-                        selectTab(TAB_OBD2);
-                    }
-                })
-                .setNegativeButton("Cancelar", null)
-                .show();
+                    });
+                    listBox.addView(item);
+                }
+            }
+        };
+
+        bRescan.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                obd2Manager.startBluetoothScan(scanCb);
+            }
+        });
+        bSysBt.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)); }
+                catch (Exception ignored) {}
+            }
+        });
+        bManualMac.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final EditText et = makeInput("Ex: 00:1D:A5:68:98:8B");
+                et.setText(obd2Manager.getSavedDeviceMac());
+                new AlertDialog.Builder(ConfigActivity.this)
+                        .setTitle("Conectar OBD2 por Endereço MAC")
+                        .setView(et)
+                        .setPositiveButton("Conectar", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d2, int w2) {
+                                String mac = et.getText().toString().trim().toUpperCase(Locale.US);
+                                if (mac.length() >= 11) {
+                                    obd2Manager.stopBluetoothScan();
+                                    dlg.dismiss();
+                                    obd2Manager.pairAndConnectDevice("OBD2 (" + mac + ")", mac);
+                                    selectTab(TAB_OBD2);
+                                }
+                            }
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            }
+        });
+
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface dialog) {
+                obd2Manager.stopBluetoothScan();
+            }
+        });
+        dlg.show();
+        obd2Manager.startBluetoothScan(scanCb);
     }
 
     // =========================================================================

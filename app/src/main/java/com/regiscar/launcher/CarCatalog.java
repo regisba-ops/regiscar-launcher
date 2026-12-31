@@ -186,6 +186,14 @@ public class CarCatalog {
                 null
         ));
         list.add(new CarModel(
+                "toyota_corolla_xei_2013_prata",
+                "Toyota Corolla XEi 2013 Prata",
+                "Sedan Médio • 10ª Geração (E140) • Prata Metálico",
+                R.drawable.car_top27_toyota_corolla,
+                null,
+                "prata"
+        ));
+        list.add(new CarModel(
                 "top01_fiat_strada",
                 "#1 Fiat Strada — Vermelho",
                 "Top 2026 Brasil • Picape • Vermelho Montecarlo",

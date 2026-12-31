@@ -3,8 +3,14 @@ package com.regiscar.launcher;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -30,6 +36,7 @@ public class Obd2Manager {
         public boolean connected = false;
         public boolean demoMode = false;
         public String statusText = "Desconectado";
+        public String diagText = "";
         public int rpm = 0;
         public int speedKmh = 0;
         public int coolantTempC = 0;
@@ -45,6 +52,12 @@ public class Obd2Manager {
         public String name;
         public String address;
         public boolean looksLikeObd;
+        public boolean isPaired = true;
+        public int rssi = 0;
+    }
+
+    public interface ScanListener {
+        void onScanDeviceListChanged(List<PairedDeviceInfo> devices, boolean scanning, String statusMsg);
     }
 
     public interface Listener {
@@ -89,8 +102,65 @@ public class Obd2Manager {
 
     private final Context ctx;
     private final SharedPreferences prefs;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final List<Listener> listeners = new ArrayList<Listener>();
     private final ObdData data = new ObdData();
+
+    private final Map<String, PairedDeviceInfo> scannedMap = new HashMap<String, PairedDeviceInfo>();
+    private ScanListener scanListener = null;
+    private boolean scanReceiverRegistered = false;
+    private boolean isScanningBt = false;
+    private String pendingPairMac = "";
+    private String pendingPairName = "";
+
+    private final BroadcastReceiver btScanReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String act = intent.getAction();
+            if (BluetoothDevice.ACTION_FOUND.equals(act)) {
+                BluetoothDevice dev = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                if (dev == null || dev.getAddress() == null) return;
+                short rssi = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, (short) 0);
+                addOrUpdateScannedDevice(dev, rssi);
+                notifyScanListener("Buscando dispositivos Bluetooth próximos...");
+            } else if (BluetoothAdapter.ACTION_DISCOVERY_FINISHED.equals(act)) {
+                isScanningBt = false;
+                notifyScanListener("Busca concluída (" + scannedMap.size() + " dispositivos encontrados)");
+            } else if (BluetoothDevice.ACTION_PAIRING_REQUEST.equals(act)) {
+                BluetoothDevice dev = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                if (dev != null && dev.getAddress() != null
+                        && dev.getAddress().equalsIgnoreCase(pendingPairMac)) {
+                    try {
+                        dev.setPin("1234".getBytes("UTF-8"));
+                    } catch (Throwable ignored) {}
+                }
+            } else if (BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(act)) {
+                BluetoothDevice dev = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                if (dev != null && dev.getAddress() != null) {
+                    addOrUpdateScannedDevice(dev, 0);
+                    int state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE);
+                    if (dev.getAddress().equalsIgnoreCase(pendingPairMac)) {
+                        if (state == BluetoothDevice.BOND_BONDED) {
+                            String n = !pendingPairName.isEmpty() ? pendingPairName : (dev.getName() != null ? dev.getName() : dev.getAddress());
+                            String m = dev.getAddress();
+                            pendingPairMac = "";
+                            pendingPairName = "";
+                            setSavedDevice(n, m);
+                            connectSavedDevice();
+                            notifyScanListener("Pareado com sucesso! Conectando ao OBD2...");
+                        } else if (state == BluetoothDevice.BOND_NONE) {
+                            pendingPairMac = "";
+                            pendingPairName = "";
+                            data.statusText = "Pareamento recusado — tente PIN 1234 ou 0000 no Bluetooth da central";
+                            notifyListeners();
+                            notifyScanListener("Pareamento não concluído. Tente pelo Bluetooth da central.");
+                        }
+                    }
+                }
+            }
+        }
+    };
 
     private BluetoothSocket socket;
     private InputStream inStream;
@@ -143,6 +213,159 @@ public class Obd2Manager {
         prefs.edit().putString(KEY_NAME, name != null ? name : "").putString(KEY_MAC, mac != null ? mac : "").apply();
     }
 
+    public static boolean looksLikeObdName(String name) {
+        if (name == null) return false;
+        String low = name.toLowerCase(Locale.US);
+        return low.contains("obd") || low.contains("elm") || low.contains("v-link")
+                || low.contains("vgate") || low.contains("konnwei") || low.contains("carista")
+                || low.contains("viecar") || low.contains("veepeak") || low.contains("bafx")
+                || low.contains("ancel") || low.contains("foxwell") || low.contains("scan")
+                || low.contains("ecu") || low.contains("canbus");
+    }
+
+    private void addOrUpdateScannedDevice(BluetoothDevice d, int rssi) {
+        if (d == null || d.getAddress() == null) return;
+        String addr = d.getAddress().toUpperCase(Locale.US);
+        PairedDeviceInfo info = scannedMap.get(addr);
+        if (info == null) {
+            info = new PairedDeviceInfo();
+            info.address = addr;
+            scannedMap.put(addr, info);
+        }
+        String nm = null;
+        try { nm = d.getName(); } catch (Exception ignored) {}
+        if (nm != null && !nm.trim().isEmpty()) {
+            info.name = nm.trim();
+        } else if (info.name == null || info.name.isEmpty()) {
+            info.name = addr;
+        }
+        info.looksLikeObd = looksLikeObdName(info.name);
+        try { info.isPaired = (d.getBondState() == BluetoothDevice.BOND_BONDED); } catch (Exception ignored) {}
+        if (rssi != 0) info.rssi = rssi;
+    }
+
+    private List<PairedDeviceInfo> buildSortedScannedList() {
+        List<PairedDeviceInfo> out = new ArrayList<PairedDeviceInfo>(scannedMap.values());
+        Collections.sort(out, new Comparator<PairedDeviceInfo>() {
+            @Override public int compare(PairedDeviceInfo a, PairedDeviceInfo b) {
+                if (a.looksLikeObd != b.looksLikeObd) return a.looksLikeObd ? -1 : 1;
+                if (a.isPaired != b.isPaired) return a.isPaired ? -1 : 1;
+                if (a.rssi != 0 && b.rssi != 0 && a.rssi != b.rssi) return Integer.compare(b.rssi, a.rssi);
+                return a.name.compareToIgnoreCase(b.name);
+            }
+        });
+        return out;
+    }
+
+    private void notifyScanListener(final String msg) {
+        final ScanListener l = scanListener;
+        if (l == null) return;
+        final List<PairedDeviceInfo> list = buildSortedScannedList();
+        final boolean scanning = isScanningBt;
+        mainHandler.post(new Runnable() {
+            @Override public void run() {
+                try { l.onScanDeviceListChanged(list, scanning, msg); } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    public void startBluetoothScan(ScanListener listener) {
+        this.scanListener = listener;
+        scannedMap.clear();
+        try {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter == null) {
+                isScanningBt = false;
+                notifyScanListener("Bluetooth não encontrado neste dispositivo.");
+                return;
+            }
+            if (!adapter.isEnabled()) {
+                try { adapter.enable(); } catch (Exception ignored) {}
+            }
+            // Seed with already paired devices first
+            Set<BluetoothDevice> bonded = adapter.getBondedDevices();
+            if (bonded != null) {
+                for (BluetoothDevice d : bonded) addOrUpdateScannedDevice(d, 0);
+            }
+            if (!scanReceiverRegistered) {
+                IntentFilter f = new IntentFilter();
+                f.addAction(BluetoothDevice.ACTION_FOUND);
+                f.addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED);
+                f.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+                f.addAction(BluetoothDevice.ACTION_PAIRING_REQUEST);
+                ctx.registerReceiver(btScanReceiver, f);
+                scanReceiverRegistered = true;
+            }
+            try { if (adapter.isDiscovering()) adapter.cancelDiscovery(); } catch (Exception ignored) {}
+            isScanningBt = adapter.startDiscovery();
+            notifyScanListener(isScanningBt
+                    ? "Buscando adaptadores OBD2 / Bluetooth próximos..."
+                    : "Mostrando dispositivos pareados (ativa Bluetooth para descobrir novos)");
+        } catch (Throwable t) {
+            isScanningBt = false;
+            notifyScanListener("Exibindo dispositivos pareados (" + t.getMessage() + ")");
+        }
+    }
+
+    public void stopBluetoothScan() {
+        scanListener = null;
+        isScanningBt = false;
+        try {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter != null && adapter.isDiscovering()) adapter.cancelDiscovery();
+        } catch (Exception ignored) {}
+        if (scanReceiverRegistered) {
+            try { ctx.unregisterReceiver(btScanReceiver); } catch (Exception ignored) {}
+            scanReceiverRegistered = false;
+        }
+    }
+
+    public void pairAndConnectDevice(String name, String mac) {
+        if (mac == null || mac.trim().isEmpty()) return;
+        String cleanMac = mac.trim().toUpperCase(Locale.US);
+        String cleanName = (name == null || name.trim().isEmpty()) ? cleanMac : name.trim();
+        setSavedDevice(cleanName, cleanMac);
+        try {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter == null) {
+                connectSavedDevice();
+                return;
+            }
+            try { if (adapter.isDiscovering()) adapter.cancelDiscovery(); } catch (Exception ignored) {}
+            BluetoothDevice dev = adapter.getRemoteDevice(cleanMac);
+            if (dev.getBondState() == BluetoothDevice.BOND_BONDED) {
+                connectSavedDevice();
+            } else {
+                pendingPairMac = cleanMac;
+                pendingPairName = cleanName;
+                if (!scanReceiverRegistered) {
+                    IntentFilter f = new IntentFilter();
+                    f.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+                    f.addAction(BluetoothDevice.ACTION_PAIRING_REQUEST);
+                    ctx.registerReceiver(btScanReceiver, f);
+                    scanReceiverRegistered = true;
+                }
+                data.statusText = "Pareando com " + cleanName + " (PIN padrão 1234 ou 0000)...";
+                notifyListeners();
+                boolean startedBond = false;
+                if (Build.VERSION.SDK_INT >= 19) {
+                    startedBond = dev.createBond();
+                } else {
+                    try {
+                        Method m = dev.getClass().getMethod("createBond");
+                        startedBond = Boolean.TRUE.equals(m.invoke(dev));
+                    } catch (Exception ignored) {}
+                }
+                if (!startedBond) {
+                    // Try direct insecure RFCOMM even without bond (many ELM327 work directly!)
+                    connectSavedDevice();
+                }
+            }
+        } catch (Throwable t) {
+            connectSavedDevice();
+        }
+    }
+
     public List<PairedDeviceInfo> listPairedBluetoothDevices() {
         List<PairedDeviceInfo> out = new ArrayList<PairedDeviceInfo>();
         try {
@@ -154,10 +377,8 @@ public class Obd2Manager {
                     PairedDeviceInfo info = new PairedDeviceInfo();
                     info.name = d.getName() != null ? d.getName() : d.getAddress();
                     info.address = d.getAddress();
-                    String low = info.name.toLowerCase(Locale.US);
-                    info.looksLikeObd = low.contains("obd") || low.contains("elm") || low.contains("v-link")
-                            || low.contains("vgate") || low.contains("konnwei") || low.contains("carista")
-                            || low.contains("viecar") || low.contains("ecu");
+                    info.looksLikeObd = looksLikeObdName(info.name);
+                    info.isPaired = true;
                     out.add(info);
                 }
             }
@@ -275,9 +496,18 @@ public class Obd2Manager {
             try { adapter.cancelDiscovery(); } catch (Exception ignored) {}
 
             BluetoothDevice dev = adapter.getRemoteDevice(mac);
-            socket = openBestSppSocket(dev);
+            socket = null;
+            for (int attempt = 1; attempt <= 2 && running && socket == null; attempt++) {
+                data.statusText = "Conectando a " + name + " (tentativa " + attempt + "/2)...";
+                notifyListeners();
+                try { adapter.cancelDiscovery(); } catch (Exception ignored) {}
+                socket = openBestSppSocket(dev);
+                if (socket == null && attempt < 2 && running) {
+                    try { Thread.sleep(850); } catch (InterruptedException ignored) { break; }
+                }
+            }
             if (socket == null) {
-                data.statusText = "Não foi possível conectar a " + name + " (verifique se está plugado/ignição ligada)";
+                data.statusText = "Não foi possível conectar a " + name + " (verifique ignição ligada e pareamento BT)";
                 data.connected = false;
                 notifyListeners();
                 running = false;
@@ -289,16 +519,28 @@ public class Obd2Manager {
             data.statusText = "Inicializando ELM327 (" + name + ")...";
             notifyListeners();
 
-            // Standard ELM327 AT init sequence
+            // Standard ELM327 AT init sequence + chip identification + protocol fallback
             sendAtCommand("ATZ", 1800);
-            sendAtCommand("ATE0", 800);
-            sendAtCommand("ATL0", 800);
-            sendAtCommand("ATS0", 800);
-            sendAtCommand("ATH0", 800);
+            String chipId = sendAtCommand("ATI", 800).replace("\r", " ").replace("\n", " ").trim();
+            sendAtCommand("ATE0", 700);
+            sendAtCommand("ATL0", 700);
+            sendAtCommand("ATS0", 700);
+            sendAtCommand("ATH0", 700);
             sendAtCommand("ATSP0", 1200);
+            String probe = sendAtCommand("0100", 2500);
+            if (probe.toUpperCase(Locale.US).contains("UNABLE") || probe.toUpperCase(Locale.US).contains("ERROR")) {
+                // Fallback to CAN 11-bit 500k (most 2008+ cars) then ISO 9141-2 (2004-2008 cars like Honda Fit 2007!)
+                sendAtCommand("ATSP6", 1000);
+                String p6 = sendAtCommand("0100", 2000);
+                if (p6.toUpperCase(Locale.US).contains("UNABLE") || p6.toUpperCase(Locale.US).contains("ERROR")) {
+                    sendAtCommand("ATSP3", 1000);
+                    sendAtCommand("0100", 2000);
+                }
+            }
 
             data.connected = true;
             data.demoMode = false;
+            data.diagText = (chipId.isEmpty() ? "ELM327" : chipId) + (data.diagText.isEmpty() ? "" : (" • " + data.diagText));
             data.statusText = "Conectado • " + name;
             notifyListeners();
 
@@ -370,23 +612,42 @@ public class Obd2Manager {
     }
 
     private BluetoothSocket openBestSppSocket(BluetoothDevice dev) {
-        // 1. Standard secure SPP
-        try {
-            BluetoothSocket s = dev.createRfcommSocketToServiceRecord(SPP_UUID);
-            s.connect();
-            return s;
-        } catch (Exception ignored) {}
-        // 2. Insecure SPP (many ELM327 v1.5/v2.1 adapters)
+        // 1. Insecure SPP first (fastest & most reliable on ELM327 v1.5/v2.1 + K4811 head units)
         try {
             BluetoothSocket s = dev.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
             s.connect();
+            data.diagText = "Insecure SPP";
             return s;
         } catch (Exception ignored) {}
-        // 3. Reflection RFCOMM channel 1 fallback (head units with custom BT stacks)
+        // 2. Standard secure SPP
+        try {
+            BluetoothSocket s = dev.createRfcommSocketToServiceRecord(SPP_UUID);
+            s.connect();
+            data.diagText = "Secure SPP";
+            return s;
+        } catch (Exception ignored) {}
+        // 3. Reflection Insecure RFCOMM channel 1
+        try {
+            Method m = dev.getClass().getMethod("createInsecureRfcommSocket", int.class);
+            BluetoothSocket s = (BluetoothSocket) m.invoke(dev, 1);
+            s.connect();
+            data.diagText = "RFCOMM Insecure ch1";
+            return s;
+        } catch (Exception ignored) {}
+        // 4. Reflection RFCOMM channel 1
         try {
             Method m = dev.getClass().getMethod("createRfcommSocket", int.class);
             BluetoothSocket s = (BluetoothSocket) m.invoke(dev, 1);
             s.connect();
+            data.diagText = "RFCOMM ch1";
+            return s;
+        } catch (Exception ignored) {}
+        // 5. Reflection RFCOMM channel 2 (some v2.1 clones)
+        try {
+            Method m = dev.getClass().getMethod("createRfcommSocket", int.class);
+            BluetoothSocket s = (BluetoothSocket) m.invoke(dev, 2);
+            s.connect();
+            data.diagText = "RFCOMM ch2";
             return s;
         } catch (Exception ignored) {}
         return null;
