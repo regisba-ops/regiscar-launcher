@@ -236,6 +236,8 @@ public class MainActivity extends Activity {
     private TurnSignalCameraOverlayView homeTurnCamOverlay;
     private WebView navWebView;
     private TextView tvSpeedValue, tvSpeedUnit, tvCarNameBadge, tvNavSpeedBadge;
+    private LinearLayout navTurnBanner;
+    private TextView tvNavTurnTitle, tvNavTurnSub;
     private SpeedometerView speedoView;
     private CarRoadView carRoadView;
     private Bitmap currentCarBitmap;
@@ -289,6 +291,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             updateClock();
+            updateNavTurnBanner();
             mediaTickCounter++;
             if (mediaTickCounter % 2 == 0) {
                 updateCenterAudioWidget();
@@ -1387,6 +1390,25 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private void updateNavTurnBanner() {
+        if (navTurnBanner == null || tvNavTurnTitle == null || tvNavTurnSub == null) return;
+        MediaMonitorService.NavState ns = MediaMonitorService.getActiveNavigation();
+        if (ns == null || (TextUtils.isEmpty(ns.title) && TextUtils.isEmpty(ns.subtitle))) {
+            navTurnBanner.setVisibility(View.GONE);
+            return;
+        }
+        String hdr = "🧭 " + ns.appName + (TextUtils.isEmpty(ns.title) ? "" : (" • " + ns.title));
+        tvNavTurnTitle.setText(hdr);
+        if (!TextUtils.isEmpty(ns.subtitle)) {
+            tvNavTurnSub.setText(ns.subtitle);
+            tvNavTurnSub.setVisibility(View.VISIBLE);
+        } else {
+            tvNavTurnSub.setVisibility(View.GONE);
+        }
+        navTurnBanner.setVisibility(View.VISIBLE);
+        navTurnBanner.bringToFront();
     }
 
     private void updateClock() {
@@ -3050,6 +3072,9 @@ public class MainActivity extends Activity {
         tvCarNameBadge = null;
         tvObdHomePill = null;
         tvNavSpeedBadge = null;
+        navTurnBanner = null;
+        tvNavTurnTitle = null;
+        tvNavTurnSub = null;
 
         String mode = mediaSlots.getLeftMode();
 
@@ -3203,6 +3228,41 @@ public class MainActivity extends Activity {
         tvNavSpeedBadge = new TextView(this);
         tvNavSpeedBadge.setText(curSpeedKmh + " km/h");
         if (hideSpeedo) tvNavSpeedBadge.setVisibility(View.GONE);
+
+        // Live Turn-by-Turn Navigation Banner (reads active Waze / Google Maps route notification!)
+        navTurnBanner = new LinearLayout(this);
+        navTurnBanner.setOrientation(LinearLayout.VERTICAL);
+        navTurnBanner.setPadding(dp(10), dp(7), dp(10), dp(7));
+        navTurnBanner.setBackground(makeRounded(Color.parseColor("#E60B2E26"), Color.parseColor("#2EE59D"), 12, 2));
+        FrameLayout.LayoutParams ntLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        ntLp.setMargins(dp(8), dp(8), dp(8), 0);
+        navTurnBanner.setLayoutParams(ntLp);
+        navTurnBanner.setVisibility(View.GONE);
+        navTurnBanner.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                MediaMonitorService.NavState ns = MediaMonitorService.getActiveNavigation();
+                String targetPkg = (ns != null && !TextUtils.isEmpty(ns.packageName))
+                        ? ns.packageName : (isWaze ? "com.waze" : "com.google.android.apps.maps");
+                appRegistry.launchPackage(targetPkg, "com.waze");
+            }
+        });
+        tvNavTurnTitle = new TextView(this);
+        tvNavTurnTitle.setTextColor(Color.WHITE);
+        tvNavTurnTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvNavTurnTitle.setTypeface(null, Typeface.BOLD);
+        tvNavTurnTitle.setSingleLine(true);
+        tvNavTurnTitle.setEllipsize(TextUtils.TruncateAt.END);
+        navTurnBanner.addView(tvNavTurnTitle);
+
+        tvNavTurnSub = new TextView(this);
+        tvNavTurnSub.setTextColor(Color.parseColor("#A7F3D0"));
+        tvNavTurnSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvNavTurnSub.setSingleLine(true);
+        tvNavTurnSub.setEllipsize(TextUtils.TruncateAt.END);
+        navTurnBanner.addView(tvNavTurnSub);
+        leftContentFrame.addView(navTurnBanner);
+        updateNavTurnBanner();
         tvNavSpeedBadge.setTextColor(palette.accent);
         tvNavSpeedBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tvNavSpeedBadge.setTypeface(null, Typeface.BOLD);

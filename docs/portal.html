@@ -840,37 +840,23 @@
       const provider = new firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
 
-      // iOS (iPhone/iPad Safari & Chrome) blocks cross-origin popup handoff (auth/network-request-failed):
-      // use clean full-page redirect directly on iOS!
-      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-      if (isIOS) {
-        try {
-          await fbAuth.signInWithRedirect(provider);
-          return;
-        } catch (e) {
-          btn.disabled = false;
-          btn.textContent = 'Entrar com Google';
-          showToast('Erro ao redirecionar login Google: ' + (e.message || e.code));
-          return;
-        }
-      }
-
+      // Always try signInWithPopup FIRST — including on iOS (Safari & Chrome iPhone/iPad)!
+      // On iOS 16.1+ with custom domains (regiscar-launcher.com.br -> firebaseapp.com),
+      // signInWithRedirect loses third-party session storage due to WebKit ITP and loops back to login,
+      // whereas signInWithPopup invoked synchronously inside the click handler works reliably!
       try {
         await fbAuth.signInWithPopup(provider);
       } catch (e) {
         const code = (e && e.code) ? e.code : '';
         if (code === 'auth/popup-blocked'
-            || code === 'auth/network-request-failed'
-            || code === 'auth/cancelled-popup-request'
-            || code === 'auth/operation-not-supported-in-this-environment'
-            || code === 'auth/internal-error') {
+            || code === 'auth/operation-not-supported-in-this-environment') {
           try {
             await fbAuth.signInWithRedirect(provider);
             return;
           } catch (e2) {
             showToast('Erro no login Google: ' + (e2.message || e2.code));
           }
-        } else if (code !== 'auth/popup-closed-by-user') {
+        } else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
           showToast('Não foi possível entrar: ' + ((e && e.message) || code));
         }
         btn.disabled = false;

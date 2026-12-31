@@ -1,5 +1,6 @@
 package com.regiscar.launcher;
 
+import android.app.Notification;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -10,15 +11,78 @@ import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 import android.view.KeyEvent;
 
 import java.util.List;
 
 public class MediaMonitorService extends NotificationListenerService {
+
+    public static class NavState {
+        public final String packageName;
+        public final String appName;
+        public final String title;
+        public final String subtitle;
+        public final long updatedMs;
+
+        public NavState(String packageName, String appName, String title, String subtitle, long updatedMs) {
+            this.packageName = packageName == null ? "" : packageName;
+            this.appName = appName == null ? "" : appName;
+            this.title = title == null ? "" : title;
+            this.subtitle = subtitle == null ? "" : subtitle;
+            this.updatedMs = updatedMs;
+        }
+    }
+
+    private static volatile NavState activeNav = null;
+
+    public static NavState getActiveNavigation() {
+        NavState s = activeNav;
+        if (s != null && (System.currentTimeMillis() - s.updatedMs) > 120000L) {
+            return null;
+        }
+        return s;
+    }
+
+    @Override
+    public void onNotificationPosted(StatusBarNotification sbn) {
+        if (sbn == null) return;
+        String pkg = sbn.getPackageName();
+        if (!"com.waze".equals(pkg) && !"com.google.android.apps.maps".equals(pkg)) return;
+        try {
+            Notification n = sbn.getNotification();
+            if (n == null || n.extras == null) return;
+            Bundle ex = n.extras;
+            CharSequence t = ex.getCharSequence(Notification.EXTRA_TITLE);
+            CharSequence tx = ex.getCharSequence(Notification.EXTRA_TEXT);
+            CharSequence sub = ex.getCharSequence(Notification.EXTRA_SUB_TEXT);
+            String titleStr = t != null ? t.toString().trim() : "";
+            String textStr = tx != null ? tx.toString().trim() : "";
+            String subStr = sub != null ? sub.toString().trim() : "";
+            if (titleStr.isEmpty() && textStr.isEmpty()) return;
+            String combinedSub = textStr;
+            if (!subStr.isEmpty() && !combinedSub.contains(subStr)) {
+                combinedSub = combinedSub.isEmpty() ? subStr : (combinedSub + " • " + subStr);
+            }
+            String appLabel = "com.waze".equals(pkg) ? "Waze" : "Google Maps";
+            activeNav = new NavState(pkg, appLabel, titleStr, combinedSub, System.currentTimeMillis());
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onNotificationRemoved(StatusBarNotification sbn) {
+        if (sbn == null) return;
+        String pkg = sbn.getPackageName();
+        NavState cur = activeNav;
+        if (cur != null && cur.packageName.equals(pkg)) {
+            activeNav = null;
+        }
+    }
 
     public static class NowPlaying {
         public String packageName = "";
