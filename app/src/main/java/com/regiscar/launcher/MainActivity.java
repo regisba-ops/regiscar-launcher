@@ -190,6 +190,10 @@ public class MainActivity extends Activity {
     private RegisCarCloudManager cloudManager;
     private boolean lastAppliedDriveSafe = true;
     private String lastAppliedLang = "";
+    private String lastAppliedSkin = "";
+    private PioneerDspEngine pioneerDsp;
+    private TextView tvDolphinPresetPill;
+    private TextView tvDolphinSourcePill;
     private long lastCloudFullSyncMs = 0L;
     private final Runnable cloudPollTicker = new Runnable() {
         @Override public void run() {
@@ -663,6 +667,7 @@ public class MainActivity extends Activity {
         });
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        pioneerDsp = PioneerDspEngine.getInstance(this);
         voiceCommandController = new VoiceCommandController(this, new VoiceCommandController.ActionHost() {
             @Override public void onVoiceOpenRadio(String query) {
                 try {
@@ -783,6 +788,9 @@ public class MainActivity extends Activity {
         if (intent != null && intent.getBooleanExtra("extra_boot_acc_guard", false)) {
             startBootAccGuardWindow(intent.getStringExtra("extra_boot_acc_reason"));
         }
+        if (intent != null && intent.getBooleanExtra("extra_trigger_screen_off", false)) {
+            triggerScreenOff();
+        }
     }
 
     @Override
@@ -801,16 +809,19 @@ public class MainActivity extends Activity {
         String curTopKey = topBarConfig != null ? topBarConfig.getStateSignature() : "";
         boolean curDriveSafe = driveSafeConfig != null && driveSafeConfig.isEnabled();
         String curLang = I18n.getLanguage(this);
+        String curSkin = SkinConfig.getActiveSkin(this);
         if ((themeConfig != null && !curKey.equals(lastAppliedVisualKey))
                 || (fontStyleManager != null && !curFontKey.equals(lastAppliedFontKey))
                 || (topBarConfig != null && !curTopKey.equals(lastAppliedTopBarKey))
                 || (curDriveSafe != lastAppliedDriveSafe)
-                || !curLang.equals(lastAppliedLang)) {
+                || !curLang.equals(lastAppliedLang)
+                || !curSkin.equals(lastAppliedSkin)) {
             lastAppliedVisualKey = curKey;
             lastAppliedFontKey = curFontKey;
             lastAppliedTopBarKey = curTopKey;
             lastAppliedDriveSafe = curDriveSafe;
             lastAppliedLang = curLang;
+            lastAppliedSkin = curSkin;
             buildDashboard();
         } else {
             applySelectedCar();
@@ -855,6 +866,7 @@ public class MainActivity extends Activity {
         refreshValetTopPill();
         syncValetLockOverlay();
         if (turnSignalCamManager != null) turnSignalCamManager.start();
+        FloatingNavBarService.startIfPermitted(this);
     }
 
     @Override
@@ -1805,11 +1817,660 @@ public class MainActivity extends Activity {
         return "4.12";
     }
 
+    private void buildPioneerDolphinDashboard() {
+        // Reset classic-only references cleanly so tickers never touch detached views
+        leftContentFrame = null;
+        leftActionRow = null;
+        leftTabsRow = null;
+        carRoadView = null;
+        speedoView = null;
+        dockRow = null;
+        radioFavLeftCol = null;
+        radioFavRightCol = null;
+        nowPlayingRow = null;
+        audioEqOverlay = null;
+        audioTabsRow = null;
+        ivRadioLogo = null;
+        tvRadioPlaceholder = null;
+        tvAudioPermHint = null;
+        tvWeather = null;
+        tvThemeBtn = null;
+        tvUpdatesBtn = null;
+        tvConfigBtn = null;
+        tvQrBtn = null;
+        tvValetBtn = null;
+        tvCloudTopBtn = null;
+        driverProfilePill = null;
+        tvTripBannerText = null;
+        tvBordoPill = null;
+        tvLeftHeaderTitle = null;
+        tvLeftHeaderBtn = null;
+        tvSpeedValue = null;
+        tvSpeedUnit = null;
+        tvCarNameBadge = null;
+        tvNavSpeedBadge = null;
+        navTurnBanner = null;
+        tvNavTurnTitle = null;
+        tvNavTurnSub = null;
+
+        final boolean isPort = ScreenOrientationHelper.isPortrait(this);
+        final int cyan = Color.parseColor("#00E5FF");
+        final int green = Color.parseColor("#2EE59D");
+        final int glassBg = Color.parseColor("#B0061B38");
+        final int glassStroke = Color.parseColor("#6600D4FF");
+
+        FrameLayout homeFrame = new FrameLayout(this);
+        homeFrame.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        homeFrame.setBackgroundColor(Color.parseColor("#030D1E"));
+
+        // 1. HD Pioneer Dolphin Ocean Background
+        ImageView bgIv = new ImageView(this);
+        bgIv.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        bgIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        bgIv.setImageResource(R.drawable.skin_pioneer_dolphin_bg);
+        homeFrame.addView(bgIv);
+
+        // 2. Main Interactive OEL Layout over the Ocean Backdrop
+        rootLayout = new LinearLayout(this);
+        rootLayout.setOrientation(LinearLayout.VERTICAL);
+        rootLayout.setPadding(dp(16), dp(10), dp(16), dp(10));
+        rootLayout.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // --- TOP OEL HEADER BAR ---
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(58)));
+
+        // Left: Carrozzeria / REGISCAR 5.0 framed brand + MOSFET subtitle
+        LinearLayout brandCol = new LinearLayout(this);
+        brandCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout brandLine = new LinearLayout(this);
+        brandLine.setOrientation(LinearLayout.HORIZONTAL);
+        brandLine.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView tvBoxBrand = new TextView(this);
+        tvBoxBrand.setText("REGISCAR " + getInstalledShortVersion());
+        tvBoxBrand.setTextColor(Color.WHITE);
+        tvBoxBrand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tvBoxBrand.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvBoxBrand.setPadding(dp(10), dp(3), dp(10), dp(3));
+        tvBoxBrand.setBackground(makeRounded(Color.parseColor("#6604142C"), Color.WHITE, 6, 2));
+        brandLine.addView(tvBoxBrand);
+
+        TextView tvSubBrand = new TextView(this);
+        tvSubBrand.setText("  Pioneer OEL");
+        tvSubBrand.setTextColor(Color.parseColor("#DCEEFF"));
+        tvSubBrand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tvSubBrand.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC);
+        brandLine.addView(tvSubBrand);
+        brandCol.addView(brandLine);
+
+        TextView tvMosfet = new TextView(this);
+        tvMosfet.setText("MOS FET 50W × 4   •   DSP GOLFINHO   •   HI-VOLT");
+        tvMosfet.setTextColor(Color.parseColor("#90BBE0"));
+        tvMosfet.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        tvMosfet.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvMosfet.setPadding(0, dp(2), 0, 0);
+        brandCol.addView(tvMosfet);
+        topBar.addView(brandCol);
+
+        // Center: Live FM / Source Pill + DOLBY / DSP Badges
+        View sp1 = new View(this);
+        sp1.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        topBar.addView(sp1);
+
+        tvDolphinSourcePill = new TextView(this);
+        tvDolphinSourcePill.setText("📻 FM 106.7 MHz  ●");
+        tvDolphinSourcePill.setTextColor(Color.WHITE);
+        tvDolphinSourcePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvDolphinSourcePill.setTypeface(null, Typeface.BOLD);
+        tvDolphinSourcePill.setPadding(dp(12), dp(6), dp(12), dp(6));
+        tvDolphinSourcePill.setBackground(makeRounded(glassBg, green, 18, 1));
+        tvDolphinSourcePill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openCurrentAudioApp(); }
+        });
+        topBar.addView(tvDolphinSourcePill);
+
+        if (!isPort) {
+            TextView tvDspBadge = new TextView(this);
+            tvDspBadge.setText("  DOLBY • DSP");
+            tvDspBadge.setTextColor(Color.parseColor("#CFE6FA"));
+            tvDspBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tvDspBadge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            tvDspBadge.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, PioneerEqActivity.class)); }
+            });
+            topBar.addView(tvDspBadge);
+        }
+
+        View sp2 = new View(this);
+        sp2.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        topBar.addView(sp2);
+
+        // Quick Voice + Skin Switch + Clock/Date
+        TextView btnVoice = new TextView(this);
+        btnVoice.setText("🎤");
+        btnVoice.setTextColor(cyan);
+        btnVoice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        btnVoice.setPadding(dp(10), dp(6), dp(10), dp(6));
+        btnVoice.setBackground(makeRounded(glassBg, glassStroke, 12, 1));
+        btnVoice.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (voiceCommandController != null) voiceCommandController.startVoiceCommand();
+            }
+        });
+        topBar.addView(btnVoice);
+
+        TextView btnSkin = new TextView(this);
+        btnSkin.setText("🎨 Skin");
+        btnSkin.setTextColor(cyan);
+        btnSkin.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        btnSkin.setTypeface(null, Typeface.BOLD);
+        btnSkin.setPadding(dp(10), dp(6), dp(10), dp(6));
+        btnSkin.setBackground(makeRounded(glassBg, glassStroke, 12, 1));
+        LinearLayout.LayoutParams skLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        skLp.leftMargin = dp(8);
+        btnSkin.setLayoutParams(skLp);
+        btnSkin.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                SkinConfig.toggleSkin(MainActivity.this);
+                lastAppliedSkin = SkinConfig.getActiveSkin(MainActivity.this);
+                buildDashboard();
+            }
+        });
+        topBar.addView(btnSkin);
+
+        LinearLayout clockCol = new LinearLayout(this);
+        clockCol.setOrientation(LinearLayout.VERTICAL);
+        clockCol.setGravity(Gravity.END);
+        LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ccLp.leftMargin = dp(12);
+        clockCol.setLayoutParams(ccLp);
+
+        tvClock = new TextView(this);
+        tvClock.setTextColor(Color.WHITE);
+        tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        tvClock.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        clockCol.addView(tvClock);
+
+        tvDate = new TextView(this);
+        tvDate.setTextColor(Color.parseColor("#9CC8EB"));
+        tvDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        tvDate.setTypeface(null, Typeface.BOLD);
+        clockCol.addView(tvDate);
+        topBar.addView(clockCol);
+
+        rootLayout.addView(topBar);
+
+        // --- BODY: LEFT GLASS DOCK | CENTER OCEAN + NOW PLAYING | RIGHT EQUALIZER PANEL ---
+        LinearLayout bodyRow = new LinearLayout(this);
+        bodyRow.setOrientation(isPort ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        brLp.topMargin = dp(8);
+        bodyRow.setLayoutParams(brLp);
+
+        // LEFT VERTICAL GLASS DOCK (6 REGISCAR Ecosystem Apps in Pioneer Golfinho style!)
+        LinearLayout leftDock = new LinearLayout(this);
+        leftDock.setOrientation(isPort ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        leftDock.setLayoutParams(isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(72))
+                : new LinearLayout.LayoutParams(dp(106), ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final Object[][] dockItems = new Object[][]{
+                {"🎵", "MÚSICA", true, new Runnable() {
+                    @Override public void run() {
+                        mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_MP3);
+                        appRegistry.launchPackage("com.regiscar.player", "com.spotify.music");
+                    }
+                }},
+                {"📻", "RÁDIO", false, new Runnable() {
+                    @Override public void run() {
+                        mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_RADIO);
+                        appRegistry.launchPackage("com.lelong.k4811.radio", "com.nwd.radio");
+                    }
+                }},
+                {"🎥", "360°", false, new Runnable() {
+                    @Override public void run() {
+                        if (!appRegistry.launchPackage("com.regiscar.cam360", "com.ivicar.avm")) {
+                            appRegistry.launchPackage("com.google.android.youtube", "com.waze");
+                        }
+                    }
+                }},
+                {"📞", "FONE BT", false, new Runnable() {
+                    @Override public void run() {
+                        appRegistry.launchPackage("com.regiscar.fone", "com.nwd.android.phone");
+                    }
+                }},
+                {"🎚", "EQ DSP", false, new Runnable() {
+                    @Override public void run() {
+                        startActivity(new Intent(MainActivity.this, PioneerEqActivity.class));
+                    }
+                }},
+                {"⚙", "AJUSTES", false, new Runnable() {
+                    @Override public void run() {
+                        openConfigScreen(ConfigActivity.TAB_DRIVER_PROFILE);
+                    }
+                }}
+        };
+
+        for (int i = 0; i < dockItems.length; i++) {
+            final String ico = (String) dockItems[i][0];
+            final String lbl = (String) dockItems[i][1];
+            final boolean highlight = (Boolean) dockItems[i][2];
+            final Runnable action = (Runnable) dockItems[i][3];
+
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setBackground(makeRounded(
+                    highlight ? Color.parseColor("#CC0A3B7A") : glassBg,
+                    highlight ? cyan : glassStroke, 14, highlight ? 2 : 1));
+            LinearLayout.LayoutParams tlp = isPort
+                    ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                    : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+            if (i > 0) {
+                if (isPort) tlp.leftMargin = dp(6);
+                else tlp.topMargin = dp(6);
+            }
+            tile.setLayoutParams(tlp);
+
+            TextView tIco = new TextView(this);
+            tIco.setText(ico);
+            tIco.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+            tIco.setGravity(Gravity.CENTER);
+            tile.addView(tIco);
+
+            TextView tLbl = new TextView(this);
+            tLbl.setText(lbl);
+            tLbl.setTextColor(Color.WHITE);
+            tLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            tLbl.setTypeface(null, Typeface.BOLD);
+            tLbl.setGravity(Gravity.CENTER);
+            tile.addView(tLbl);
+
+            tile.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { action.run(); }
+            });
+            leftDock.addView(tile);
+        }
+        bodyRow.addView(leftDock);
+
+        // CENTER COLUMN: Open Ocean Dolphin View on top + Now Playing & Pioneer Transport Controls at bottom
+        LinearLayout centerCol = new LinearLayout(this);
+        centerCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams centerLp = isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.1f)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.35f);
+        if (!isPort) {
+            centerLp.leftMargin = dp(18);
+            centerLp.rightMargin = dp(14);
+        } else {
+            centerLp.topMargin = dp(10);
+        }
+        centerCol.setLayoutParams(centerLp);
+
+        // Transparent spacer so the HD swimming dolphins shine unobstructed in the upper-center ocean!
+        View oceanWindow = new View(this);
+        oceanWindow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        oceanWindow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, CockpitActivity.class)); }
+        });
+        centerCol.addView(oceanWindow);
+
+        // Now Playing block
+        TextView tvNowHdr = new TextView(this);
+        tvNowHdr.setText("▮▮▮ AGORA TOCANDO");
+        tvNowHdr.setTextColor(cyan);
+        tvNowHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvNowHdr.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        centerCol.addView(tvNowHdr);
+
+        tvRadioFreq = new TextView(this);
+        tvRadioFreq.setText("RegisCar Áudio");
+        tvRadioFreq.setTextColor(Color.WHITE);
+        tvRadioFreq.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
+        tvRadioFreq.setTypeface(null, Typeface.BOLD);
+        tvRadioFreq.setSingleLine(true);
+        tvRadioFreq.setEllipsize(TextUtils.TruncateAt.END);
+        tvRadioFreq.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openCurrentAudioApp(); }
+        });
+        centerCol.addView(tvRadioFreq);
+
+        tvRadioStation = new TextView(this);
+        tvRadioStation.setText("Pioneer Golfinho • REGISCAR 5.0");
+        tvRadioStation.setTextColor(Color.parseColor("#B5D8F6"));
+        tvRadioStation.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvRadioStation.setSingleLine(true);
+        tvRadioStation.setEllipsize(TextUtils.TruncateAt.END);
+        centerCol.addView(tvRadioStation);
+
+        // Glowing cyan progress bar strip
+        View progLine = new View(this);
+        LinearLayout.LayoutParams plLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4));
+        plLp.topMargin = dp(10);
+        plLp.bottomMargin = dp(12);
+        progLine.setLayoutParams(plLp);
+        GradientDrawable progGrad = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{cyan, green, Color.parseColor("#331D4E80")});
+        progGrad.setCornerRadius(dp(4));
+        progLine.setBackground(progGrad);
+        centerCol.addView(progLine);
+
+        // Glowing Pioneer circular transport buttons: Maps | Prev | PLAY/PAUSE | Next | Waze
+        LinearLayout ctrlRow = new LinearLayout(this);
+        ctrlRow.setOrientation(LinearLayout.HORIZONTAL);
+        ctrlRow.setGravity(Gravity.CENTER_VERTICAL);
+        ctrlRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)));
+
+        Button bWazeQ = makeDolphinRoundBtn("🗺", dp(50), false);
+        bWazeQ.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { appRegistry.launchPackage("com.waze", "com.google.android.apps.maps"); }
+        });
+
+        btnAudioPrev = makeDolphinRoundBtn("⏮", dp(56), false);
+        btnAudioPrev.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { handleAudioPrev(); }
+        });
+
+        btnAudioPlayPause = makeDolphinRoundBtn("⏯", dp(68), true);
+        btnAudioPlayPause.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { handleAudioPlayPause(); }
+        });
+
+        btnAudioNext = makeDolphinRoundBtn("⏭", dp(56), false);
+        btnAudioNext.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { handleAudioNext(); }
+        });
+
+        Button bAllQ = makeDolphinRoundBtn("⊞", dp(50), false);
+        bAllQ.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openAllAppsDrawer(); }
+        });
+
+        ctrlRow.addView(bWazeQ);
+        ctrlRow.addView(btnAudioPrev);
+        ctrlRow.addView(btnAudioPlayPause);
+        ctrlRow.addView(btnAudioNext);
+        ctrlRow.addView(bAllQ);
+        centerCol.addView(ctrlRow);
+
+        // Bottom Pioneer Source Selector Pills: FM | SPOTIFY | YT MUSIC | MP3 | COCKPIT
+        LinearLayout srcRow = new LinearLayout(this);
+        srcRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        srLp.topMargin = dp(10);
+        srcRow.setLayoutParams(srLp);
+
+        String curAudio = mediaSlots.getAudioMode();
+        final String[][] srcPills = new String[][]{
+                {MediaSlotConfig.AUDIO_RADIO, "FM"},
+                {MediaSlotConfig.AUDIO_SPOTIFY, "SPOTIFY"},
+                {MediaSlotConfig.AUDIO_YTMUSIC, "YT MUSIC"},
+                {MediaSlotConfig.AUDIO_MP3, "MP3"},
+                {"cockpit", "COCKPIT"}
+        };
+        for (int i = 0; i < srcPills.length; i++) {
+            final String id = srcPills[i][0];
+            boolean sel = id.equals(curAudio);
+            TextView p = new TextView(this);
+            p.setText(srcPills[i][1]);
+            p.setGravity(Gravity.CENTER);
+            p.setTextColor(sel ? Color.parseColor("#041022") : Color.parseColor("#CBE4FA"));
+            p.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            p.setTypeface(null, Typeface.BOLD);
+            p.setBackground(makeRounded(sel ? green : glassBg, sel ? cyan : glassStroke, 18, 1));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            p.setLayoutParams(lp);
+            p.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if ("cockpit".equals(id)) {
+                        startActivity(new Intent(MainActivity.this, CockpitActivity.class));
+                    } else {
+                        mediaSlots.setAudioMode(id);
+                        buildDashboard();
+                    }
+                }
+            });
+            srcRow.addView(p);
+        }
+        centerCol.addView(srcRow);
+        bodyRow.addView(centerCol);
+
+        // RIGHT COLUMN: OEL Glass Equalizer Card + Volume + Golfinho 1999 Badge
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+        rightCol.setGravity(Gravity.CENTER_VERTICAL);
+        rightCol.setLayoutParams(isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220))
+                : new LinearLayout.LayoutParams(dp(340), ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout eqCard = new LinearLayout(this);
+        eqCard.setOrientation(LinearLayout.VERTICAL);
+        eqCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        eqCard.setBackground(makeRounded(glassBg, glassStroke, 18, 1));
+        LinearLayout.LayoutParams ecLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        ecLp.topMargin = dp(10);
+        eqCard.setLayoutParams(ecLp);
+
+        LinearLayout eqTop = new LinearLayout(this);
+        eqTop.setOrientation(LinearLayout.HORIZONTAL);
+        eqTop.setGravity(Gravity.CENTER_VERTICAL);
+        TextView tvEqLbl = new TextView(this);
+        tvEqLbl.setText("EQUALIZADOR");
+        tvEqLbl.setTextColor(Color.parseColor("#B5D8F6"));
+        tvEqLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvEqLbl.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvEqLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        eqTop.addView(tvEqLbl);
+
+        TextView tvEqEdit = new TextView(this);
+        tvEqEdit.setText("7 Bandas ▸");
+        tvEqEdit.setTextColor(cyan);
+        tvEqEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvEqEdit.setTypeface(null, Typeface.BOLD);
+        eqTop.addView(tvEqEdit);
+        eqCard.addView(eqTop);
+
+        audioEqualizerView = new AudioEqualizerView(this);
+        LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        avLp.topMargin = dp(8);
+        avLp.bottomMargin = dp(4);
+        audioEqualizerView.setLayoutParams(avLp);
+        audioEqualizerView.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, PioneerEqActivity.class));
+            }
+        });
+        eqCard.addView(audioEqualizerView);
+
+        LinearLayout bandLbls = new LinearLayout(this);
+        bandLbls.setOrientation(LinearLayout.HORIZONTAL);
+        String[] bl = new String[]{"GRAVE", "MÉDIO", "AGUDO"};
+        for (String s : bl) {
+            TextView tv = new TextView(this);
+            tv.setText(s);
+            tv.setTextColor(Color.parseColor("#8EB5D8"));
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            tv.setGravity(Gravity.CENTER);
+            tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            bandLbls.addView(tv);
+        }
+        eqCard.addView(bandLbls);
+
+        // EQ MODE Preset Pill + Master Volume controls
+        LinearLayout eqBot = new LinearLayout(this);
+        eqBot.setOrientation(LinearLayout.HORIZONTAL);
+        eqBot.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ebLp.topMargin = dp(10);
+        eqBot.setLayoutParams(ebLp);
+
+        tvDolphinPresetPill = new TextView(this);
+        String presetNm = (pioneerDsp != null) ? pioneerDsp.getActivePresetName() : "POWERFUL";
+        tvDolphinPresetPill.setText("● " + presetNm);
+        tvDolphinPresetPill.setTextColor(green);
+        tvDolphinPresetPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvDolphinPresetPill.setTypeface(null, Typeface.BOLD);
+        tvDolphinPresetPill.setPadding(dp(12), dp(7), dp(12), dp(7));
+        tvDolphinPresetPill.setBackground(makeRounded(Color.parseColor("#CC082644"), cyan, 16, 1));
+        tvDolphinPresetPill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (pioneerDsp != null) {
+                    pioneerDsp.cyclePreset();
+                    tvDolphinPresetPill.setText("● " + pioneerDsp.getActivePresetName());
+                    Toast.makeText(MainActivity.this, "EQ Pioneer: " + pioneerDsp.getActivePresetName(), Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        tvDolphinPresetPill.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                startActivity(new Intent(MainActivity.this, PioneerEqActivity.class));
+                return true;
+            }
+        });
+        eqBot.addView(tvDolphinPresetPill);
+
+        View spEq = new View(this);
+        spEq.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        eqBot.addView(spEq);
+
+        Button bVolDn = makeDolphinVolBtn("−");
+        bVolDn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { adjustVolume(AudioManager.ADJUST_LOWER); }
+        });
+        tvVolumeLabel = new TextView(this);
+        tvVolumeLabel.setText("VOL 10");
+        tvVolumeLabel.setTextColor(Color.WHITE);
+        tvVolumeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvVolumeLabel.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvVolumeLabel.setPadding(dp(6), 0, dp(6), 0);
+
+        Button bVolUp = makeDolphinVolBtn("+");
+        bVolUp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { adjustVolume(AudioManager.ADJUST_RAISE); }
+        });
+        eqBot.addView(bVolDn);
+        eqBot.addView(tvVolumeLabel);
+        eqBot.addView(bVolUp);
+        eqCard.addView(eqBot);
+        rightCol.addView(eqCard);
+
+        // Bottom Dolphin 1999 Classic Emblem Pill
+        LinearLayout emblem = new LinearLayout(this);
+        emblem.setOrientation(LinearLayout.HORIZONTAL);
+        emblem.setGravity(Gravity.CENTER);
+        emblem.setPadding(dp(12), dp(8), dp(12), dp(8));
+        emblem.setBackground(makeRounded(glassBg, glassStroke, 18, 1));
+        LinearLayout.LayoutParams emLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        emLp.topMargin = dp(10);
+        emblem.setLayoutParams(emLp);
+        TextView tvEmb = new TextView(this);
+        tvEmb.setText("🐬  GOLFINHO • CLÁSSICO 1999");
+        tvEmb.setTextColor(Color.parseColor("#CBE8FF"));
+        tvEmb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvEmb.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        emblem.addView(tvEmb);
+        emblem.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, PioneerEqActivity.class));
+            }
+        });
+        rightCol.addView(emblem);
+        bodyRow.addView(rightCol);
+        rootLayout.addView(bodyRow);
+        homeFrame.addView(rootLayout);
+
+        // Keep Turn-Signal Blind-Spot Overlay, Radar Overlay & Valet Overlay 100% active on Dolphin skin too!
+        homeTurnCamOverlay = new TurnSignalCameraOverlayView(this);
+        FrameLayout.LayoutParams tcLp = new FrameLayout.LayoutParams(
+                dp(460), dp(300), Gravity.CENTER);
+        homeTurnCamOverlay.setLayoutParams(tcLp);
+        homeTurnCamOverlay.setDismissListener(new TurnSignalCameraOverlayView.DismissListener() {
+            @Override public void onDismissRequested() {
+                if (turnSignalCamManager != null) turnSignalCamManager.dismissNow();
+            }
+        });
+        homeFrame.addView(homeTurnCamOverlay);
+
+        radarOverlay = new RadarAlertOverlayView(this);
+        FrameLayout.LayoutParams roLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(132), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        radarOverlay.setLayoutParams(roLp);
+        if (Build.VERSION.SDK_INT >= 21) radarOverlay.setElevation(dp(24));
+        radarOverlay.setDismissListener(new RadarAlertOverlayView.DismissListener() {
+            @Override public void onDismissAlert(String radarId) {
+                if (radarManager != null) radarManager.dismissCurrentAlert(radarId);
+            }
+        });
+        homeFrame.addView(radarOverlay);
+
+        valetOverlay = buildValetOverlay();
+        valetOverlay.setVisibility(View.GONE);
+        homeFrame.addView(valetOverlay);
+
+        setContentView(homeFrame);
+        syncValetLockOverlay();
+        updateClock();
+        updateCenterAudioWidget();
+        updateVolumeLabel();
+        if (audioEqualizerView != null) audioEqualizerView.start();
+        I18n.applyToViewTree(this, rootLayout);
+    }
+
+    private Button makeDolphinRoundBtn(String txt, int sizePx, boolean primary) {
+        Button b = new Button(this);
+        b.setText(txt);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, primary ? 22 : 16);
+        b.setPadding(0, 0, 0, 0);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.OVAL);
+        gd.setColor(primary ? Color.parseColor("#CC0A3B7A") : Color.parseColor("#AA071E3D"));
+        gd.setStroke(dp(primary ? 3 : 1), primary ? Color.parseColor("#00E5FF") : Color.parseColor("#7700D4FF"));
+        b.setBackground(gd);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sizePx, sizePx);
+        lp.rightMargin = dp(10);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private Button makeDolphinVolBtn(String txt) {
+        Button b = new Button(this);
+        b.setText(txt);
+        b.setTextColor(Color.parseColor("#00E5FF"));
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setPadding(0, 0, 0, 0);
+        b.setBackground(makeRounded(Color.parseColor("#CC082644"), Color.parseColor("#6600D4FF"), 10, 1));
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
+        return b;
+    }
+
     // ---- BUILD DASHBOARD UI ----
     private void buildDashboard() {
         releaseNavWebView();
         releaseMiniVideoViews();
         palette = themeConfig.getCurrent();
+        lastAppliedSkin = SkinConfig.getActiveSkin(this);
+        if (SkinConfig.SKIN_PIONEER_DOLPHIN.equals(lastAppliedSkin)) {
+            buildPioneerDolphinDashboard();
+            return;
+        }
 
         final boolean isPort = ScreenOrientationHelper.isPortrait(this);
         final boolean isDriveSafe = (driveSafeConfig != null && driveSafeConfig.isEnabled());
@@ -5416,8 +6077,14 @@ public class MainActivity extends Activity {
                     lastAppliedVisualKey = themeConfig.getEffectiveStateKey();
                     buildDashboard();
                 } }},
-                {"📱\nControle QR", palette.accent, new Runnable() { @Override public void run() { openRemoteQrDialog(); } }},
-                {"🧹\nLimpar RAM", palette.accent, new Runnable() { @Override public void run() { triggerClearMemoryAndCache(); } }},
+                {"🐬\nSkin Golfinho", Color.parseColor("#00E5FF"), new Runnable() { @Override public void run() {
+                    SkinConfig.toggleSkin(MainActivity.this);
+                    lastAppliedSkin = SkinConfig.getActiveSkin(MainActivity.this);
+                    buildDashboard();
+                } }},
+                {"🎚\nEqualizador DSP", Color.parseColor("#2EE59D"), new Runnable() { @Override public void run() {
+                    startActivity(new Intent(MainActivity.this, PioneerEqActivity.class));
+                } }},
                 {"🔧\nBordo / Revisões", palette.accent2, new Runnable() { @Override public void run() { openConfigScreen(ConfigActivity.TAB_REPORTS); } }},
                 {"🔒\nManobrista", Color.parseColor("#FF9F1C"), new Runnable() { @Override public void run() { onValetTopButtonClicked(); } }},
                 {"⏻\nDesligar", Color.parseColor("#FF6B6B"), new Runnable() { @Override public void run() { confirmPowerOffHeadUnit(); } }}

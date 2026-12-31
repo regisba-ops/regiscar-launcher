@@ -2888,6 +2888,83 @@ public class ConfigActivity extends Activity {
         obd2Manager.startBluetoothScan(scanCb);
     }
 
+    private void buildSkinAndEqCard(LinearLayout body, int onAccentText) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setBackground(makeRounded(palette.bg, Color.parseColor("#00E5FF"), 14, 2));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(8);
+        clp.bottomMargin = dp(12);
+        card.setLayoutParams(clp);
+
+        TextView hdr = new TextView(this);
+        hdr.setText("🎨 SKIN DA TELA PRINCIPAL (REGISCAR 5.0) & EQUALIZADOR PIONEER DSP");
+        hdr.setTextColor(Color.parseColor("#00E5FF"));
+        hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        hdr.setTypeface(null, Typeface.BOLD);
+        card.addView(hdr);
+
+        TextView sub = new TextView(this);
+        sub.setText("Escolha o visual completo da tela inicial: Clássica (4.x) ou Pioneer Golfinho OEL 1999 com atalhos do ecossistema REGISCAR.");
+        sub.setTextColor(palette.textSecondary);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sub.setPadding(0, dp(3), 0, dp(10));
+        card.addView(sub);
+
+        String activeSkin = SkinConfig.getActiveSkin(this);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
+
+        boolean isClassic = SkinConfig.SKIN_CLASSIC.equals(activeSkin);
+        Button bClassic = makeBtn((isClassic ? "✓ " : "") + "🖥 Skin Clássica\nREGISCAR 4.x Drive-Safe",
+                isClassic ? palette.accent : palette.btnBg,
+                isClassic ? onAccentText : palette.textPrimary);
+        bClassic.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bClassic.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                SkinConfig.setActiveSkin(ConfigActivity.this, SkinConfig.SKIN_CLASSIC);
+                driverProfileManager.saveCurrentStateToActiveProfile();
+                Toast.makeText(ConfigActivity.this, "Skin Clássica salva no perfil! Volte à Home para visualizar.", Toast.LENGTH_SHORT).show();
+                selectTab(TAB_DRIVER_PROFILE);
+            }
+        });
+        row.addView(bClassic);
+
+        boolean isDolphin = SkinConfig.SKIN_PIONEER_DOLPHIN.equals(activeSkin);
+        Button bDolphin = makeBtn((isDolphin ? "✓ " : "") + "🐬 Pioneer Golfinho\nOEL Clássico 1999 HD",
+                isDolphin ? Color.parseColor("#00D4FF") : Color.parseColor("#0A2242"),
+                isDolphin ? Color.parseColor("#040D1C") : Color.parseColor("#7CE8FF"));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        dlp.leftMargin = dp(10);
+        bDolphin.setLayoutParams(dlp);
+        bDolphin.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                SkinConfig.setActiveSkin(ConfigActivity.this, SkinConfig.SKIN_PIONEER_DOLPHIN);
+                driverProfileManager.saveCurrentStateToActiveProfile();
+                Toast.makeText(ConfigActivity.this, "Skin Pioneer Golfinho OEL 1999 salva no perfil! Volte à Home!", Toast.LENGTH_SHORT).show();
+                selectTab(TAB_DRIVER_PROFILE);
+            }
+        });
+        row.addView(bDolphin);
+        card.addView(row);
+
+        Button bEq = makeBtn("🎚 Abrir Equalizador Gráfico Pioneer Golfinho (7 Bandas EEQ + Loudness + BMX + MOSFET)",
+                Color.parseColor("#0D2D2A"), Color.parseColor("#2EE59D"));
+        LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        eqLp.topMargin = dp(10);
+        bEq.setLayoutParams(eqLp);
+        bEq.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(ConfigActivity.this, PioneerEqActivity.class));
+            }
+        });
+        card.addView(bEq);
+        body.addView(card);
+    }
+
     // =========================================================================
     // TAB 9: PERFIL DO MOTORISTA (NOME, FOTO, TEMAS, CORES, FONTES, TAMANHOS E LAYOUT)
     // =========================================================================
@@ -2896,6 +2973,12 @@ public class ConfigActivity extends Activity {
                 "Cadastre nome e foto (Interno / SD / Pendrive) e personalize temas, cores da tela, fontes, tamanhos dos ícones, velocímetro e layout — tudo salvo automaticamente no perfil ativo."));
 
         final int onAccentText = palette.isLight ? Color.WHITE : Color.parseColor("#0A0E14");
+
+        // 0. REGISCAR 5.0 — HOME SCREEN SKIN SELECTOR + PIONEER GOLFINHO GRAPHIC EQ!
+        buildSkinAndEqCard(body, onAccentText);
+
+        // 0B. FLOATING SIDE NAVIGATION & VOLUME BAR (PER DRIVER PROFILE!)
+        buildFloatingNavBarCard(body, onAccentText);
 
         // 1. DRIVER PROFILES (1-TAP SWITCH + DRIVER NAME & PHOTO FROM SD/USB/INTERNAL)
         buildDriverProfilesSection(body, onAccentText);
@@ -3868,6 +3951,73 @@ public class ConfigActivity extends Activity {
 
     // =========================================================================
     // TAB 6: SISTEMA & RECURSOS (MANOBRISTA, RADARES, CÂMERA 360, VOZ & BACKUP)
+    private void buildFloatingNavBarCard(LinearLayout body, int onAccentText) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setBackground(makeRounded(palette.bg, Color.parseColor("#2EE59D"), 14, 1));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.bottomMargin = dp(12);
+        card.setLayoutParams(clp);
+
+        TextView title = new TextView(this);
+        title.setText("🎛 BARRA LATERAL FLUTUANTE (VOLUME / HOME / MUDO / TELA OFF)");
+        title.setTextColor(Color.parseColor("#2EE59D"));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        title.setTypeface(null, Typeface.BOLD);
+        card.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("Ideal para centrais sem botões físicos: mantém uma barra lateral recolhível por cima de qualquer aplicativo (Waze, YouTube, Netflix, Rádio e Launcher).");
+        sub.setTextColor(palette.textSecondary);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sub.setPadding(0, dp(3), 0, dp(8));
+        card.addView(sub);
+
+        boolean active = FloatingNavBarService.isEnabled(this);
+        boolean onLeft = FloatingNavBarService.isOnLeftSide(this);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+
+        Button bToggle = makeBtn(active ? "✓ Barra Flutuante ATIVA" : "Ativar Barra Flutuante",
+                active ? Color.parseColor("#2EE59D") : palette.btnBg,
+                active ? Color.parseColor("#040D1C") : palette.textPrimary);
+        bToggle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f));
+        bToggle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean next = !FloatingNavBarService.isEnabled(ConfigActivity.this);
+                if (next && !FloatingNavBarService.canDrawOverlays(ConfigActivity.this)) {
+                    Toast.makeText(ConfigActivity.this, "Autorize 'Sobrepor a outros apps' para o REGISCAR e volte!", Toast.LENGTH_LONG).show();
+                    FloatingNavBarService.openOverlayPermissionSettings(ConfigActivity.this);
+                    FloatingNavBarService.setEnabled(ConfigActivity.this, true);
+                } else {
+                    FloatingNavBarService.setEnabled(ConfigActivity.this, next);
+                    driverProfileManager.saveCurrentStateToActiveProfile();
+                    Toast.makeText(ConfigActivity.this, next ? "Barra lateral flutuante ativada neste perfil!" : "Barra lateral desativada neste perfil.", Toast.LENGTH_SHORT).show();
+                }
+                selectTab(TAB_DRIVER_PROFILE);
+            }
+        });
+        row.addView(bToggle);
+
+        Button bSide = makeBtn(onLeft ? "Lado: Esquerdo ⇄" : "Lado: Direito ⇄", palette.btnBg, palette.accent);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        slp.leftMargin = dp(8);
+        bSide.setLayoutParams(slp);
+        bSide.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                FloatingNavBarService.toggleSide(ConfigActivity.this);
+                driverProfileManager.saveCurrentStateToActiveProfile();
+                selectTab(TAB_DRIVER_PROFILE);
+            }
+        });
+        row.addView(bSide);
+        card.addView(row);
+        body.addView(card);
+    }
+
     private void buildLanguageCard(LinearLayout body, int onAccentText) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);

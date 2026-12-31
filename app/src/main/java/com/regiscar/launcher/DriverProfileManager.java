@@ -68,6 +68,9 @@ public class DriverProfileManager {
         public boolean radarAlertsEnabled = true;
         public String homeRadioFavsJson = "";
         public String topBarHiddenCsv = "";
+        public String skinId = SkinConfig.SKIN_CLASSIC;
+        public boolean floatingBarEnabled = false;
+        public boolean floatingBarOnLeft = false;
 
         public JSONObject toJson() {
             JSONObject o = new JSONObject();
@@ -99,6 +102,9 @@ public class DriverProfileManager {
                 o.put("radarAlertsEnabled", radarAlertsEnabled);
                 o.put("homeRadioFavsJson", homeRadioFavsJson == null ? "" : homeRadioFavsJson);
                 o.put("topBarHiddenCsv", topBarHiddenCsv == null ? "" : topBarHiddenCsv);
+                o.put("skinId", skinId == null ? SkinConfig.SKIN_CLASSIC : skinId);
+                o.put("floatingBarEnabled", floatingBarEnabled);
+                o.put("floatingBarOnLeft", floatingBarOnLeft);
             } catch (Exception ignored) {}
             return o;
         }
@@ -128,6 +134,9 @@ public class DriverProfileManager {
             }
             p.leftMode = o.optString("leftMode", MediaSlotConfig.LEFT_CAR);
             p.audioMode = o.optString("audioMode", MediaSlotConfig.AUDIO_RADIO);
+            p.skinId = o.optString("skinId", SkinConfig.SKIN_CLASSIC);
+            p.floatingBarEnabled = o.optBoolean("floatingBarEnabled", false);
+            p.floatingBarOnLeft = o.optBoolean("floatingBarOnLeft", false);
             p.voiceEnabled = o.optBoolean("voiceEnabled", true);
             p.speedLimitKmh = o.optInt("speedLimitKmh", 110);
             p.radarAlertsEnabled = o.optBoolean("radarAlertsEnabled", true);
@@ -255,6 +264,9 @@ public class DriverProfileManager {
         p.radarAlertsEnabled = rm.isRadarAlertsEnabled();
         p.homeRadioFavsJson = readRadioHomeFavsFile();
         p.topBarHiddenCsv = new TopBarConfig(ctx).exportHiddenCsv();
+        p.skinId = SkinConfig.getActiveSkin(ctx);
+        p.floatingBarEnabled = FloatingNavBarService.isEnabled(ctx);
+        p.floatingBarOnLeft = FloatingNavBarService.isOnLeftSide(ctx);
         return p;
     }
 
@@ -327,6 +339,11 @@ public class DriverProfileManager {
         va.setEnabled(p.voiceEnabled);
         va.setSpeedLimitKmh(p.speedLimitKmh);
         rm.setRadarAlertsEnabled(p.radarAlertsEnabled);
+        SkinConfig.setActiveSkin(ctx, p.skinId);
+        if (FloatingNavBarService.isOnLeftSide(ctx) != p.floatingBarOnLeft) {
+            FloatingNavBarService.toggleSide(ctx);
+        }
+        FloatingNavBarService.setEnabled(ctx, p.floatingBarEnabled);
 
         if (!TextUtils.isEmpty(p.homeRadioFavsJson)) {
             writeRadioHomeFavsFile(p.homeRadioFavsJson);
