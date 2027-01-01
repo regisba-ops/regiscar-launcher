@@ -3411,6 +3411,28 @@ public class ConfigActivity extends Activity {
         row.addView(bViva);
         card.addView(row);
 
+        final boolean showVivaTel = SkinConfig.isVivaShowTelemetry(this);
+        Button bVivaTel = makeBtn(
+                (showVivaTel ? "✓ " : "○ ") + "Skin 3 (Garagem Viva): Exibir Velocidade e Consumo do Bordo à Esquerda — "
+                        + (showVivaTel ? "ATIVADO" : "DESATIVADO"),
+                showVivaTel ? Color.parseColor("#0D2B3E") : Color.parseColor("#161B26"),
+                showVivaTel ? Color.parseColor("#7DD3FC") : Color.parseColor("#94A3B8"));
+        LinearLayout.LayoutParams vtLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        vtLp.topMargin = dp(8);
+        bVivaTel.setLayoutParams(vtLp);
+        bVivaTel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        bVivaTel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean next = !SkinConfig.isVivaShowTelemetry(ConfigActivity.this);
+                SkinConfig.setVivaShowTelemetry(ConfigActivity.this, next);
+                Toast.makeText(ConfigActivity.this,
+                        next ? "Velocidade e Consumo ativados na Skin 3!" : "Velocidade e Consumo ocultados na Skin 3!",
+                        Toast.LENGTH_SHORT).show();
+                selectTab(TAB_DRIVER_PROFILE);
+            }
+        });
+        card.addView(bVivaTel);
+
         Button bEq = makeBtn("🎚 Abrir Equalizador Gráfico Pioneer Golfinho (7 Bandas EEQ + Loudness + BMX + MOSFET)",
                 Color.parseColor("#0D2D2A"), Color.parseColor("#2EE59D"));
         LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));

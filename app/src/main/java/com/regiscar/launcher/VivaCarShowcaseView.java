@@ -222,20 +222,49 @@ public class VivaCarShowcaseView extends View {
         float bodyDrop = rebaixado ? (dh * 0.048f) : 0f;
         dstRect.set(dx, dy + bodyDrop, dx + dw, dy + dh + bodyDrop);
 
-        // 1. Studio floor contact shadow under the wheels/chassis
-        float shY = wheelDstRect.bottom - dh * 0.09f;
-        float shRx = dw * (rebaixado ? 0.44f : 0.41f);
-        float shRy = dh * (rebaixado ? 0.085f : 0.07f);
-        pFx.setShader(new RadialGradient(vw * 0.5f, shY, Math.max(10f, shRx),
-                new int[]{Color.argb(rebaixado ? 242 : 210, 0, 0, 0),
-                          Color.argb(120, 0, 0, 0),
-                          Color.TRANSPARENT},
-                new float[]{0f, 0.65f, 1f}, Shader.TileMode.CLAMP));
-        c.save();
-        c.scale(1f, shRy / Math.max(1f, shRx), vw * 0.5f, shY);
-        c.drawCircle(vw * 0.5f, shY, shRx, pFx);
-        c.restore();
-        pFx.setShader(null);
+        // 1. Perspective-grounded contact shadow following the 3/4 chassis angle (-13 deg)
+        //    so BOTH front AND rear tires sit firmly planted on the studio floor (zero floating!).
+        if (isLayeredStudioCar) {
+            float shCx = wheelDstRect.left + dw * 0.50f;
+            float shCy = wheelDstRect.top + dh * 0.81f;
+            float shRx = dw * (rebaixado ? 0.43f : 0.41f);
+            float shRy = dh * (rebaixado ? 0.095f : 0.085f);
+            pFx.setShader(new RadialGradient(shCx, shCy, Math.max(10f, shRx),
+                    new int[]{Color.argb(rebaixado ? 225 : 195, 0, 0, 0),
+                              Color.argb(105, 0, 0, 0),
+                              Color.TRANSPARENT},
+                    new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+            c.save();
+            c.rotate(-12.5f, shCx, shCy);
+            c.scale(1f, shRy / Math.max(1f, shRx), shCx, shCy);
+            c.drawCircle(shCx, shCy, shRx, pFx);
+            c.restore();
+
+            // Tight contact shadow directly under the rear tire (eliminates floating rear wheel!)
+            float rwX = wheelDstRect.left + dw * 0.835f;
+            float rwY = wheelDstRect.top + dh * 0.725f;
+            float rwR = dw * 0.11f;
+            pFx.setShader(new RadialGradient(rwX, rwY, Math.max(8f, rwR),
+                    new int[]{Color.argb(235, 0, 0, 0), Color.argb(110, 0, 0, 0), Color.TRANSPARENT},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            c.save();
+            c.scale(1.1f, 0.32f, rwX, rwY);
+            c.drawCircle(rwX, rwY, rwR, pFx);
+            c.restore();
+
+            // Tight contact shadow directly under the front tire
+            float fwX = wheelDstRect.left + dw * 0.475f;
+            float fwY = wheelDstRect.top + dh * 0.905f;
+            float fwR = dw * 0.145f;
+            pFx.setShader(new RadialGradient(fwX, fwY, Math.max(8f, fwR),
+                    new int[]{Color.argb(240, 0, 0, 0), Color.argb(115, 0, 0, 0), Color.TRANSPARENT},
+                    new float[]{0f, 0.58f, 1f}, Shader.TileMode.CLAMP));
+            c.save();
+            c.scale(1.15f, 0.30f, fwX, fwY);
+            c.drawCircle(fwX, fwY, fwR, pFx);
+            c.restore();
+            pFx.setShader(null);
+        }
 
         // 2. If headlights are ON, draw forward ground light projection BEFORE the car so it glows beneath the nose
         if (lightMode > VivaCarConfig.LIGHT_OFF && isLayeredStudioCar) {

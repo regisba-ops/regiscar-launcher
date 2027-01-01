@@ -897,7 +897,7 @@ public class MainActivity extends Activity {
         updateVolumeLabel();
         rebuildDock();
         syncAudioEqualizerVisibility();
-        if (SkinConfig.isPioneerDolphin(this) && audioEqualizerView != null) {
+        if ((SkinConfig.isPioneerDolphin(this) || SkinConfig.isGaragemViva(this)) && audioEqualizerView != null) {
             audioEqualizerView.start();
             updateAudioEqStateOnly();
         }
@@ -2150,7 +2150,7 @@ public class MainActivity extends Activity {
         topRow.addView(topRight);
         rootLayout.addView(topRow);
 
-        // --- CENTER STAGE: SPEED & RPM (LEFT) | WIDE 3/4 CAR SHOWCASE (CENTER) | CONSUMPTION KM/L (RIGHT) ---
+        // --- CENTER STAGE: SPEED & CONSUMPTION (LEFT, optional) | WIDE 3/4 CAR (CENTER) | COLORFUL LED EQUALIZER (RIGHT) ---
         LinearLayout stage = new LinearLayout(this);
         stage.setOrientation(isPort ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         stage.setGravity(Gravity.CENTER);
@@ -2160,52 +2160,102 @@ public class MainActivity extends Activity {
         stLp.bottomMargin = dp(6);
         stage.setLayoutParams(stLp);
 
-        // Left Sporty Speed & RPM Card
-        LinearLayout speedCard = new LinearLayout(this);
-        speedCard.setOrientation(LinearLayout.VERTICAL);
-        speedCard.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        speedCard.setPadding(dp(16), dp(12), dp(14), dp(12));
-        speedCard.setBackground(makeRounded(panelBg, Color.TRANSPARENT, 14, 0));
-        speedCard.setLayoutParams(isPort
-                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(86))
-                : new LinearLayout.LayoutParams(dp(230), dp(190)));
+        boolean showVivaTelemetry = SkinConfig.isVivaShowTelemetry(this);
+        if (showVivaTelemetry) {
+            // Left Combined Sporty Speed + Trip Computer Consumption Card
+            LinearLayout speedCard = new LinearLayout(this);
+            speedCard.setOrientation(LinearLayout.VERTICAL);
+            speedCard.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            speedCard.setPadding(dp(14), dp(10), dp(14), dp(10));
+            speedCard.setBackground(makeRounded(panelBg, Color.parseColor("#243B5C"), 14, 1));
+            speedCard.setLayoutParams(isPort
+                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96))
+                    : new LinearLayout.LayoutParams(dp(224), dp(224)));
 
-        TextView tSpdHdr = new TextView(this);
-        tSpdHdr.setText("VELOCIDADE");
-        tSpdHdr.setTextColor(Color.parseColor("#94A3B8"));
-        tSpdHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tSpdHdr.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        speedCard.addView(tSpdHdr);
+            TextView tSpdHdr = new TextView(this);
+            tSpdHdr.setText("VELOCIDADE");
+            tSpdHdr.setTextColor(Color.parseColor("#94A3B8"));
+            tSpdHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            tSpdHdr.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            speedCard.addView(tSpdHdr);
 
-        LinearLayout spdNumRow = new LinearLayout(this);
-        spdNumRow.setOrientation(LinearLayout.HORIZONTAL);
-        spdNumRow.setGravity(Gravity.BOTTOM);
-        int spdVal = (obdOn && obd.speedKmh > 0) ? obd.speedKmh : curSpeedKmh;
-        tvVivaSpeed = new TextView(this);
-        tvVivaSpeed.setText(String.valueOf(spdVal));
-        tvVivaSpeed.setTextColor(Color.WHITE);
-        tvVivaSpeed.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 34 : 48);
-        tvVivaSpeed.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        spdNumRow.addView(tvVivaSpeed);
+            LinearLayout spdNumRow = new LinearLayout(this);
+            spdNumRow.setOrientation(LinearLayout.HORIZONTAL);
+            spdNumRow.setGravity(Gravity.BOTTOM);
+            int spdVal = (obdOn && obd.speedKmh > 0) ? obd.speedKmh : curSpeedKmh;
+            tvVivaSpeed = new TextView(this);
+            tvVivaSpeed.setText(String.valueOf(spdVal));
+            tvVivaSpeed.setTextColor(Color.WHITE);
+            tvVivaSpeed.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 30 : 42);
+            tvVivaSpeed.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+            spdNumRow.addView(tvVivaSpeed);
 
-        TextView tKmh = new TextView(this);
-        tKmh.setText("  KM/H");
-        tKmh.setTextColor(Color.parseColor("#94A3B8"));
-        tKmh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        tKmh.setTypeface(null, Typeface.BOLD);
-        tKmh.setPadding(0, 0, 0, dp(8));
-        spdNumRow.addView(tKmh);
-        speedCard.addView(spdNumRow);
+            TextView tKmh = new TextView(this);
+            tKmh.setText(" KM/H");
+            tKmh.setTextColor(Color.parseColor("#94A3B8"));
+            tKmh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tKmh.setTypeface(null, Typeface.BOLD);
+            tKmh.setPadding(0, 0, 0, dp(6));
+            spdNumRow.addView(tKmh);
+            speedCard.addView(spdNumRow);
 
-        tvVivaRpm = new TextView(this);
-        tvVivaRpm.setText((obdOn ? obd.rpm : 0) + " RPM");
-        tvVivaRpm.setTextColor(accentLight);
-        tvVivaRpm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        tvVivaRpm.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvVivaRpm.setPadding(0, dp(6), 0, 0);
-        speedCard.addView(tvVivaRpm);
-        speedCard.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, CockpitActivity.class)); } });
-        stage.addView(speedCard);
+            tvVivaRpm = new TextView(this);
+            tvVivaRpm.setText((obdOn ? obd.rpm : 0) + " RPM");
+            tvVivaRpm.setTextColor(accentLight);
+            tvVivaRpm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            tvVivaRpm.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            speedCard.addView(tvVivaRpm);
+
+            View sep = new View(this);
+            sep.setBackgroundColor(Color.parseColor("#334155"));
+            LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+            sepLp.topMargin = dp(8);
+            sepLp.bottomMargin = dp(8);
+            sep.setLayoutParams(sepLp);
+            speedCard.addView(sep);
+
+            TextView tConsHdr = new TextView(this);
+            tConsHdr.setText("CONSUMO BORDO");
+            tConsHdr.setTextColor(Color.parseColor("#94A3B8"));
+            tConsHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            tConsHdr.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            speedCard.addView(tConsHdr);
+
+            LinearLayout consRow = new LinearLayout(this);
+            consRow.setOrientation(LinearLayout.HORIZONTAL);
+            consRow.setGravity(Gravity.BOTTOM);
+            tvVivaConsumo = new TextView(this);
+            tvVivaConsumo.setText(obdOn ? String.format(Locale.US, "%.1f", Math.max(4.5, 16.5 - (obd.rpm / 650.0))) : "14,8");
+            tvVivaConsumo.setTextColor(Color.parseColor("#2EE59D"));
+            tvVivaConsumo.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 24 : 30);
+            tvVivaConsumo.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+            consRow.addView(tvVivaConsumo);
+
+            TextView tKml = new TextView(this);
+            tKml.setText(" KM/L");
+            tKml.setTextColor(Color.parseColor("#94A3B8"));
+            tKml.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            tKml.setTypeface(null, Typeface.BOLD);
+            tKml.setPadding(0, 0, 0, dp(4));
+            consRow.addView(tKml);
+            speedCard.addView(consRow);
+
+            tvVivaConsumoAvg = new TextView(this);
+            tvVivaConsumoAvg.setText("Média da viagem 13,5 km/L");
+            tvVivaConsumoAvg.setTextColor(Color.parseColor("#94A3B8"));
+            tvVivaConsumoAvg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            speedCard.addView(tvVivaConsumoAvg);
+
+            speedCard.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, CockpitActivity.class)); }
+            });
+            stage.addView(speedCard);
+        } else {
+            tvVivaSpeed = null;
+            tvVivaRpm = null;
+            tvVivaConsumo = null;
+            tvVivaConsumoAvg = null;
+        }
 
         // Center Wide 3/4 Interactive Car Showcase (Photorealistic Fit 2007 / Onix 2020 + Paint Color + Headlights/Fog!)
         LinearLayout carWrap = new LinearLayout(this);
@@ -2275,50 +2325,49 @@ public class MainActivity extends Activity {
         carWrap.addView(capRow);
         stage.addView(carWrap);
 
-        // Right Sporty Fuel Consumption Card
-        LinearLayout consCard = new LinearLayout(this);
-        consCard.setOrientation(LinearLayout.VERTICAL);
-        consCard.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        consCard.setPadding(dp(14), dp(12), dp(16), dp(12));
-        consCard.setBackground(makeRounded(panelBg, Color.TRANSPARENT, 14, 0));
-        consCard.setLayoutParams(isPort
-                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(82))
-                : new LinearLayout.LayoutParams(dp(230), dp(190)));
+        // Right Colorful LED Audio Equalizer Card (Classic Skin rainbow LED style — tap to open Graphic EQ!)
+        LinearLayout eqCard = new LinearLayout(this);
+        eqCard.setOrientation(LinearLayout.VERTICAL);
+        eqCard.setPadding(dp(10), dp(10), dp(10), dp(8));
+        eqCard.setBackground(makeRounded(panelBg, Color.parseColor("#243B5C"), 14, 1));
+        eqCard.setLayoutParams(isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(116))
+                : new LinearLayout.LayoutParams(dp(250), dp(224)));
 
-        TextView tConsHdr = new TextView(this);
-        tConsHdr.setText("CONSUMO");
-        tConsHdr.setTextColor(Color.parseColor("#94A3B8"));
-        tConsHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tConsHdr.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        consCard.addView(tConsHdr);
+        LinearLayout eqHdr = new LinearLayout(this);
+        eqHdr.setOrientation(LinearLayout.HORIZONTAL);
+        eqHdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView tEqTitle = new TextView(this);
+        tEqTitle.setText("EQUALIZADOR LED");
+        tEqTitle.setTextColor(Color.parseColor("#7DD3FC"));
+        tEqTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        tEqTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tEqTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        eqHdr.addView(tEqTitle);
 
-        LinearLayout consRow = new LinearLayout(this);
-        consRow.setOrientation(LinearLayout.HORIZONTAL);
-        consRow.setGravity(Gravity.BOTTOM);
-        tvVivaConsumo = new TextView(this);
-        tvVivaConsumo.setText(obdOn ? String.format(Locale.US, "%.1f", Math.max(4.5, 16.5 - (obd.rpm / 650.0))) : "14,8");
-        tvVivaConsumo.setTextColor(Color.WHITE);
-        tvVivaConsumo.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 32 : 44);
-        tvVivaConsumo.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        consRow.addView(tvVivaConsumo);
+        TextView tEqTap = new TextView(this);
+        tEqTap.setText("7 Bandas ▸");
+        tEqTap.setTextColor(Color.parseColor("#2EE59D"));
+        tEqTap.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        tEqTap.setTypeface(null, Typeface.BOLD);
+        eqHdr.addView(tEqTap);
+        eqCard.addView(eqHdr);
 
-        TextView tKml = new TextView(this);
-        tKml.setText("  KM/L");
-        tKml.setTextColor(Color.parseColor("#94A3B8"));
-        tKml.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        tKml.setTypeface(null, Typeface.BOLD);
-        tKml.setPadding(0, 0, 0, dp(8));
-        consRow.addView(tKml);
-        consCard.addView(consRow);
+        audioEqualizerView = new AudioEqualizerView(this);
+        LinearLayout.LayoutParams eqViewLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        eqViewLp.topMargin = dp(6);
+        audioEqualizerView.setLayoutParams(eqViewLp);
+        eqCard.addView(audioEqualizerView);
 
-        tvVivaConsumoAvg = new TextView(this);
-        tvVivaConsumoAvg.setText("Média da viagem 13,5 km/L");
-        tvVivaConsumoAvg.setTextColor(Color.parseColor("#94A3B8"));
-        tvVivaConsumoAvg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tvVivaConsumoAvg.setPadding(0, dp(6), 0, 0);
-        consCard.addView(tvVivaConsumoAvg);
-        consCard.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_FUEL); } });
-        stage.addView(consCard);
+        View.OnClickListener openEqClick = new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, PioneerEqActivity.class));
+            }
+        };
+        eqCard.setOnClickListener(openEqClick);
+        audioEqualizerView.setOnClickListener(openEqClick);
+        stage.addView(eqCard);
         rootLayout.addView(stage);
 
         // --- SPORTY SKEWED 6-APP SHORTCUT BAR (WAZE | GOOGLE MAPS | SPOTIFY | YT MUSIC | CARPLAY | ⊞ APPS) ---
@@ -2464,6 +2513,10 @@ public class MainActivity extends Activity {
         updateClock();
         updateCenterAudioWidget();
         vivaBackdropView.start();
+        if (audioEqualizerView != null) {
+            audioEqualizerView.start();
+            updateAudioEqStateOnly();
+        }
     }
 
     private FrameLayout makeVivaGlassFooterBtn(int iconRes, boolean highlight, View.OnClickListener click) {
@@ -9406,7 +9459,7 @@ public class MainActivity extends Activity {
         if (audioEqualizerView != null) {
             boolean sysMusic = (audioManager != null && audioManager.isMusicActive());
             audioEqualizerView.setAudioState(isPlaying || sysMusic || rpPlaying, nwdIsMuted, isHardwareRadio);
-            if (SkinConfig.isPioneerDolphin(this)) {
+            if (SkinConfig.isPioneerDolphin(this) || SkinConfig.isGaragemViva(this)) {
                 audioEqualizerView.start();
             }
         }

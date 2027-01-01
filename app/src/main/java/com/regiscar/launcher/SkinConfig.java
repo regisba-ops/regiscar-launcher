@@ -18,6 +18,7 @@ public class SkinConfig {
     private static final String PREFS = "regiscar_skin_prefs";
     private static final String KEY_SKIN = "active_skin_id";
     private static final String KEY_VIVA_SCENE = "viva_scene_id";
+    private static final String KEY_VIVA_SHOW_TELEMETRY = "viva_show_telemetry";
 
     public static final String SKIN_CLASSIC = "classic";
     public static final String SKIN_PIONEER_DOLPHIN = "pioneer_dolphin";
@@ -83,6 +84,20 @@ public class SkinConfig {
                 .edit().putString(KEY_VIVA_SCENE, next).apply();
         publishEcosystemSkin(ctx, getActiveSkin(ctx));
         return next;
+    }
+
+    public static boolean isVivaShowTelemetry(Context ctx) {
+        try {
+            return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getBoolean(KEY_VIVA_SHOW_TELEMETRY, true);
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    public static void setVivaShowTelemetry(Context ctx, boolean show) {
+        ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_VIVA_SHOW_TELEMETRY, show).apply();
     }
 
     public static String getSkinDisplayName(String skinId) {

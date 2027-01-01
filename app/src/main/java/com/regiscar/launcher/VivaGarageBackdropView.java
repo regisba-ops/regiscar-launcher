@@ -100,49 +100,33 @@ public class VivaGarageBackdropView extends View {
             accentCol = Color.parseColor("#60A5FA");
         }
 
-        float horizonY = h * 0.51f;
+        float horizonY = h * 0.56f;
+        float pulse = 0.90f + 0.10f * (float) Math.sin(phase);
 
-        // 1. Dark Studio Wall (top) + Glossy Floor (bottom)
-        bgPaint.setShader(new LinearGradient(0, 0, 0, horizonY, topCol, wallCol, Shader.TileMode.CLAMP));
-        canvas.drawRect(0, 0, w, horizonY, bgPaint);
+        // 1. Seamless Dark Studio Wall -> Glossy Showroom Floor (NO harsh horizontal line!)
+        bgPaint.setShader(new LinearGradient(0, 0, 0, h,
+                new int[]{topCol, wallCol, Color.parseColor("#131D2E"), floorCol, Color.parseColor("#05080F")},
+                new float[]{0.0f, 0.42f, 0.62f, 0.82f, 1.0f},
+                Shader.TileMode.CLAMP));
+        canvas.drawRect(0, 0, w, h, bgPaint);
 
-        bgPaint.setShader(new LinearGradient(0, horizonY, 0, h, Color.parseColor("#141E30"), floorCol, Shader.TileMode.CLAMP));
-        canvas.drawRect(0, horizonY, w, h, bgPaint);
-
-        // 2. Subtle vertical showroom wall panel seams
-        panelPaint.setColor(Color.argb(24, 255, 255, 255));
+        // 2. Very subtle vertical showroom wall panel seams fading gently into the floor
+        panelPaint.setShader(new LinearGradient(0, 0, 0, horizonY,
+                Color.argb(18, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP));
         for (int i = 1; i < 6; i++) {
             float x = w * (i / 6f);
             canvas.drawLine(x, 0, x, horizonY, panelPaint);
         }
+        panelPaint.setShader(null);
 
-        // 3. Soft animated horizontal light beam behind the vehicle
-        float pulse = 0.85f + 0.15f * (float) Math.sin(phase);
-        int glowAlpha = (int) (135 * pulse);
-        beamGlowPaint.setShader(new LinearGradient(0, horizonY - h * 0.055f, 0, horizonY + h * 0.055f,
+        // 3. Soft studio floor spotlight glow (grounded, no floating horizon cut)
+        floorGlowPaint.setShader(new RadialGradient(w * 0.5f, h * 0.66f, w * 0.42f,
                 new int[]{
-                        Color.TRANSPARENT,
-                        Color.argb(glowAlpha, Color.red(accentCol), Color.green(accentCol), Color.blue(accentCol)),
+                        Color.argb((int) (54 * pulse), Color.red(accentCol), Color.green(accentCol), Color.blue(accentCol)),
+                        Color.argb((int) (18 * pulse), Color.red(accentCol), Color.green(accentCol), Color.blue(accentCol)),
                         Color.TRANSPARENT
                 },
-                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-        canvas.drawRect(0, horizonY - h * 0.055f, w, horizonY + h * 0.055f, beamGlowPaint);
-
-        beamCorePaint.setShader(new LinearGradient(0, horizonY, w, horizonY,
-                new int[]{
-                        Color.TRANSPARENT,
-                        Color.argb(230, 220, 240, 255),
-                        Color.WHITE,
-                        Color.argb(230, 220, 240, 255),
-                        Color.TRANSPARENT
-                },
-                new float[]{0.02f, 0.25f, 0.5f, 0.75f, 0.98f}, Shader.TileMode.CLAMP));
-        canvas.drawLine(0, horizonY, w, horizonY, beamCorePaint);
-
-        // 4. Soft under-car showroom floor reflection spotlight
-        floorGlowPaint.setShader(new RadialGradient(w * 0.5f, horizonY + h * 0.14f, w * 0.34f,
-                Color.argb((int) (65 * pulse), Color.red(accentCol), Color.green(accentCol), Color.blue(accentCol)),
-                Color.TRANSPARENT, Shader.TileMode.CLAMP));
-        canvas.drawRect(0, horizonY, w, h, floorGlowPaint);
+                new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawRect(0, h * 0.30f, w, h, floorGlowPaint);
     }
 }
