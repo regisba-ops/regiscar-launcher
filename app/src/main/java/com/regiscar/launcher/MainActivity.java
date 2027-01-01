@@ -2205,9 +2205,12 @@ public class MainActivity extends Activity {
         subBadgeRow.addView(tvDspBadge);
         centerCol.addView(subBadgeRow);
 
-        // Transparent spacer so the HD swimming dolphins shine unobstructed in the upper-center ocean!
+        // Transparent tap zone over the HD swimming dolphins: asks to watch Pioneer Golfinho HD animation in fullscreen!
         View oceanWindow = new View(this);
         oceanWindow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        oceanWindow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { promptAndPlayDolphinVideo(); }
+        });
         centerCol.addView(oceanWindow);
 
         // Now Playing block
@@ -2513,6 +2516,327 @@ public class MainActivity extends Activity {
         updateVolumeLabel();
         if (audioEqualizerView != null) audioEqualizerView.start();
         I18n.applyToViewTree(this, rootLayout);
+    }
+
+    private static final String DOLPHIN_VIDEO_URL =
+            "https://github.com/regisba-ops/regiscar-launcher/releases/download/media-assets/Pioneer_Golfinho_HD.mp4";
+    private static final String DOLPHIN_VIDEO_FILENAME = "Pioneer_Golfinho_HD.mp4";
+
+    private File resolveDolphinVideoFile() {
+        try {
+            File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (dl != null && (dl.exists() || dl.mkdirs()) && dl.canWrite()) {
+                return new File(dl, DOLPHIN_VIDEO_FILENAME);
+            }
+        } catch (Throwable ignored) {}
+        File ext = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (ext != null && (ext.exists() || ext.mkdirs())) {
+            return new File(ext, DOLPHIN_VIDEO_FILENAME);
+        }
+        return new File(getFilesDir(), DOLPHIN_VIDEO_FILENAME);
+    }
+
+    private void promptAndPlayDolphinVideo() {
+        final File target = resolveDolphinVideoFile();
+        final boolean alreadyDownloaded = target.exists() && target.length() > 100_000L;
+
+        String msg = alreadyDownloaded
+                ? "Deseja assistir ao vídeo de animação Pioneer Golfinho HD em tela cheia?"
+                : "Deseja baixar e assistir ao vídeo de animação Pioneer Golfinho HD em tela cheia?\n\n"
+                + "O arquivo será salvo automaticamente na pasta Downloads da central (" + target.getAbsolutePath()
+                + ") para abrir instantaneamente nas próximas vezes.";
+
+        new AlertDialog.Builder(this)
+                .setTitle("🐬 Vídeo Pioneer Golfinho HD")
+                .setMessage(msg)
+                .setPositiveButton(alreadyDownloaded ? "▶ Assistir em Tela Cheia" : "⬇ Baixar e Assistir",
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dialog, int which) {
+                                if (alreadyDownloaded) {
+                                    openFullscreenDolphinVideoPlayer(target);
+                                } else {
+                                    downloadAndPlayDolphinVideo(target);
+                                }
+                            }
+                        })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void downloadAndPlayDolphinVideo(final File destFile) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(16), dp(20), dp(16));
+
+        final TextView tvSt = new TextView(this);
+        tvSt.setText("Conectando para baixar vídeo Pioneer Golfinho HD...");
+        tvSt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        box.addView(tvSt);
+
+        final ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pb.setMax(100);
+        pb.setIndeterminate(true);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.topMargin = dp(12);
+        pb.setLayoutParams(plp);
+        box.addView(pb);
+
+        final boolean[] cancelled = new boolean[]{false};
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("⬇ Baixando Pioneer Golfinho HD")
+                .setView(box)
+                .setCancelable(false)
+                .setNegativeButton("Cancelar", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { cancelled[0] = true; }
+                })
+                .create();
+        dlg.show();
+
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                File tmp = new File(destFile.getParentFile(), destFile.getName() + ".part");
+                java.net.HttpURLConnection conn = null;
+                java.io.InputStream in = null;
+                java.io.FileOutputStream fos = null;
+                try {
+                    String currentUrl = DOLPHIN_VIDEO_URL;
+                    int redirects = 0;
+                    while (redirects < 6) {
+                        java.net.URL u = new java.net.URL(currentUrl);
+                        conn = (java.net.HttpURLConnection) u.openConnection();
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(30000);
+                        conn.setRequestProperty("User-Agent", "RegisCarLauncher/5.0");
+                        int code = conn.getResponseCode();
+                        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                            String loc = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (loc == null || loc.isEmpty()) break;
+                            currentUrl = loc;
+                            redirects++;
+                            continue;
+                        }
+                        if (code != 200) {
+                            throw new Exception("HTTP " + code);
+                        }
+                        break;
+                    }
+                    final long total = conn != null ? conn.getContentLengthLong() : -1L;
+                    in = new java.io.BufferedInputStream(conn.getInputStream());
+                    fos = new java.io.FileOutputStream(tmp);
+                    byte[] buf = new byte[16384];
+                    long done = 0L;
+                    int n;
+                    int lastPct = -1;
+                    while ((n = in.read(buf)) != -1) {
+                        if (cancelled[0]) break;
+                        fos.write(buf, 0, n);
+                        done += n;
+                        if (total > 0) {
+                            final int pct = (int) Math.min(100, (done * 100L) / total);
+                            final long fDone = done;
+                            if (pct != lastPct) {
+                                lastPct = pct;
+                                uiHandler.post(new Runnable() {
+                                    @Override public void run() {
+                                        pb.setIndeterminate(false);
+                                        pb.setProgress(pct);
+                                        tvSt.setText(String.format(Locale.US,
+                                                "Baixando: %d%% (%.1f / %.1f MB)",
+                                                pct, fDone / 1048576.0, total / 1048576.0));
+                                    }
+                                });
+                            }
+                        }
+                    }
+                    fos.flush();
+                    fos.close();
+                    fos = null;
+                    in.close();
+                    in = null;
+                    if (cancelled[0]) {
+                        tmp.delete();
+                        return;
+                    }
+                    if (destFile.exists()) destFile.delete();
+                    if (!tmp.renameTo(destFile)) {
+                        // Cross-filesystem fallback
+                        java.io.FileInputStream fis = new java.io.FileInputStream(tmp);
+                        java.io.FileOutputStream out2 = new java.io.FileOutputStream(destFile);
+                        while ((n = fis.read(buf)) != -1) out2.write(buf, 0, n);
+                        out2.flush();
+                        out2.close();
+                        fis.close();
+                        tmp.delete();
+                    }
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            try { dlg.dismiss(); } catch (Throwable ignored) {}
+                            openFullscreenDolphinVideoPlayer(destFile);
+                        }
+                    });
+                } catch (final Throwable t) {
+                    try { if (tmp.exists()) tmp.delete(); } catch (Throwable ignored) {}
+                    uiHandler.post(new Runnable() {
+                        @Override public void run() {
+                            try { dlg.dismiss(); } catch (Throwable ignored) {}
+                            Toast.makeText(MainActivity.this,
+                                    "Erro ao baixar vídeo: " + t.getMessage(), Toast.LENGTH_LONG).show();
+                        }
+                    });
+                } finally {
+                    try { if (fos != null) fos.close(); } catch (Throwable ignored) {}
+                    try { if (in != null) in.close(); } catch (Throwable ignored) {}
+                    try { if (conn != null) conn.disconnect(); } catch (Throwable ignored) {}
+                }
+            }
+        });
+    }
+
+    private void openFullscreenDolphinVideoPlayer(final File videoFile) {
+        if (videoFile == null || !videoFile.exists()) return;
+        try {
+            final android.app.Dialog vDlg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+            vDlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            if (vDlg.getWindow() != null) {
+                vDlg.getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                        WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                vDlg.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+
+            FrameLayout root = new FrameLayout(this);
+            root.setBackgroundColor(Color.BLACK);
+            root.setLayoutParams(new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            final VideoView vv = new VideoView(this);
+            FrameLayout.LayoutParams vlp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER);
+            vv.setLayoutParams(vlp);
+            root.addView(vv);
+
+            final LinearLayout ctrlBar = new LinearLayout(this);
+            ctrlBar.setOrientation(LinearLayout.HORIZONTAL);
+            ctrlBar.setGravity(Gravity.CENTER);
+            ctrlBar.setPadding(dp(16), dp(10), dp(16), dp(10));
+            ctrlBar.setBackground(makeRounded(Color.parseColor("#CC051428"), Color.parseColor("#8800E5FF"), 18, 1));
+            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            clp.bottomMargin = dp(20);
+            ctrlBar.setLayoutParams(clp);
+
+            final boolean[] looping = new boolean[]{true};
+            final MediaPlayer[] mpRef = new MediaPlayer[1];
+
+            final Button bPlay = new Button(this);
+            bPlay.setText("⏸ Pausar");
+            bPlay.setAllCaps(false);
+            bPlay.setTextColor(Color.WHITE);
+            bPlay.setBackground(makeRounded(Color.parseColor("#AA0D2E57"), Color.parseColor("#6600E5FF"), 12, 1));
+            bPlay.setPadding(dp(14), 0, dp(14), 0);
+            bPlay.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (vv.isPlaying()) {
+                        vv.pause();
+                        bPlay.setText("▶ Continuar");
+                    } else {
+                        vv.start();
+                        bPlay.setText("⏸ Pausar");
+                    }
+                }
+            });
+            ctrlBar.addView(bPlay);
+
+            final Button bLoop = new Button(this);
+            bLoop.setText("🔁 Repetir: ON");
+            bLoop.setAllCaps(false);
+            bLoop.setTextColor(Color.parseColor("#2EE59D"));
+            bLoop.setBackground(makeRounded(Color.parseColor("#AA0D2E57"), Color.parseColor("#662EE59D"), 12, 1));
+            bLoop.setPadding(dp(14), 0, dp(14), 0);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            llp.leftMargin = dp(10);
+            bLoop.setLayoutParams(llp);
+            bLoop.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    looping[0] = !looping[0];
+                    if (mpRef[0] != null) {
+                        try { mpRef[0].setLooping(looping[0]); } catch (Throwable ignored) {}
+                    }
+                    bLoop.setText(looping[0] ? "🔁 Repetir: ON" : "🔁 Repetir: OFF");
+                }
+            });
+            ctrlBar.addView(bLoop);
+
+            Button bClose = new Button(this);
+            bClose.setText("✕ Fechar");
+            bClose.setAllCaps(false);
+            bClose.setTextColor(Color.WHITE);
+            bClose.setBackground(makeRounded(Color.parseColor("#CC991B1B"), Color.parseColor("#FF5C6C"), 12, 1));
+            bClose.setPadding(dp(14), 0, dp(14), 0);
+            LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            xlp.leftMargin = dp(10);
+            bClose.setLayoutParams(xlp);
+            bClose.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try { vv.stopPlayback(); } catch (Throwable ignored) {}
+                    vDlg.dismiss();
+                }
+            });
+            ctrlBar.addView(bClose);
+            root.addView(ctrlBar);
+
+            final Runnable hideCtrl = new Runnable() {
+                @Override public void run() { ctrlBar.setVisibility(View.GONE); }
+            };
+            root.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (ctrlBar.getVisibility() == View.VISIBLE) {
+                        ctrlBar.setVisibility(View.GONE);
+                    } else {
+                        ctrlBar.setVisibility(View.VISIBLE);
+                        uiHandler.removeCallbacks(hideCtrl);
+                        uiHandler.postDelayed(hideCtrl, 4500L);
+                    }
+                }
+            });
+
+            vv.setVideoURI(Uri.fromFile(videoFile));
+            vv.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                @Override public void onPrepared(MediaPlayer mp) {
+                    mpRef[0] = mp;
+                    mp.setLooping(looping[0]);
+                    vv.start();
+                    uiHandler.postDelayed(hideCtrl, 3500L);
+                }
+            });
+            vv.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override public void onCompletion(MediaPlayer mp) {
+                    if (!looping[0]) vDlg.dismiss();
+                }
+            });
+            vv.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                @Override public boolean onError(MediaPlayer mp, int what, int extra) {
+                    Toast.makeText(MainActivity.this, "Erro ao reproduzir vídeo (" + what + ").", Toast.LENGTH_LONG).show();
+                    vDlg.dismiss();
+                    return true;
+                }
+            });
+            vDlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+                @Override public void onDismiss(DialogInterface dialog) {
+                    uiHandler.removeCallbacks(hideCtrl);
+                    try { vv.stopPlayback(); } catch (Throwable ignored) {}
+                }
+            });
+            vDlg.setContentView(root);
+            vDlg.show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "Não foi possível abrir o player de vídeo: " + t.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     private void executeDolphinShortcut(DolphinShortcutConfig.ShortcutDef def, boolean isFooter) {
