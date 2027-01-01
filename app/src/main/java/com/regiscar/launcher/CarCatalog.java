@@ -196,9 +196,8 @@ public class CarCatalog {
                 "toyota_corolla_xei_2013_prata",
                 "Toyota Corolla XEi 2013 Prata",
                 "Sedan Médio • 10ª Geração (E140) • Prata Metálico",
-                R.drawable.car_top27_toyota_corolla,
-                null,
-                "prata"
+                R.drawable.car_toyota_corolla_xei_2013_prata,
+                null
         ));
         list.add(new CarModel(
                 "top01_fiat_strada",

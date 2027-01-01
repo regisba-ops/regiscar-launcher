@@ -120,7 +120,7 @@ public class DriverProfileManager {
             p.dayNightMode = o.optString("dayNightMode", ThemeConfig.DAY_NIGHT_NIGHT);
             p.speedoStyle = o.optString("speedoStyle", SpeedometerView.STYLE_DIGITAL);
             p.wallpaperPreset = o.optString("wallpaperPreset", "theme");
-            p.homeLayout = o.optString("homeLayout", ThemeConfig.LAYOUT_3_CARDS);
+            p.homeLayout = ThemeConfig.LAYOUT_2_CARDS;
             p.dualRightTab = o.optString("dualRightTab", ThemeConfig.DUAL_TAB_AUDIO);
             p.fontFamily = o.optString("fontFamily", FontStyleManager.FONT_MODERN);
             p.textColorId = o.optString("textColorId", FontStyleManager.COLOR_AUTO);

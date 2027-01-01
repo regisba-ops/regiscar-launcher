@@ -129,12 +129,11 @@ public class ThemeConfig {
     }
 
     public String getHomeLayout() {
-        return prefs.getString("home_layout", LAYOUT_3_CARDS);
+        return LAYOUT_2_CARDS;
     }
 
     public void setHomeLayout(String layout) {
-        String val = LAYOUT_2_CARDS.equals(layout) ? LAYOUT_2_CARDS : LAYOUT_3_CARDS;
-        prefs.edit().putString("home_layout", val).apply();
+        prefs.edit().putString("home_layout", LAYOUT_2_CARDS).apply();
     }
 
     public String getDualRightTab() {
