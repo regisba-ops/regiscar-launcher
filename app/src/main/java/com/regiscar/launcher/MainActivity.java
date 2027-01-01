@@ -811,6 +811,13 @@ public class MainActivity extends Activity {
         super.onResume();
         ScreenOrientationHelper.applyToActivity(this);
         mainActivityInForeground = true;
+        // Prevent phantom Bluetooth HFP/SCO "calling own number" screen on paired iPhone/Android
+        try {
+            if (audioManager != null && audioManager.isBluetoothScoOn()) {
+                audioManager.setBluetoothScoOn(false);
+                audioManager.stopBluetoothSco();
+            }
+        } catch (Throwable ignored) {}
         String curKey = themeConfig != null ? themeConfig.getEffectiveStateKey() : "";
         String curFontKey = fontStyleManager != null ? fontStyleManager.getStateSignature() : "";
         String curTopKey = topBarConfig != null ? topBarConfig.getStateSignature() : "";
@@ -1944,38 +1951,10 @@ public class MainActivity extends Activity {
         brandCol.addView(tvMosfet);
         topBar.addView(brandCol);
 
-        // Center: Live FM / Source Pill + DOLBY / DSP Badges
-        View sp1 = new View(this);
-        sp1.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-        topBar.addView(sp1);
-
-        tvDolphinSourcePill = new TextView(this);
-        tvDolphinSourcePill.setText("📻 FM 106.7 MHz  ●");
-        tvDolphinSourcePill.setTextColor(Color.WHITE);
-        tvDolphinSourcePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tvDolphinSourcePill.setTypeface(null, Typeface.BOLD);
-        tvDolphinSourcePill.setPadding(dp(12), dp(6), dp(12), dp(6));
-        tvDolphinSourcePill.setBackground(makeRounded(glassBg, green, 18, 1));
-        tvDolphinSourcePill.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openCurrentAudioApp(); }
-        });
-        topBar.addView(tvDolphinSourcePill);
-
-        if (!isPort) {
-            TextView tvDspBadge = new TextView(this);
-            tvDspBadge.setText("  DOLBY • DSP");
-            tvDspBadge.setTextColor(Color.parseColor("#CFE6FA"));
-            tvDspBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            tvDspBadge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            tvDspBadge.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, PioneerEqActivity.class)); }
-            });
-            topBar.addView(tvDspBadge);
-        }
-
-        View sp2 = new View(this);
-        sp2.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-        topBar.addView(sp2);
+        // Center spacer: kept 100% open for the top Floating Volume Bar so it NEVER covers FM / Dolby-DSP!
+        View spTop = new View(this);
+        spTop.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        topBar.addView(spTop);
 
         // Quick Voice + Skin Switch + Clock/Date
         TextView btnVoice = new TextView(this);
@@ -2042,7 +2021,8 @@ public class MainActivity extends Activity {
         brLp.topMargin = dp(8);
         bodyRow.setLayoutParams(brLp);
 
-        // LEFT VERTICAL GLASS DOCK (7 REGISCAR Ecosystem Apps with large metallic Pioneer OEL vector icons!)
+        // LEFT VERTICAL GLASS DOCK (7 User-Customizable Pioneer OEL Metallic Vector Tiles — Long-Press any slot to edit!)
+        final DolphinShortcutConfig dolphinCfg = new DolphinShortcutConfig(this);
         LinearLayout leftDock = new LinearLayout(this);
         leftDock.setOrientation(isPort ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         leftDock.setLayoutParams(isPort
@@ -2052,53 +2032,11 @@ public class MainActivity extends Activity {
         String activeAudio = mediaSlots.getAudioMode();
         boolean radioActive = MediaSlotConfig.AUDIO_RADIO.equals(activeAudio);
 
-        final Object[][] dockItems = new Object[][]{
-                {R.drawable.ic_pioneer_music, "MÚSICA", !radioActive, new Runnable() {
-                    @Override public void run() {
-                        mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_MP3);
-                        appRegistry.launchPackage("com.regiscar.player", "com.spotify.music");
-                    }
-                }},
-                {R.drawable.ic_pioneer_radio, "RÁDIO", radioActive, new Runnable() {
-                    @Override public void run() {
-                        mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_RADIO);
-                        appRegistry.launchPackage("com.lelong.k4811.radio", "com.nwd.radio");
-                    }
-                }},
-                {R.drawable.ic_pioneer_cam360, "360°", false, new Runnable() {
-                    @Override public void run() {
-                        if (!appRegistry.launchPackage("com.regiscar.cam360", "com.ivicar.avm")) {
-                            appRegistry.launchPackage("com.google.android.youtube", "com.waze");
-                        }
-                    }
-                }},
-                {R.drawable.ic_pioneer_bt, "FONE", false, new Runnable() {
-                    @Override public void run() {
-                        appRegistry.launchPackage("com.regiscar.fone", "com.nwd.android.phone");
-                    }
-                }},
-                {R.drawable.ic_pioneer_eq, "EQ", false, new Runnable() {
-                    @Override public void run() {
-                        startActivity(new Intent(MainActivity.this, PioneerEqActivity.class));
-                    }
-                }},
-                {R.drawable.ic_pioneer_apps, "APPS", false, new Runnable() {
-                    @Override public void run() {
-                        openAllAppsDrawer();
-                    }
-                }},
-                {R.drawable.ic_pioneer_settings, "AJUSTES", false, new Runnable() {
-                    @Override public void run() {
-                        openConfigScreen(ConfigActivity.TAB_DRIVER_PROFILE);
-                    }
-                }}
-        };
-
-        for (int i = 0; i < dockItems.length; i++) {
-            final int icoRes = (Integer) dockItems[i][0];
-            final String lbl = (String) dockItems[i][1];
-            final boolean highlight = (Boolean) dockItems[i][2];
-            final Runnable action = (Runnable) dockItems[i][3];
+        for (int i = 0; i < DolphinShortcutConfig.LEFT_COUNT; i++) {
+            final int slotIdx = i;
+            final DolphinShortcutConfig.ShortcutDef def = dolphinCfg.resolve(dolphinCfg.getLeftSlotRaw(i));
+            final boolean highlight = ("radio".equals(def.id) && radioActive)
+                    || ("music".equals(def.id) && !radioActive);
 
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
@@ -2125,7 +2063,7 @@ public class MainActivity extends Activity {
             tile.setLayoutParams(tlp);
 
             ImageView ivIco = new ImageView(this);
-            ivIco.setImageResource(icoRes);
+            ivIco.setImageResource(def.iconRes);
             ivIco.setScaleType(ImageView.ScaleType.FIT_CENTER);
             int icoSz = isPort ? dp(28) : dp(36);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(icoSz, icoSz);
@@ -2134,7 +2072,7 @@ public class MainActivity extends Activity {
             tile.addView(ivIco);
 
             TextView tLbl = new TextView(this);
-            tLbl.setText(lbl);
+            tLbl.setText(def.label);
             tLbl.setTextColor(highlight ? Color.WHITE : Color.parseColor("#D4E6F8"));
             tLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 9.5f : 11.5f);
             tLbl.setTypeface(Typeface.SANS_SERIF, highlight ? Typeface.BOLD : Typeface.NORMAL);
@@ -2143,7 +2081,13 @@ public class MainActivity extends Activity {
             tile.addView(tLbl);
 
             tile.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { action.run(); }
+                @Override public void onClick(View v) { executeDolphinShortcut(def, false); }
+            });
+            tile.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    showDolphinShortcutPicker(true, slotIdx);
+                    return true;
+                }
             });
             leftDock.addView(tile);
         }
@@ -2162,6 +2106,39 @@ public class MainActivity extends Activity {
             centerLp.topMargin = dp(10);
         }
         centerCol.setLayoutParams(centerLp);
+
+        // FM / Active Source + DOLBY • DSP row positioned cleanly BELOW the top floating bar!
+        LinearLayout subBadgeRow = new LinearLayout(this);
+        subBadgeRow.setOrientation(LinearLayout.HORIZONTAL);
+        subBadgeRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sbLp.topMargin = dp(4);
+        sbLp.bottomMargin = dp(2);
+        subBadgeRow.setLayoutParams(sbLp);
+
+        tvDolphinSourcePill = new TextView(this);
+        tvDolphinSourcePill.setText("📻 FM 106.7 MHz  ●");
+        tvDolphinSourcePill.setTextColor(Color.WHITE);
+        tvDolphinSourcePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvDolphinSourcePill.setTypeface(null, Typeface.BOLD);
+        tvDolphinSourcePill.setPadding(dp(12), dp(5), dp(12), dp(5));
+        tvDolphinSourcePill.setBackground(makeRounded(glassBg, green, 18, 1));
+        tvDolphinSourcePill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openCurrentAudioApp(); }
+        });
+        subBadgeRow.addView(tvDolphinSourcePill);
+
+        TextView tvDspBadge = new TextView(this);
+        tvDspBadge.setText("   DOLBY • DSP");
+        tvDspBadge.setTextColor(Color.parseColor("#CFE6FA"));
+        tvDspBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvDspBadge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvDspBadge.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, PioneerEqActivity.class)); }
+        });
+        subBadgeRow.addView(tvDspBadge);
+        centerCol.addView(subBadgeRow);
 
         // Transparent spacer so the HD swimming dolphins shine unobstructed in the upper-center ocean!
         View oceanWindow = new View(this);
@@ -2249,7 +2226,7 @@ public class MainActivity extends Activity {
         ctrlRow.addView(bAllQ);
         centerCol.addView(ctrlRow);
 
-        // Bottom Pioneer Source Selector Pills: FM | SPOTIFY | YT MUSIC | MP3 | COCKPIT
+        // Bottom Pioneer Source Selector Pills (5 User-Customizable Slots: default FM | SPOTIFY | YT MUSIC | MP3 | COCKPIT — without APPS!)
         LinearLayout srcRow = new LinearLayout(this);
         srcRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
@@ -2257,37 +2234,32 @@ public class MainActivity extends Activity {
         srcRow.setLayoutParams(srLp);
 
         String curAudio = mediaSlots.getAudioMode();
-        final String[][] srcPills = new String[][]{
-                {MediaSlotConfig.AUDIO_RADIO, "FM"},
-                {MediaSlotConfig.AUDIO_SPOTIFY, "SPOTIFY"},
-                {MediaSlotConfig.AUDIO_YTMUSIC, "YT MUSIC"},
-                {MediaSlotConfig.AUDIO_MP3, "MP3"},
-                {"cockpit", "COCKPIT"},
-                {"all_apps", "⊞ APPS"}
-        };
-        for (int i = 0; i < srcPills.length; i++) {
-            final String id = srcPills[i][0];
-            boolean sel = id.equals(curAudio);
+        for (int i = 0; i < DolphinShortcutConfig.BOTTOM_COUNT; i++) {
+            final int bIdx = i;
+            final DolphinShortcutConfig.ShortcutDef def = dolphinCfg.resolve(dolphinCfg.getBottomSlotRaw(i));
+            boolean sel = ("radio".equals(def.id) && MediaSlotConfig.AUDIO_RADIO.equals(curAudio))
+                    || ("spotify".equals(def.id) && MediaSlotConfig.AUDIO_SPOTIFY.equals(curAudio))
+                    || ("ytmusic".equals(def.id) && MediaSlotConfig.AUDIO_YTMUSIC.equals(curAudio))
+                    || ("music".equals(def.id) && MediaSlotConfig.AUDIO_MP3.equals(curAudio));
+
             TextView p = new TextView(this);
-            p.setText(srcPills[i][1]);
+            p.setText(def.footerLabel);
             p.setGravity(Gravity.CENTER);
+            p.setSingleLine(true);
             p.setTextColor(sel ? Color.parseColor("#041022") : Color.parseColor("#CBE4FA"));
             p.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
             p.setTypeface(null, Typeface.BOLD);
             p.setBackground(makeRounded(sel ? green : glassBg, sel ? cyan : glassStroke, 18, 1));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            if (i > 0) lp.leftMargin = dp(5);
+            if (i > 0) lp.leftMargin = dp(6);
             p.setLayoutParams(lp);
             p.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    if ("cockpit".equals(id)) {
-                        startActivity(new Intent(MainActivity.this, CockpitActivity.class));
-                    } else if ("all_apps".equals(id)) {
-                        openAllAppsDrawer();
-                    } else {
-                        mediaSlots.setAudioMode(id);
-                        buildDashboard();
-                    }
+                @Override public void onClick(View v) { executeDolphinShortcut(def, true); }
+            });
+            p.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    showDolphinShortcutPicker(false, bIdx);
+                    return true;
                 }
             });
             srcRow.addView(p);
@@ -2470,6 +2442,147 @@ public class MainActivity extends Activity {
         updateVolumeLabel();
         if (audioEqualizerView != null) audioEqualizerView.start();
         I18n.applyToViewTree(this, rootLayout);
+    }
+
+    private void executeDolphinShortcut(DolphinShortcutConfig.ShortcutDef def, boolean isFooter) {
+        if (def == null) return;
+        String id = def.id;
+        if (id.startsWith("pkg:")) {
+            if (!appRegistry.launchComponent(def.customPkg, def.customActivity)) {
+                Toast.makeText(this, "App não encontrado: " + def.label, Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        if ("radio".equals(id)) {
+            mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_RADIO);
+            if (isFooter) {
+                buildDashboard();
+            } else {
+                appRegistry.launchPackage("com.lelong.k4811.radio", "com.nwd.radio");
+            }
+        } else if ("music".equals(id)) {
+            mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_MP3);
+            if (isFooter) {
+                buildDashboard();
+            } else {
+                appRegistry.launchPackage("com.regiscar.player", "com.spotify.music");
+            }
+        } else if ("spotify".equals(id)) {
+            mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_SPOTIFY);
+            if (isFooter) {
+                buildDashboard();
+            } else {
+                appRegistry.launchPackage("com.spotify.music");
+            }
+        } else if ("ytmusic".equals(id)) {
+            mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_YTMUSIC);
+            if (isFooter) {
+                buildDashboard();
+            } else {
+                appRegistry.launchPackage("com.google.android.apps.youtube.music");
+            }
+        } else if ("cam360".equals(id)) {
+            if (!appRegistry.launchPackage("com.regiscar.cam360", "com.ivicar.avm")) {
+                Toast.makeText(this, "RegisCar 360 não instalado.", Toast.LENGTH_SHORT).show();
+            }
+        } else if ("fone".equals(id)) {
+            appRegistry.launchPackage("com.regiscar.fone", "com.nwd.android.phone");
+        } else if ("eq".equals(id)) {
+            startActivity(new Intent(MainActivity.this, PioneerEqActivity.class));
+        } else if ("apps".equals(id)) {
+            openAllAppsDrawer();
+        } else if ("settings".equals(id)) {
+            openConfigScreen(ConfigActivity.TAB_DRIVER_PROFILE);
+        } else if ("waze".equals(id)) {
+            appRegistry.launchPackage("com.waze", "com.google.android.apps.maps");
+        } else if ("maps".equals(id)) {
+            appRegistry.launchPackage("com.google.android.apps.maps", "com.waze");
+        } else if ("youtube".equals(id)) {
+            appRegistry.launchPackage("com.google.android.youtube", "app.revanced.android.youtube");
+        } else if ("netflix".equals(id)) {
+            appRegistry.launchPackage("com.netflix.mediaclient", "com.amazon.avod.thirdpartyclient");
+        } else if ("cockpit".equals(id)) {
+            startActivity(new Intent(MainActivity.this, CockpitActivity.class));
+        } else if ("obd".equals(id)) {
+            openConfigScreen(ConfigActivity.TAB_OBD2);
+        } else if ("carplay".equals(id)) {
+            appRegistry.launchPackage("com.zjinnova.zlink", "com.carlinkit.autokit", "com.tlink.app");
+        } else if ("boot".equals(id)) {
+            if (!appRegistry.launchPackage("com.regiscar.boot")) {
+                openConfigScreen(ConfigActivity.TAB_UPDATES);
+            }
+        } else if ("swc".equals(id)) {
+            // Find exact steering-wheel control activity among installed apps!
+            boolean launched = false;
+            try {
+                List<AppRegistry.AppItem> all = appRegistry.loadAllLaunchableApps();
+                for (AppRegistry.AppItem it : all) {
+                    String low = (it.label + " " + it.packageName + " " + it.activityName).toLowerCase(Locale.US);
+                    if (low.contains("volante") || low.contains("ctrl. vol") || low.contains("swc") || low.contains("keystudy") || low.contains("steering")) {
+                        launched = appRegistry.launchAppItem(it);
+                        break;
+                    }
+                }
+            } catch (Throwable ignored) {}
+            if (!launched) {
+                HeadUnitPlatformDetector.openHeadUnitCarSettings(this, HeadUnitPlatformDetector.detect(this));
+            }
+        }
+    }
+
+    private void showDolphinShortcutPicker(final boolean isLeftDock, final int slotIdx) {
+        final DolphinShortcutConfig cfg = new DolphinShortcutConfig(this);
+        final int n = DolphinShortcutConfig.PRESETS.length;
+        String[] labels = new String[n + 2];
+        for (int i = 0; i < n; i++) {
+            labels[i] = DolphinShortcutConfig.PRESETS[i].label + " (" + DolphinShortcutConfig.PRESETS[i].footerLabel + ")";
+        }
+        labels[n] = "📱 Escolher qualquer app instalado na central...";
+        labels[n + 1] = "↺ Restaurar botões padrão da Skin Golfinho";
+
+        new AlertDialog.Builder(this)
+                .setTitle((isLeftDock ? "Personalizar Botão Lateral #" : "Personalizar Botão Rodapé #") + (slotIdx + 1))
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which < n) {
+                            String chosenId = DolphinShortcutConfig.PRESETS[which].id;
+                            if (isLeftDock) cfg.setLeftSlotRaw(slotIdx, chosenId);
+                            else cfg.setBottomSlotRaw(slotIdx, chosenId);
+                            buildDashboard();
+                        } else if (which == n) {
+                            showDolphinInstalledAppPicker(isLeftDock, slotIdx);
+                        } else {
+                            cfg.resetDefaults();
+                            buildDashboard();
+                            Toast.makeText(MainActivity.this, "Botões da Skin Golfinho restaurados!", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void showDolphinInstalledAppPicker(final boolean isLeftDock, final int slotIdx) {
+        final List<AppRegistry.AppItem> apps = appRegistry.loadAllLaunchableApps();
+        if (apps.isEmpty()) return;
+        String[] names = new String[apps.size()];
+        for (int i = 0; i < apps.size(); i++) {
+            names[i] = apps.get(i).label;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Escolher App (com ícone estilo Pioneer)")
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        AppRegistry.AppItem it = apps.get(which);
+                        DolphinShortcutConfig cfg = new DolphinShortcutConfig(MainActivity.this);
+                        String enc = DolphinShortcutConfig.encodeCustomApp(it.packageName, it.activityName, it.label);
+                        if (isLeftDock) cfg.setLeftSlotRaw(slotIdx, enc);
+                        else cfg.setBottomSlotRaw(slotIdx, enc);
+                        buildDashboard();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     private Button makeDolphinRoundBtn(String txt, int sizePx, boolean primary) {
@@ -6651,7 +6764,7 @@ public class MainActivity extends Activity {
                     @Override
                     public void onClick(View v) {
                         if (dlgRef[0] != null) dlgRef[0].dismiss();
-                        appRegistry.launchPackage(item.packageName);
+                        appRegistry.launchAppItem(item);
                     }
                 });
                 row.addView(tile);

@@ -161,6 +161,28 @@ public class AppRegistry {
         }
     }
 
+    public boolean launchAppItem(AppItem item) {
+        if (item == null) return false;
+        return launchComponent(item.packageName, item.activityName);
+    }
+
+    public boolean launchComponent(String pkg, String activityName) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        markUserLaunch();
+        if (activityName != null && !activityName.isEmpty()) {
+            try {
+                Intent i = new Intent(Intent.ACTION_MAIN);
+                i.addCategory(Intent.CATEGORY_LAUNCHER);
+                i.setComponent(new android.content.ComponentName(pkg, activityName));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                ctx.startActivity(i);
+                return true;
+            } catch (Exception ignored) {
+            }
+        }
+        return launchPackage(pkg);
+    }
+
     public boolean launchPackage(String... preferredPackages) {
         markUserLaunch();
         for (String pkg : preferredPackages) {

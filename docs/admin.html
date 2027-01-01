@@ -597,6 +597,22 @@
           box.innerHTML = '<p class="muted">Nenhuma versão encontrada para este app.</p>';
           return;
         }
+        // Sync compact release catalog into Firebase /releases_cache/<appId> so all head units read from Firebase with ZERO GitHub rate limit!
+        try {
+          const compact = rels.filter(r => !r.draft).slice(0, 15).map(r => ({
+            tag_name: r.tag_name || '',
+            name: r.name || '',
+            body: r.body || '',
+            published_at: r.published_at || '',
+            prerelease: !!r.prerelease,
+            assets: (r.assets || []).filter(a => (a.name || '').toLowerCase().endsWith('.apk')).slice(0, 1).map(a => ({
+              name: a.name || '',
+              browser_download_url: a.browser_download_url || '',
+              size: a.size || 0
+            }))
+          }));
+          fbDb.ref('releases_cache/' + appId).set({ updatedAt: Date.now(), items: compact }).catch(() => {});
+        } catch (e) {}
         renderAdminReleasesList(appId, rels);
         if (permWarn) {
           box.insertAdjacentHTML('afterbegin',

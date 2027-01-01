@@ -611,7 +611,33 @@ public class Obd2Manager {
         }
     }
 
+    private static boolean isLikelyPhoneDevice(BluetoothDevice dev) {
+        if (dev == null) return false;
+        try {
+            android.bluetooth.BluetoothClass bc = dev.getBluetoothClass();
+            if (bc != null && bc.getMajorDeviceClass() == android.bluetooth.BluetoothClass.Device.Major.PHONE) {
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            String n = dev.getName();
+            if (n != null) {
+                String low = n.toLowerCase(Locale.US);
+                if (low.contains("iphone") || low.contains("galaxy") || low.contains("samsung")
+                        || low.contains("xiaomi") || low.contains("redmi") || low.contains("motorola")
+                        || low.contains("pixel") || low.contains("moto g") || low.contains("celular")) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     private BluetoothSocket openBestSppSocket(BluetoothDevice dev) {
+        if (isLikelyPhoneDevice(dev)) {
+            data.statusText = "Dispositivo selecionado é um celular, não um scanner OBD2.";
+            return null;
+        }
         // 1. Insecure SPP first (fastest & most reliable on ELM327 v1.5/v2.1 + K4811 head units)
         try {
             BluetoothSocket s = dev.createInsecureRfcommSocketToServiceRecord(SPP_UUID);

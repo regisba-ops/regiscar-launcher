@@ -283,6 +283,123 @@ public class UpdateManager {
         return fetchReleasesForTarget(TARGET_LAUNCHER);
     }
 
+    private static final long FIREBASE_CACHE_TTL_MS = 30L * 60L * 1000L; // 30 min shared cloud cache
+    private static final long LOCAL_CACHE_TTL_MS = 15L * 60L * 1000L;    // 15 min local cache
+
+    private JSONArray fetchFirebaseCachedReleases(String appId, boolean ignoreTtl) {
+        HttpURLConnection c = null;
+        try {
+            URL u = new URL(FIREBASE_RTDB + "/releases_cache/" + appId + ".json");
+            c = (HttpURLConnection) u.openConnection();
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(8000);
+            if (c.getResponseCode() == 200) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+                String raw = sb.toString().trim();
+                if (raw.startsWith("{") && !raw.equals("null")) {
+                    JSONObject wrap = new JSONObject(raw);
+                    long updatedAt = wrap.optLong("updatedAt", 0L);
+                    JSONArray items = wrap.optJSONArray("items");
+                    if (items != null && items.length() > 0) {
+                        if (ignoreTtl || (System.currentTimeMillis() - updatedAt) < FIREBASE_CACHE_TTL_MS) {
+                            return items;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (c != null) c.disconnect();
+        }
+        return null;
+    }
+
+    private void saveFirebaseCachedReleases(final String appId, final JSONArray compactItems) {
+        if (compactItems == null || compactItems.length() == 0) return;
+        HttpURLConnection c = null;
+        try {
+            JSONObject wrap = new JSONObject();
+            wrap.put("updatedAt", System.currentTimeMillis());
+            wrap.put("items", compactItems);
+            URL u = new URL(FIREBASE_RTDB + "/releases_cache/" + appId + ".json");
+            c = (HttpURLConnection) u.openConnection();
+            c.setRequestMethod("PUT");
+            c.setDoOutput(true);
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(8000);
+            c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            byte[] payload = wrap.toString().getBytes("UTF-8");
+            c.getOutputStream().write(payload);
+            c.getOutputStream().flush();
+            c.getResponseCode();
+        } catch (Throwable ignored) {
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private JSONArray buildCompactCacheArray(JSONArray ghArr) {
+        JSONArray compact = new JSONArray();
+        try {
+            int max = Math.min(ghArr.length(), 15);
+            for (int i = 0; i < max; i++) {
+                JSONObject o = ghArr.optJSONObject(i);
+                if (o == null || o.optBoolean("draft", false)) continue;
+                JSONObject c = new JSONObject();
+                c.put("tag_name", o.optString("tag_name", ""));
+                c.put("name", o.optString("name", ""));
+                c.put("body", o.optString("body", ""));
+                c.put("published_at", o.optString("published_at", ""));
+                c.put("prerelease", o.optBoolean("prerelease", false));
+                JSONArray assets = o.optJSONArray("assets");
+                JSONArray cAssets = new JSONArray();
+                if (assets != null) {
+                    for (int a = 0; a < assets.length(); a++) {
+                        JSONObject as = assets.optJSONObject(a);
+                        if (as != null && as.optString("name", "").toLowerCase(Locale.US).endsWith(".apk")) {
+                            JSONObject ca = new JSONObject();
+                            ca.put("name", as.optString("name", ""));
+                            ca.put("browser_download_url", as.optString("browser_download_url", ""));
+                            ca.put("size", as.optLong("size", 0));
+                            cAssets.put(ca);
+                            break;
+                        }
+                    }
+                }
+                c.put("assets", cAssets);
+                compact.put(c);
+            }
+        } catch (Throwable ignored) {}
+        return compact;
+    }
+
+    private JSONArray loadLocalCachedReleases(String appId, boolean ignoreTtl) {
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            long ts = sp.getLong("cache_ts_" + appId, 0L);
+            String json = sp.getString("cache_json_" + appId, "");
+            if (!json.isEmpty() && (ignoreTtl || (System.currentTimeMillis() - ts) < LOCAL_CACHE_TTL_MS)) {
+                return new JSONArray(json);
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private void saveLocalCachedReleases(String appId, JSONArray compact) {
+        if (compact == null || compact.length() == 0) return;
+        try {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putLong("cache_ts_" + appId, System.currentTimeMillis())
+                    .putString("cache_json_" + appId, compact.toString())
+                    .apply();
+        } catch (Throwable ignored) {}
+    }
+
     public List<ReleaseInfo> fetchReleasesForTarget(AppTarget target) {
         lastError = "";
         List<ReleaseInfo> result = new ArrayList<ReleaseInfo>();
@@ -291,37 +408,67 @@ public class UpdateManager {
         String installed = getInstalledVersionForPackage(target.packageName);
         boolean notInstalled = installed.isEmpty();
 
-        HttpURLConnection conn = null;
-        try {
-            URL url = new URL("https://api.github.com/repos/" + repo + "/releases?per_page=25");
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(12000);
-            conn.setReadTimeout(15000);
-            conn.setRequestProperty("Accept", "application/vnd.github+json");
-            conn.setRequestProperty("User-Agent", "RegisCarLauncher/" + getInstalledVersionName());
+        JSONArray arr = null;
+        // 1. Try Firebase shared cache first (ZERO GitHub API rate limit!)
+        arr = fetchFirebaseCachedReleases(target.id, false);
+        // 2. Try local cache if fresh
+        if (arr == null) {
+            arr = loadLocalCachedReleases(target.id, false);
+        }
 
-            int code = conn.getResponseCode();
-            if (code != 200) {
-                if (code == 404) {
-                    lastError = "Repositório \"" + repo + "\" não encontrado ou privado (HTTP 404).";
-                } else if (code == 403) {
-                    lastError = "Limite de consultas do GitHub atingido (HTTP 403). Tente novamente em alguns minutos.";
+        // 3. Only query GitHub API when caches are empty or expired
+        if (arr == null) {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL("https://api.github.com/repos/" + repo + "/releases?per_page=15");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(15000);
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setRequestProperty("User-Agent", "RegisCarLauncher/" + getInstalledVersionName());
+
+                int code = conn.getResponseCode();
+                if (code == 200) {
+                    BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                    br.close();
+                    JSONArray ghArr = new JSONArray(sb.toString());
+                    arr = buildCompactCacheArray(ghArr);
+                    saveLocalCachedReleases(target.id, arr);
+                    saveFirebaseCachedReleases(target.id, arr);
                 } else {
-                    lastError = "Erro ao consultar GitHub (HTTP " + code + ").";
+                    // Rate limited or temporary error: fallback gracefully to stale Firebase or local cache!
+                    arr = fetchFirebaseCachedReleases(target.id, true);
+                    if (arr == null) arr = loadLocalCachedReleases(target.id, true);
+                    if (arr == null) {
+                        if (code == 404) {
+                            lastError = "Repositório \"" + repo + "\" não encontrado ou privado (HTTP 404).";
+                        } else if (code == 403 || code == 429) {
+                            lastError = "Limite do GitHub atingido (HTTP " + code + "). Atualize as Regras do Firebase para ativar o cache ilimitado.";
+                        } else {
+                            lastError = "Erro ao consultar GitHub (HTTP " + code + ").";
+                        }
+                        return result;
+                    }
                 }
-                return result;
+            } catch (Exception e) {
+                arr = fetchFirebaseCachedReleases(target.id, true);
+                if (arr == null) arr = loadLocalCachedReleases(target.id, true);
+                if (arr == null) {
+                    lastError = "Falha de rede: " + e.getMessage();
+                    return result;
+                }
+            } finally {
+                if (conn != null) conn.disconnect();
             }
+        }
 
-            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) sb.append(line);
-            br.close();
-
+        try {
             boolean isTester = refreshIsTestAccountSync();
             JSONObject ctrlMap = fetchReleaseControlMap(target.id);
-            JSONArray arr = new JSONArray(sb.toString());
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject obj = arr.getJSONObject(i);
                 if (obj.optBoolean("draft", false)) continue;
@@ -373,9 +520,7 @@ public class UpdateManager {
                 result.add(info);
             }
         } catch (Exception e) {
-            lastError = "Sem conexão com o GitHub (" + e.getClass().getSimpleName() + "). Verifique o Wi-Fi da central.";
-        } finally {
-            if (conn != null) conn.disconnect();
+            lastError = "Sem conexão com o servidor de atualizações (" + e.getClass().getSimpleName() + "). Verifique o Wi-Fi da central.";
         }
         return result;
     }

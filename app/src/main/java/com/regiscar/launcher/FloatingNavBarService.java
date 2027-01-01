@@ -10,24 +10,22 @@ import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Handler;
 import android.os.IBinder;
-import android.os.Looper;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 /**
- * Floating Top Control Bar (for touch-only Android head units without physical hardware buttons!).
- * Buttons: Mute | Vol- | Vol+ | Home | Back | Collapse/Expand
- * Stays accessible over ANY app (Launcher, Waze, Maps, YouTube, Netflix, Spotify, Radio)
- * and avoids the top system status-bar gesture zone so every tap responds immediately.
+ * Floating Top Audio Control Bar (for touch-only Android head units without physical volume buttons).
+ * Icon-only, zero text: Mute | Vol- | Vol+ | Hide/Expand.
+ * Uses the exact K4811/NWD MCU hardware broadcast protocol (extra_key_type=0, extra_key_value=14/15
+ * & ACTION_SET_MUTE) plus Android AudioManager STREAM_MUSIC so it works over ANY app and FM Radio!
  */
 public class FloatingNavBarService extends Service {
     private static final String PREFS = "regiscar_floatbar_prefs";
@@ -38,7 +36,6 @@ public class FloatingNavBarService extends Service {
     private View overlayView;
     private boolean expanded = true;
     private boolean isMuted = false;
-    private final Handler ui = new Handler(Looper.getMainLooper());
 
     public static boolean isEnabled(Context ctx) {
         return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -99,6 +96,10 @@ public class FloatingNavBarService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        try {
+            int muteSetting = Settings.System.getInt(getContentResolver(), "mcu_mute_state", 0);
+            isMuted = (muteSetting == 1);
+        } catch (Throwable ignored) {}
         rebuildOverlay();
         return START_STICKY;
     }
@@ -126,9 +127,6 @@ public class FloatingNavBarService extends Service {
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
 
-        // IMPORTANT: Do NOT use FLAG_LAYOUT_IN_SCREEN at y=0..4dp, because head-unit SystemUI
-        // intercepts touches in the top status-bar pull-down strip! Placing below status bar
-        // with FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL ensures 100% responsive taps.
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -139,7 +137,7 @@ public class FloatingNavBarService extends Service {
         if (topMode) {
             lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
             lp.x = 0;
-            lp.y = dp(10);
+            lp.y = dp(4);
         } else {
             lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
             lp.x = dp(6);
@@ -155,9 +153,9 @@ public class FloatingNavBarService extends Service {
             tab.setGravity(Gravity.CENTER);
             tab.setClickable(true);
             tab.setFocusable(false);
-            if (topMode) tab.setPadding(dp(28), dp(6), dp(28), dp(8));
+            if (topMode) tab.setPadding(dp(28), dp(2), dp(28), dp(6));
             else tab.setPadding(dp(10), dp(24), dp(10), dp(24));
-            tab.setBackground(makeBg(Color.parseColor("#E6081526"), Color.parseColor("#AA00D4FF"), 16));
+            tab.setBackground(makeBg(Color.parseColor("#E6081526"), Color.parseColor("#AA00D4FF"), 14));
             tab.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     expanded = true;
@@ -172,31 +170,28 @@ public class FloatingNavBarService extends Service {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(topMode ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         bar.setGravity(Gravity.CENTER);
-        bar.setPadding(dp(topMode ? 10 : 6), dp(topMode ? 6 : 10), dp(topMode ? 10 : 6), dp(topMode ? 6 : 10));
-        bar.setBackground(makeBg(Color.parseColor("#EB081424"), Color.parseColor("#AA00D4FF"), 20));
+        bar.setPadding(dp(topMode ? 8 : 5), dp(topMode ? 5 : 8), dp(topMode ? 8 : 5), dp(topMode ? 5 : 8));
+        bar.setBackground(makeBg(Color.parseColor("#E6071526"), Color.parseColor("#9900D4FF"), 18));
 
-        // 1. MUDO
-        bar.addView(makeBarBtn(isMuted ? "🔇" : "🔈", Color.parseColor("#FFB74D"), topMode, new View.OnClickListener() {
+        // 1. MUDO (Icon only)
+        bar.addView(makeIconBtn(isMuted ? R.drawable.ic_float_mute : R.drawable.ic_float_unmute,
+                isMuted ? Color.parseColor("#66FFB74D") : Color.parseColor("#AA132845"),
+                topMode, new View.OnClickListener() {
             @Override public void onClick(View v) { toggleMute(); }
         }));
-        // 2. ABAIXAR VOLUME
-        bar.addView(makeBarBtn("🔉−", Color.parseColor("#00E5FF"), topMode, new View.OnClickListener() {
+        // 2. VOLUME - (Icon only)
+        bar.addView(makeIconBtn(R.drawable.ic_float_vol_down,
+                Color.parseColor("#AA132845"), topMode, new View.OnClickListener() {
             @Override public void onClick(View v) { adjustVol(AudioManager.ADJUST_LOWER); }
         }));
-        // 3. AUMENTAR VOLUME
-        bar.addView(makeBarBtn("🔊+", Color.parseColor("#00E5FF"), topMode, new View.OnClickListener() {
+        // 3. VOLUME + (Icon only)
+        bar.addView(makeIconBtn(R.drawable.ic_float_vol_up,
+                Color.parseColor("#AA132845"), topMode, new View.OnClickListener() {
             @Override public void onClick(View v) { adjustVol(AudioManager.ADJUST_RAISE); }
         }));
-        // 4. HOME
-        bar.addView(makeBarBtn("🏠", Color.parseColor("#2EE59D"), topMode, new View.OnClickListener() {
-            @Override public void onClick(View v) { goHome(); }
-        }));
-        // 5. VOLTAR (BACK)
-        bar.addView(makeBarBtn("◀", Color.parseColor("#F8FAFC"), topMode, new View.OnClickListener() {
-            @Override public void onClick(View v) { triggerBack(); }
-        }));
-        // 6. RECOLHER
-        bar.addView(makeBarBtn(topMode ? "⌃" : "❮", Color.parseColor("#94A3B8"), topMode, new View.OnClickListener() {
+        // 4. ESCONDER (Icon only)
+        bar.addView(makeIconBtn(R.drawable.ic_float_hide,
+                Color.parseColor("#880D1D33"), topMode, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 expanded = false;
                 rebuildOverlay();
@@ -207,16 +202,14 @@ public class FloatingNavBarService extends Service {
         wm.addView(overlayView, lp);
     }
 
-    private TextView makeBarBtn(String txt, int fg, boolean horizontal, final View.OnClickListener click) {
-        final TextView tv = new TextView(this);
-        tv.setText(txt);
-        tv.setTextColor(fg);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        tv.setTypeface(null, Typeface.BOLD);
-        tv.setGravity(Gravity.CENTER);
-        tv.setClickable(true);
-        tv.setFocusable(false);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(42));
+    private ImageView makeIconBtn(int resId, int fill, boolean horizontal, final View.OnClickListener click) {
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(resId);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setPadding(dp(11), dp(8), dp(11), dp(8));
+        iv.setClickable(true);
+        iv.setFocusable(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(50), dp(40));
         if (horizontal) {
             lp.leftMargin = dp(4);
             lp.rightMargin = dp(4);
@@ -224,110 +217,72 @@ public class FloatingNavBarService extends Service {
             lp.topMargin = dp(4);
             lp.bottomMargin = dp(4);
         }
-        tv.setLayoutParams(lp);
-        tv.setBackground(makeBg(Color.parseColor("#AA132845"), Color.parseColor("#5500D4FF"), 12));
-        tv.setOnTouchListener(new View.OnTouchListener() {
+        iv.setLayoutParams(lp);
+        iv.setBackground(makeBg(fill, Color.parseColor("#5500D4FF"), 12));
+        iv.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, MotionEvent event) {
                 if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                    v.setAlpha(0.55f);
+                    v.setAlpha(0.50f);
                 } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
                     v.setAlpha(1.0f);
                 }
-                return false; // allow OnClickListener to fire!
+                return false;
             }
         });
-        tv.setOnClickListener(click);
-        return tv;
+        iv.setOnClickListener(click);
+        return iv;
     }
 
     private void adjustVol(int dir) {
+        // 1. Exact K4811 / NWD MCU hardware volume broadcast (same protocol as MainActivity.adjustVolume!)
+        try {
+            if (dir == AudioManager.ADJUST_RAISE) {
+                if (isMuted) {
+                    isMuted = false;
+                    rebuildOverlay();
+                }
+                Intent unmute = new Intent("com.nwd.action.ACTION_SET_MUTE");
+                unmute.putExtra("extra_mute", false);
+                sendBroadcast(unmute);
+            }
+            Intent nwd = new Intent("com.nwd.action.ACTION_KEY_VALUE");
+            nwd.putExtra("extra_key_type", (byte) 0);
+            nwd.putExtra("extra_key_value", (byte) (dir == AudioManager.ADJUST_RAISE ? 14 : 15));
+            sendBroadcast(nwd);
+        } catch (Throwable ignored) {}
+
+        // 2. Android STREAM_MUSIC volume with system UI bar (works on all non-NWD head units & streaming apps)
         try {
             AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
             if (am != null) {
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI);
-                try {
-                    am.adjustVolume(dir, AudioManager.FLAG_SHOW_UI);
-                } catch (Throwable ignored) {}
             }
-        } catch (Exception ignored) {}
-        // Also send NWD/K4811 MCU volume broadcast for FM Radio / hardware amp!
-        try {
-            Intent nwd = new Intent(dir == AudioManager.ADJUST_RAISE
-                    ? "com.nwd.action.ACTION_VOLUME_ADD"
-                    : "com.nwd.action.ACTION_VOLUME_SUB");
-            sendBroadcast(nwd);
-        } catch (Exception ignored) {}
-        try {
-            Intent swc = new Intent("com.nwd.action.ACTION_KEY_VALUE");
-            swc.putExtra("key_value", dir == AudioManager.ADJUST_RAISE ? 24 : 25);
-            sendBroadcast(swc);
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
     }
 
     private void toggleMute() {
         isMuted = !isMuted;
+        // 1. Exact K4811 / NWD MCU hardware mute broadcast
         try {
             Intent nwd = new Intent("com.nwd.action.ACTION_SET_MUTE");
             nwd.putExtra("extra_mute", isMuted);
             sendBroadcast(nwd);
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
+
+        // 2. Android STREAM_MUSIC mute
         try {
             AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
             if (am != null) {
                 if (Build.VERSION.SDK_INT >= 23) {
                     am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
-                            isMuted ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_SHOW_UI);
+                            isMuted ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE,
+                            AudioManager.FLAG_SHOW_UI);
                 } else {
                     am.setStreamMute(AudioManager.STREAM_MUSIC, isMuted);
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
         rebuildOverlay();
-    }
-
-    private void goHome() {
-        try {
-            Intent i = new Intent(this, MainActivity.class);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-            startActivity(i);
-            return;
-        } catch (Exception ignored) {}
-        try {
-            Intent h = new Intent(Intent.ACTION_MAIN);
-            h.addCategory(Intent.CATEGORY_HOME);
-            h.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(h);
-        } catch (Exception ignored) {}
-    }
-
-    private void triggerBack() {
-        // 1. NWD / FYT / Topway head-unit MCU Back broadcast (works across all apps on Chinese head units)
-        try { sendBroadcast(new Intent("com.nwd.action.ACTION_KEY_BACK")); } catch (Throwable ignored) {}
-        try { sendBroadcast(new Intent("com.android.action.ACTION_BACK")); } catch (Throwable ignored) {}
-        // 2. Shell keyevent fallback (works on permissive/rooted head units)
-        new Thread(new Runnable() {
-            @Override public void run() {
-                boolean sent = false;
-                try {
-                    Process p = Runtime.getRuntime().exec(new String[]{"input", "keyevent", "4"});
-                    int rc = p.waitFor();
-                    if (rc == 0) sent = true;
-                } catch (Throwable ignored) {}
-                if (!sent) {
-                    ui.post(new Runnable() {
-                        @Override public void run() {
-                            // Safe fallback if Android blocks cross-app BACK without Accessibility:
-                            // if REGISCAR is not foreground, notify briefly or let user return Home
-                            try {
-                                Intent b = new Intent("com.regiscar.launcher.ACTION_FLOAT_BACK");
-                                b.setPackage(getPackageName());
-                                sendBroadcast(b);
-                            } catch (Throwable ignored) {}
-                        }
-                    });
-                }
-            }
-        }).start();
     }
 
     private GradientDrawable makeBg(int fill, int stroke, int radDp) {
