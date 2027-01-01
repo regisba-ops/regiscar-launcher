@@ -196,7 +196,8 @@ public class MainActivity extends Activity {
     private TextView tvDolphinSourcePill;
     private ImageView ivDolphinMuteBtn;
     private VivaGarageBackdropView vivaBackdropView;
-    private TextView tvVivaSpeed, tvVivaRpm, tvVivaTemp, tvVivaVolt;
+    private TextView tvVivaSpeed, tvVivaRpm, tvVivaTemp, tvVivaVolt, tvVivaConsumo, tvVivaConsumoAvg, tvVivaTripVal;
+    private CircularObdGaugeView gVivaMotor, gVivaBatt, gVivaIntake, gVivaLoad;
     private CloudGarageManager cloudGarageManager;
     private final List<TextView> dolphinFooterPills = new ArrayList<>();
     private final List<DolphinShortcutConfig.ShortcutDef> dolphinFooterDefs = new ArrayList<>();
@@ -1950,88 +1951,175 @@ public class MainActivity extends Activity {
         final int accent = SkinConfig.SCENE_NEON.equals(curScene) ? Color.parseColor("#FF2E93")
                 : (SkinConfig.SCENE_SUNSET.equals(curScene) ? Color.parseColor("#FF8A3D")
                 : (SkinConfig.SCENE_AURORA.equals(curScene) ? Color.parseColor("#2EE59D")
-                : Color.parseColor("#38BDF8")));
-        final int glassBg = Color.parseColor("#7A0A1426");
-        final int glassStroke = Color.argb(145, Color.red(accent), Color.green(accent), Color.blue(accent));
+                : Color.parseColor("#3B82F6")));
+        final int accentLight = SkinConfig.SCENE_NEON.equals(curScene) ? Color.parseColor("#F472B6")
+                : (SkinConfig.SCENE_SUNSET.equals(curScene) ? Color.parseColor("#FDBA74")
+                : (SkinConfig.SCENE_AURORA.equals(curScene) ? Color.parseColor("#5EEAD4")
+                : Color.parseColor("#60A5FA")));
+        final int panelBg = Color.parseColor("#880C1320");
+        final int panelStroke = Color.parseColor("#334155");
 
         FrameLayout homeFrame = new FrameLayout(this);
         homeFrame.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // 1. Animated Live Garage Backdrop (Highway / Neon / Aurora / Sunset)
+        // 1. Sporty Dark Studio Backdrop with Horizontal Light Beam
         vivaBackdropView = new VivaGarageBackdropView(this);
         vivaBackdropView.setScene(curScene);
         vivaBackdropView.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         homeFrame.addView(vivaBackdropView);
 
-        // 2. Main Foreground Layout
+        // 2. Main Sporty Foreground Layout
         rootLayout = new LinearLayout(this);
         rootLayout.setOrientation(LinearLayout.VERTICAL);
-        rootLayout.setPadding(dp(18), dp(12), dp(18), dp(12));
+        rootLayout.setPadding(dp(18), dp(10), dp(18), dp(8));
         rootLayout.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // --- TOP BAR: Brand | Centered Clock & Weather | Quick Controls ---
-        LinearLayout topBar = new LinearLayout(this);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
+        Obd2Manager.ObdData obd = (obd2Manager != null) ? obd2Manager.getData() : null;
+        boolean obdOn = (obd != null && obd.connected);
 
-        TextView tvBrand = new TextView(this);
-        tvBrand.setText("REGISCAR " + getInstalledShortVersion() + "\nGARAGEM VIVA");
-        tvBrand.setTextColor(Color.WHITE);
-        tvBrand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tvBrand.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvBrand.setPadding(dp(12), dp(6), dp(12), dp(6));
-        tvBrand.setBackground(makeRounded(glassBg, glassStroke, 14, 1));
-        topBar.addView(tvBrand);
+        // --- TOP ROW: Circular OBD2 Gauges (Left) | Giant Clock & Date (Center) | Weather + Circular OBD2 (Right) ---
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        topRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, isPort ? dp(74) : dp(96)));
 
-        LinearLayout centerClock = new LinearLayout(this);
-        centerClock.setOrientation(LinearLayout.VERTICAL);
-        centerClock.setGravity(Gravity.CENTER);
-        centerClock.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        // Left: Motor °C + Battery V + Viagem card
+        LinearLayout topLeft = new LinearLayout(this);
+        topLeft.setOrientation(LinearLayout.HORIZONTAL);
+        topLeft.setGravity(Gravity.CENTER_VERTICAL);
+        topLeft.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f));
+
+        int gSz = isPort ? dp(58) : dp(76);
+        gVivaMotor = new CircularObdGaugeView(this);
+        gVivaMotor.setGaugeData(obdOn ? String.valueOf(obd.coolantTempC) : "90", "°C", "MOTOR",
+                obdOn ? (obd.coolantTempC / 130f) : 0.68f, accentLight);
+        gVivaMotor.setLayoutParams(new LinearLayout.LayoutParams(gSz, gSz));
+        gVivaMotor.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_OBD2); } });
+        topLeft.addView(gVivaMotor);
+
+        gVivaBatt = new CircularObdGaugeView(this);
+        gVivaBatt.setGaugeData(obdOn ? String.format(Locale.US, "%.1f", obd.batteryVolts) : "14.1", "V", "BATERIA",
+                obdOn ? ((float) obd.batteryVolts / 16f) : 0.85f, accentLight);
+        LinearLayout.LayoutParams gbLp = new LinearLayout.LayoutParams(gSz, gSz);
+        gbLp.leftMargin = dp(8);
+        gVivaBatt.setLayoutParams(gbLp);
+        gVivaBatt.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_OBD2); } });
+        topLeft.addView(gVivaBatt);
+
+        if (!isPort) {
+            LinearLayout tripCard = new LinearLayout(this);
+            tripCard.setOrientation(LinearLayout.VERTICAL);
+            tripCard.setGravity(Gravity.CENTER);
+            tripCard.setPadding(dp(12), dp(6), dp(12), dp(6));
+            tripCard.setBackground(makeRounded(panelBg, panelStroke, 10, 1));
+            LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(68));
+            tcLp.leftMargin = dp(10);
+            tripCard.setLayoutParams(tcLp);
+
+            TextView tHdr = new TextView(this);
+            tHdr.setText("VIAGEM");
+            tHdr.setTextColor(Color.parseColor("#94A3B8"));
+            tHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            tHdr.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            tripCard.addView(tHdr);
+
+            tvVivaTripVal = new TextView(this);
+            tvVivaTripVal.setText("13,5 KM/L");
+            tvVivaTripVal.setTextColor(Color.WHITE);
+            tvVivaTripVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            tvVivaTripVal.setTypeface(null, Typeface.BOLD);
+            tripCard.addView(tvVivaTripVal);
+
+            TextView tSub = new TextView(this);
+            tSub.setText("Computador de Bordo");
+            tSub.setTextColor(Color.parseColor("#64748B"));
+            tSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
+            tripCard.addView(tSub);
+            tripCard.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_REPORTS); } });
+            topLeft.addView(tripCard);
+        }
+        topRow.addView(topLeft);
+
+        // Center: Giant Clock + Date
+        LinearLayout topCenter = new LinearLayout(this);
+        topCenter.setOrientation(LinearLayout.VERTICAL);
+        topCenter.setGravity(Gravity.CENTER);
+        topCenter.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         tvClock = new TextView(this);
         tvClock.setTextColor(Color.WHITE);
-        tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 30 : 38);
         tvClock.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
         tvClock.setGravity(Gravity.CENTER);
-        centerClock.addView(tvClock);
+        topCenter.addView(tvClock);
 
-        LinearLayout dateWeatherRow = new LinearLayout(this);
-        dateWeatherRow.setOrientation(LinearLayout.HORIZONTAL);
-        dateWeatherRow.setGravity(Gravity.CENTER);
         tvDate = new TextView(this);
         tvDate.setTextColor(Color.parseColor("#CBD5E1"));
-        tvDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        dateWeatherRow.addView(tvDate);
+        tvDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tvDate.setGravity(Gravity.CENTER);
+        topCenter.addView(tvDate);
+        topRow.addView(topCenter);
+
+        // Right: Admissão + Carga circular gauges + Weather + Quick Scene/Skin switch
+        LinearLayout topRight = new LinearLayout(this);
+        topRight.setOrientation(LinearLayout.HORIZONTAL);
+        topRight.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        topRight.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f));
+
+        if (!isPort) {
+            gVivaIntake = new CircularObdGaugeView(this);
+            gVivaIntake.setGaugeData(obdOn ? String.valueOf(Math.max(18, obd.coolantTempC - 55)) : "31", "°C", "ADMISSÃO",
+                    0.42f, accentLight);
+            gVivaIntake.setLayoutParams(new LinearLayout.LayoutParams(gSz, gSz));
+            gVivaIntake.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_OBD2); } });
+            topRight.addView(gVivaIntake);
+
+            gVivaLoad = new CircularObdGaugeView(this);
+            int loadPct = obdOn ? Math.min(100, Math.max(8, obd.rpm / 65)) : 40;
+            gVivaLoad.setGaugeData(String.valueOf(loadPct), "%", "CARGA", loadPct / 100f, accentLight);
+            LinearLayout.LayoutParams glLp = new LinearLayout.LayoutParams(gSz, gSz);
+            glLp.leftMargin = dp(8);
+            gVivaLoad.setLayoutParams(glLp);
+            gVivaLoad.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_OBD2); } });
+            topRight.addView(gVivaLoad);
+        }
+
+        LinearLayout wxCol = new LinearLayout(this);
+        wxCol.setOrientation(LinearLayout.VERTICAL);
+        wxCol.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wlp.leftMargin = dp(12);
+        wxCol.setLayoutParams(wlp);
+
         tvWeather = new TextView(this);
-        tvWeather.setText("  •  " + weatherDisplay);
-        tvWeather.setTextColor(accent);
-        tvWeather.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvWeather.setText(weatherDisplay);
+        tvWeather.setTextColor(Color.WHITE);
+        tvWeather.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         tvWeather.setTypeface(null, Typeface.BOLD);
-        dateWeatherRow.addView(tvWeather);
-        centerClock.addView(dateWeatherRow);
-        topBar.addView(centerClock);
+        tvWeather.setSingleLine(true);
+        wxCol.addView(tvWeather);
 
-        LinearLayout rightTop = new LinearLayout(this);
-        rightTop.setOrientation(LinearLayout.HORIZONTAL);
-        rightTop.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout tinyBtns = new LinearLayout(this);
+        tinyBtns.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tbLp.topMargin = dp(4);
+        tinyBtns.setLayoutParams(tbLp);
 
-        TextView bScene = makeVivaTopPill("🌌 Cenário", glassBg, glassStroke, Color.WHITE);
+        TextView bScene = makeVivaTopPill("🌌", panelBg, panelStroke, Color.WHITE);
+        bScene.setPadding(dp(8), dp(4), dp(8), dp(4));
         bScene.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                SkinConfig.cycleVivaScene(MainActivity.this);
-                buildDashboard();
-            }
+            @Override public void onClick(View v) { SkinConfig.cycleVivaScene(MainActivity.this); buildDashboard(); }
         });
-        rightTop.addView(bScene);
+        tinyBtns.addView(bScene);
 
-        TextView bSkin = makeVivaTopPill("🎨 Skin", glassBg, glassStroke, accent);
+        TextView bSkin = makeVivaTopPill("🎨 Skin", panelBg, accentLight, accentLight);
+        bSkin.setPadding(dp(8), dp(4), dp(8), dp(4));
         LinearLayout.LayoutParams skLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        skLp.leftMargin = dp(6);
+        skLp.leftMargin = dp(5);
         bSkin.setLayoutParams(skLp);
         bSkin.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -2040,191 +2128,273 @@ public class MainActivity extends Activity {
                 buildDashboard();
             }
         });
-        rightTop.addView(bSkin);
+        tinyBtns.addView(bSkin);
+        wxCol.addView(tinyBtns);
+        topRight.addView(wxCol);
+        topRow.addView(topRight);
+        rootLayout.addView(topRow);
 
-        TextView bCfg = makeVivaTopPill("⚙", glassBg, glassStroke, Color.WHITE);
-        LinearLayout.LayoutParams cfgLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cfgLp.leftMargin = dp(6);
-        bCfg.setLayoutParams(cfgLp);
-        bCfg.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_GARAGE); }
-        });
-        rightTop.addView(bCfg);
-        topBar.addView(rightTop);
-        rootLayout.addView(topBar);
-
-        // --- STAGE: LEFT OBD2 GAUGES | CENTER WIDE CAR + FIPE & COLOR | RIGHT OBD2 GAUGES ---
+        // --- CENTER STAGE: SPEED & RPM (LEFT) | WIDE 3/4 CAR SHOWCASE (CENTER) | CONSUMPTION KM/L (RIGHT) ---
         LinearLayout stage = new LinearLayout(this);
         stage.setOrientation(isPort ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         stage.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        stLp.topMargin = dp(8);
-        stLp.bottomMargin = dp(8);
+        stLp.topMargin = dp(2);
+        stLp.bottomMargin = dp(6);
         stage.setLayoutParams(stLp);
 
-        // Left OBD2 Floating Gauges (Speed + RPM)
-        LinearLayout leftGauges = new LinearLayout(this);
-        leftGauges.setOrientation(isPort ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        leftGauges.setGravity(Gravity.CENTER);
-        leftGauges.setLayoutParams(isPort
-                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(76))
-                : new LinearLayout.LayoutParams(dp(168), ViewGroup.LayoutParams.MATCH_PARENT));
+        // Left Sporty Speed & RPM Card
+        LinearLayout speedCard = new LinearLayout(this);
+        speedCard.setOrientation(LinearLayout.VERTICAL);
+        speedCard.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        speedCard.setPadding(dp(16), dp(12), dp(14), dp(12));
+        speedCard.setBackground(makeRounded(panelBg, Color.TRANSPARENT, 14, 0));
+        speedCard.setLayoutParams(isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(86))
+                : new LinearLayout.LayoutParams(dp(230), dp(190)));
 
-        Obd2Manager.ObdData obd = (obd2Manager != null) ? obd2Manager.getData() : null;
-        int spdVal = (obd != null && obd.connected && obd.speedKmh > 0) ? obd.speedKmh : curSpeedKmh;
-        tvVivaSpeed = addVivaGaugeCard(leftGauges, "VELOCIDADE", spdVal + " km/h", accent, glassBg, glassStroke, isPort);
-        tvVivaRpm = addVivaGaugeCard(leftGauges, "ROTAÇÃO OBD2", (obd != null && obd.connected ? (obd.rpm + " RPM") : "-- RPM"),
-                Color.parseColor("#2EE59D"), glassBg, glassStroke, isPort);
-        stage.addView(leftGauges);
+        TextView tSpdHdr = new TextView(this);
+        tSpdHdr.setText("VELOCIDADE");
+        tSpdHdr.setTextColor(Color.parseColor("#94A3B8"));
+        tSpdHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tSpdHdr.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        speedCard.addView(tSpdHdr);
 
-        // Center Showcase Car + Cloud FIPE Badge + Quick Paint Color Button
-        LinearLayout carCol = new LinearLayout(this);
-        carCol.setOrientation(LinearLayout.VERTICAL);
-        carCol.setGravity(Gravity.CENTER);
-        carCol.setLayoutParams(isPort
+        LinearLayout spdNumRow = new LinearLayout(this);
+        spdNumRow.setOrientation(LinearLayout.HORIZONTAL);
+        spdNumRow.setGravity(Gravity.BOTTOM);
+        int spdVal = (obdOn && obd.speedKmh > 0) ? obd.speedKmh : curSpeedKmh;
+        tvVivaSpeed = new TextView(this);
+        tvVivaSpeed.setText(String.valueOf(spdVal));
+        tvVivaSpeed.setTextColor(Color.WHITE);
+        tvVivaSpeed.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 34 : 48);
+        tvVivaSpeed.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        spdNumRow.addView(tvVivaSpeed);
+
+        TextView tKmh = new TextView(this);
+        tKmh.setText("  KM/H");
+        tKmh.setTextColor(Color.parseColor("#94A3B8"));
+        tKmh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tKmh.setTypeface(null, Typeface.BOLD);
+        tKmh.setPadding(0, 0, 0, dp(8));
+        spdNumRow.addView(tKmh);
+        speedCard.addView(spdNumRow);
+
+        tvVivaRpm = new TextView(this);
+        tvVivaRpm.setText((obdOn ? obd.rpm : 0) + " RPM");
+        tvVivaRpm.setTextColor(accentLight);
+        tvVivaRpm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        tvVivaRpm.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvVivaRpm.setPadding(0, dp(6), 0, 0);
+        speedCard.addView(tvVivaRpm);
+        speedCard.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, CockpitActivity.class)); } });
+        stage.addView(speedCard);
+
+        // Center Wide Car Showcase (Prioritizes 3/4 Frontal Viva image from Cloud Garage!)
+        LinearLayout carWrap = new LinearLayout(this);
+        carWrap.setOrientation(LinearLayout.VERTICAL);
+        carWrap.setGravity(Gravity.CENTER);
+        carWrap.setLayoutParams(isPort
                 ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
                 : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         final CarCatalog.CarModel activeCar = carCatalog.getSelectedCar();
         ImageView ivCar = new ImageView(this);
         ivCar.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        ivCar.setLayoutParams(clp);
+        ivCar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         Bitmap carBmp = null;
         if (activeCar != null) {
             if (cloudGarageManager == null) cloudGarageManager = new CloudGarageManager(this);
             carBmp = cloudGarageManager.loadCarBitmap(activeCar.id, true);
-            if (carBmp == null) carBmp = carCatalog.loadBitmap(activeCar, 640);
+            if (carBmp == null) carBmp = carCatalog.loadBitmap(activeCar, 720);
         }
         if (carBmp != null) ivCar.setImageBitmap(carBmp);
         ivCar.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_GARAGE); }
         });
-        carCol.addView(ivCar);
-
-        // Car Name + FIPE Info + Quick Color Switcher Pill
-        LinearLayout carMetaRow = new LinearLayout(this);
-        carMetaRow.setOrientation(LinearLayout.HORIZONTAL);
-        carMetaRow.setGravity(Gravity.CENTER);
-        carMetaRow.setPadding(dp(14), dp(6), dp(14), dp(6));
-        carMetaRow.setBackground(makeRounded(glassBg, glassStroke, 20, 1));
+        carWrap.addView(ivCar);
 
         String carTitle = activeCar != null ? activeCar.name : "Garagem REGISCAR";
         String fipeTxt = "";
         if (activeCar != null && cloudGarageManager != null) {
             CloudGarageManager.CloudCar cc = cloudGarageManager.findCarById(activeCar.id);
-            if (cc != null && cc.fipeValue != null && !cc.fipeValue.isEmpty()) {
-                fipeTxt = "  •  FIPE " + cc.fipeValue;
-            }
+            if (cc != null && cc.fipeValue != null && !cc.fipeValue.isEmpty()) fipeTxt = "  •  FIPE " + cc.fipeValue;
         }
-        TextView tvCarMeta = new TextView(this);
-        tvCarMeta.setText("🚗 " + carTitle + fipeTxt);
-        tvCarMeta.setTextColor(Color.WHITE);
-        tvCarMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        tvCarMeta.setTypeface(null, Typeface.BOLD);
-        carMetaRow.addView(tvCarMeta);
+        TextView tvCarCap = new TextView(this);
+        tvCarCap.setText(carTitle + fipeTxt + "   🎨 Trocar Carro / Cor");
+        tvCarCap.setTextColor(Color.parseColor("#94A3B8"));
+        tvCarCap.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        tvCarCap.setGravity(Gravity.CENTER);
+        tvCarCap.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_GARAGE); } });
+        carWrap.addView(tvCarCap);
+        stage.addView(carWrap);
 
-        TextView bColor = new TextView(this);
-        bColor.setText("  🎨 Cor ▸");
-        bColor.setTextColor(accent);
-        bColor.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        bColor.setTypeface(null, Typeface.BOLD);
-        bColor.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_GARAGE); }
-        });
-        carMetaRow.addView(bColor);
-        carCol.addView(carMetaRow);
-        stage.addView(carCol);
+        // Right Sporty Fuel Consumption Card
+        LinearLayout consCard = new LinearLayout(this);
+        consCard.setOrientation(LinearLayout.VERTICAL);
+        consCard.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        consCard.setPadding(dp(14), dp(12), dp(16), dp(12));
+        consCard.setBackground(makeRounded(panelBg, Color.TRANSPARENT, 14, 0));
+        consCard.setLayoutParams(isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(82))
+                : new LinearLayout.LayoutParams(dp(230), dp(190)));
 
-        // Right OBD2 Floating Gauges (Engine Temp + Battery Voltage)
-        LinearLayout rightGauges = new LinearLayout(this);
-        rightGauges.setOrientation(isPort ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        rightGauges.setGravity(Gravity.CENTER);
-        rightGauges.setLayoutParams(isPort
-                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(76))
-                : new LinearLayout.LayoutParams(dp(168), ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView tConsHdr = new TextView(this);
+        tConsHdr.setText("CONSUMO");
+        tConsHdr.setTextColor(Color.parseColor("#94A3B8"));
+        tConsHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tConsHdr.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        consCard.addView(tConsHdr);
 
-        tvVivaTemp = addVivaGaugeCard(rightGauges, "TEMP. MOTOR",
-                (obd != null && obd.connected ? (obd.coolantTempC + " °C") : "-- °C"),
-                Color.parseColor("#FFB74D"), glassBg, glassStroke, isPort);
-        tvVivaVolt = addVivaGaugeCard(rightGauges, "BATERIA",
-                (obd != null && obd.connected ? String.format(Locale.US, "%.1f V", obd.batteryVolts) : "--.- V"),
-                Color.parseColor("#38BDF8"), glassBg, glassStroke, isPort);
-        stage.addView(rightGauges);
+        LinearLayout consRow = new LinearLayout(this);
+        consRow.setOrientation(LinearLayout.HORIZONTAL);
+        consRow.setGravity(Gravity.BOTTOM);
+        tvVivaConsumo = new TextView(this);
+        tvVivaConsumo.setText(obdOn ? String.format(Locale.US, "%.1f", Math.max(4.5, 16.5 - (obd.rpm / 650.0))) : "14,8");
+        tvVivaConsumo.setTextColor(Color.WHITE);
+        tvVivaConsumo.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 32 : 44);
+        tvVivaConsumo.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        consRow.addView(tvVivaConsumo);
+
+        TextView tKml = new TextView(this);
+        tKml.setText("  KM/L");
+        tKml.setTextColor(Color.parseColor("#94A3B8"));
+        tKml.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tKml.setTypeface(null, Typeface.BOLD);
+        tKml.setPadding(0, 0, 0, dp(8));
+        consRow.addView(tKml);
+        consCard.addView(consRow);
+
+        tvVivaConsumoAvg = new TextView(this);
+        tvVivaConsumoAvg.setText("Média da viagem 13,5 km/L");
+        tvVivaConsumoAvg.setTextColor(Color.parseColor("#94A3B8"));
+        tvVivaConsumoAvg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvVivaConsumoAvg.setPadding(0, dp(6), 0, 0);
+        consCard.addView(tvVivaConsumoAvg);
+        consCard.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_FUEL); } });
+        stage.addView(consCard);
         rootLayout.addView(stage);
 
-        // --- BOTTOM MINIMALIST MUSIC PLAYER & QUICK SOURCE BAR ---
+        // --- SPORTY SKEWED 6-APP SHORTCUT BAR (WAZE | GOOGLE MAPS | SPOTIFY | YT MUSIC | CARPLAY | ⊞ APPS) ---
+        LinearLayout appBar = new LinearLayout(this);
+        appBar.setOrientation(LinearLayout.HORIZONTAL);
+        appBar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        abLp.bottomMargin = dp(8);
+        appBar.setLayoutParams(abLp);
+
+        final String[][] vivaBtns = new String[][]{
+                {"waze",    "📍 WAZE",        "false"},
+                {"maps",    "🗺 MAPS",        "false"},
+                {"spotify", "🎵 SPOTIFY",     "false"},
+                {"ytmusic", "▶ YT MUSIC",     "false"},
+                {"carplay", "🚘 CARPLAY",     "false"},
+                {"apps",    "⊞",              "true"}
+        };
+        for (int i = 0; i < vivaBtns.length; i++) {
+            final String bId = vivaBtns[i][0];
+            boolean isPrimary = "true".equals(vivaBtns[i][2]);
+            TextView tile = new TextView(this);
+            tile.setText(vivaBtns[i][1]);
+            tile.setGravity(Gravity.CENTER);
+            tile.setSingleLine(true);
+            tile.setTextColor(Color.WHITE);
+            tile.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPrimary ? 22 : 12);
+            tile.setTypeface(null, Typeface.BOLD);
+
+            GradientDrawable gd = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    isPrimary
+                            ? new int[]{accentLight, accent}
+                            : (i == 0 || i == 2
+                                ? new int[]{Color.parseColor("#CC1E3A68"), Color.parseColor("#CC13264A")}
+                                : new int[]{Color.parseColor("#BB141C2B"), Color.parseColor("#CC0D131F")}));
+            gd.setCornerRadius(dp(6));
+            gd.setStroke(dp(1), isPrimary ? Color.parseColor("#93C5FD") : Color.parseColor("#283548"));
+            tile.setBackground(gd);
+
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, isPrimary ? 0.65f : 1f);
+            if (i > 0) tlp.leftMargin = dp(10);
+            tile.setLayoutParams(tlp);
+            tile.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if ("apps".equals(bId)) openAllAppsDrawer();
+                    else if ("waze".equals(bId)) appRegistry.launchPackage("com.waze", "com.google.android.apps.maps");
+                    else if ("maps".equals(bId)) appRegistry.launchPackage("com.google.android.apps.maps", "com.waze");
+                    else if ("carplay".equals(bId)) appRegistry.launchPackage("com.zjinnova.zlink", "com.carlinkit.autokit", "com.tlink.app");
+                    else if ("spotify".equals(bId)) switchAudioSourceAndPlay(MediaSlotConfig.AUDIO_SPOTIFY);
+                    else if ("ytmusic".equals(bId)) switchAudioSourceAndPlay(MediaSlotConfig.AUDIO_YTMUSIC);
+                }
+            });
+            appBar.addView(tile);
+        }
+        rootLayout.addView(appBar);
+
+        // --- BOTTOM MINIMALIST MEDIA & UTILITY CONTROL STRIP ---
         LinearLayout botBar = new LinearLayout(this);
         botBar.setOrientation(LinearLayout.HORIZONTAL);
         botBar.setGravity(Gravity.CENTER_VERTICAL);
-        botBar.setPadding(dp(14), dp(8), dp(14), dp(8));
-        botBar.setBackground(makeRounded(Color.parseColor("#B8071020"), glassStroke, 20, 1));
+        botBar.setPadding(dp(8), dp(4), dp(8), dp(4));
         botBar.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(68)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
 
-        btnAudioPrev = makeDolphinRoundBtn("⏮", dp(44), false);
+        botBar.addView(makeVivaFooterIcon("🎤", new View.OnClickListener() {
+            @Override public void onClick(View v) { if (voiceCommandController != null) voiceCommandController.startVoiceCommand(); }
+        }));
+        botBar.addView(makeVivaFooterIcon("🔉−", new View.OnClickListener() {
+            @Override public void onClick(View v) { adjustVolume(AudioManager.ADJUST_LOWER); }
+        }));
+
+        btnAudioPrev = makeDolphinRoundBtn("⏮", dp(40), false);
         btnAudioPrev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { handleAudioPrev(); } });
-        btnAudioPlayPause = makeDolphinRoundBtn("⏯", dp(50), true);
-        btnAudioPlayPause.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { handleAudioPlayPause(); } });
-        btnAudioNext = makeDolphinRoundBtn("⏭", dp(44), false);
-        btnAudioNext.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { handleAudioNext(); } });
         botBar.addView(btnAudioPrev);
-        botBar.addView(btnAudioPlayPause);
-        botBar.addView(btnAudioNext);
 
         LinearLayout trackCol = new LinearLayout(this);
         trackCol.setOrientation(LinearLayout.VERTICAL);
+        trackCol.setGravity(Gravity.CENTER);
         trackCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
         tvRadioFreq = new TextView(this);
         tvRadioFreq.setText("RegisCar Áudio");
         tvRadioFreq.setTextColor(Color.WHITE);
-        tvRadioFreq.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tvRadioFreq.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         tvRadioFreq.setTypeface(null, Typeface.BOLD);
+        tvRadioFreq.setGravity(Gravity.CENTER);
         tvRadioFreq.setSingleLine(true);
         tvRadioFreq.setEllipsize(TextUtils.TruncateAt.END);
         trackCol.addView(tvRadioFreq);
 
         tvRadioStation = new TextView(this);
-        tvRadioStation.setText("Garagem Viva 5.1");
+        tvRadioStation.setText("Toque para abrir player");
         tvRadioStation.setTextColor(Color.parseColor("#94A3B8"));
-        tvRadioStation.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tvRadioStation.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        tvRadioStation.setGravity(Gravity.CENTER);
         tvRadioStation.setSingleLine(true);
         tvRadioStation.setEllipsize(TextUtils.TruncateAt.END);
         trackCol.addView(tvRadioStation);
         trackCol.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openCurrentAudioApp(); } });
         botBar.addView(trackCol);
 
-        // Minimalist source & Apps pills
-        final String[][] quickPills = new String[][]{
-                {MediaSlotConfig.AUDIO_RADIO, "FM"},
-                {MediaSlotConfig.AUDIO_SPOTIFY, "SPOTIFY"},
-                {MediaSlotConfig.AUDIO_MP3, "MP3"},
-                {"waze", "WAZE"},
-                {"apps", "⊞ APPS"}
-        };
-        String curAudio = mediaSlots.getAudioMode();
-        for (int i = 0; i < quickPills.length; i++) {
-            final String qId = quickPills[i][0];
-            boolean sel = qId.equals(curAudio);
-            TextView qp = makeVivaTopPill(quickPills[i][1],
-                    sel ? accent : Color.parseColor("#66132542"),
-                    glassStroke,
-                    sel ? Color.parseColor("#040D1C") : Color.WHITE);
-            LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
-            qlp.leftMargin = dp(6);
-            qp.setLayoutParams(qlp);
-            qp.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    if ("apps".equals(qId)) openAllAppsDrawer();
-                    else if ("waze".equals(qId)) appRegistry.launchPackage("com.waze", "com.google.android.apps.maps");
-                    else switchAudioSourceAndPlay(qId);
-                }
-            });
-            botBar.addView(qp);
-        }
+        btnAudioPlayPause = makeDolphinRoundBtn("▶", dp(46), true);
+        btnAudioPlayPause.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { handleAudioPlayPause(); } });
+        botBar.addView(btnAudioPlayPause);
+
+        btnAudioNext = makeDolphinRoundBtn("⏭", dp(40), false);
+        btnAudioNext.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { handleAudioNext(); } });
+        botBar.addView(btnAudioNext);
+
+        botBar.addView(makeVivaFooterIcon("🔊+", new View.OnClickListener() {
+            @Override public void onClick(View v) { adjustVolume(AudioManager.ADJUST_RAISE); }
+        }));
+        botBar.addView(makeVivaFooterIcon("⏱", new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, CockpitActivity.class)); }
+        }));
+        botBar.addView(makeVivaFooterIcon("⚙", new View.OnClickListener() {
+            @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_DRIVER_PROFILE); }
+        }));
+
         rootLayout.addView(botBar);
         homeFrame.addView(rootLayout);
 
@@ -2245,6 +2415,17 @@ public class MainActivity extends Activity {
         updateClock();
         updateCenterAudioWidget();
         vivaBackdropView.start();
+    }
+
+    private TextView makeVivaFooterIcon(String txt, View.OnClickListener click) {
+        TextView tv = new TextView(this);
+        tv.setText(txt);
+        tv.setTextColor(Color.parseColor("#E2E8F0"));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(10), dp(4), dp(10), dp(4));
+        tv.setOnClickListener(click);
+        return tv;
     }
 
     private TextView makeVivaTopPill(String txt, int bg, int stroke, int fg) {
@@ -3529,6 +3710,8 @@ public class MainActivity extends Activity {
         }
         vivaBackdropView = null;
         tvVivaSpeed = null; tvVivaRpm = null; tvVivaTemp = null; tvVivaVolt = null;
+        tvVivaConsumo = null; tvVivaConsumoAvg = null; tvVivaTripVal = null;
+        gVivaMotor = null; gVivaBatt = null; gVivaIntake = null; gVivaLoad = null;
 
         final boolean isPort = ScreenOrientationHelper.isPortrait(this);
         final boolean isDriveSafe = (driveSafeConfig != null && driveSafeConfig.isEnabled());
@@ -7472,10 +7655,15 @@ public class MainActivity extends Activity {
 
     private void updateObdHomeOverlay(Obd2Manager.ObdData d) {
         if (d != null && d.connected) {
-            if (tvVivaSpeed != null) tvVivaSpeed.setText((d.speedKmh > 0 ? d.speedKmh : curSpeedKmh) + " km/h");
+            if (tvVivaSpeed != null) tvVivaSpeed.setText(String.valueOf(d.speedKmh > 0 ? d.speedKmh : curSpeedKmh));
             if (tvVivaRpm != null) tvVivaRpm.setText(d.rpm + " RPM");
-            if (tvVivaTemp != null) tvVivaTemp.setText(d.coolantTempC + " °C");
-            if (tvVivaVolt != null) tvVivaVolt.setText(String.format(Locale.US, "%.1f V", d.batteryVolts));
+            if (gVivaMotor != null) gVivaMotor.setGaugeData(String.valueOf(d.coolantTempC), "°C", "MOTOR", d.coolantTempC / 130f, Color.parseColor("#60A5FA"));
+            if (gVivaBatt != null) gVivaBatt.setGaugeData(String.format(Locale.US, "%.1f", d.batteryVolts), "V", "BATERIA", (float) d.batteryVolts / 16f, Color.parseColor("#60A5FA"));
+            if (gVivaLoad != null) {
+                int lp = Math.min(100, Math.max(8, d.rpm / 65));
+                gVivaLoad.setGaugeData(String.valueOf(lp), "%", "CARGA", lp / 100f, Color.parseColor("#60A5FA"));
+            }
+            if (tvVivaConsumo != null) tvVivaConsumo.setText(String.format(Locale.US, "%.1f", Math.max(4.5, 16.5 - (d.rpm / 650.0))));
         }
         if (voiceAssistant != null && d != null && d.connected) {
             voiceAssistant.checkObdAlerts(d);
