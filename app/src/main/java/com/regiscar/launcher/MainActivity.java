@@ -197,6 +197,7 @@ public class MainActivity extends Activity {
     private ImageView ivDolphinMuteBtn;
     private final List<TextView> dolphinFooterPills = new ArrayList<>();
     private final List<DolphinShortcutConfig.ShortcutDef> dolphinFooterDefs = new ArrayList<>();
+    private long manualAudioSwitchUntilMs = 0L;
     private long lastCloudFullSyncMs = 0L;
     private final Runnable cloudPollTicker = new Runnable() {
         @Override public void run() {
@@ -1554,6 +1555,7 @@ public class MainActivity extends Activity {
 
     private void autoSyncActiveAudioModeFromPlayback() {
         if (mediaSlots == null) return;
+        if (SystemClock.elapsedRealtime() < manualAudioSwitchUntilMs) return;
         String detected = null;
         try {
             if (rpPlaying) {
@@ -2839,6 +2841,105 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void switchAudioSourceAndPlay(final String targetMode) {
+        if (mediaSlots == null || targetMode == null) return;
+        manualAudioSwitchUntilMs = SystemClock.elapsedRealtime() + 8000L;
+        mediaSlots.setAudioMode(targetMode);
+
+        if (MediaSlotConfig.AUDIO_RADIO.equals(targetMode)) {
+            // 1. Stop RegisCar Player & pause Spotify / YouTube Music / any Android audio
+            rpPlaying = false;
+            sendRegisCarPlayerCommand("com.regiscar.player.ACTION_PAUSE");
+            MediaMonitorService.pauseAllOtherSessions(this, "");
+            // 2. Switch NWD/K4811 hardware amplifier to FM Radio (source 4) & unmute
+            switchNwdAudioSource((byte) 4);
+            buildDashboard();
+            updateCenterAudioWidget();
+            return;
+        }
+
+        if (MediaSlotConfig.AUDIO_MP3.equals(targetMode)) {
+            // 1. Pause Spotify / YT Music & switch hardware audio to Android ARM (source 0)
+            MediaMonitorService.pauseAllOtherSessions(this, "com.regiscar.player");
+            switchNwdAudioSource((byte) 0);
+            if (appRegistry.isInstalled("com.regiscar.player")) {
+                if (!rpPlaying) {
+                    boolean sent = sendRegisCarPlayerCommand("com.regiscar.player.ACTION_PLAY_PAUSE");
+                    if (sent) {
+                        rpPlaying = true;
+                    } else {
+                        appRegistry.launchPackage("com.regiscar.player");
+                    }
+                }
+                requestRegisCarPlayerState();
+            } else {
+                appRegistry.launchPackage("com.nwd.android.music.ui");
+            }
+            buildDashboard();
+            updateCenterAudioWidget();
+            return;
+        }
+
+        if (MediaSlotConfig.AUDIO_SPOTIFY.equals(targetMode)) {
+            rpPlaying = false;
+            sendRegisCarPlayerCommand("com.regiscar.player.ACTION_PAUSE");
+            MediaMonitorService.pauseAllOtherSessions(this, "com.spotify.music");
+            switchNwdAudioSource((byte) 0);
+            MediaMonitorService.NowPlaying sp = MediaMonitorService.querySession(this, "com.spotify.music");
+            if (sp != null && sp.hasActiveSession) {
+                if (!sp.isPlaying) {
+                    MediaMonitorService.sendMediaCommand(this, "com.spotify.music", KeyEvent.KEYCODE_MEDIA_PLAY);
+                }
+            } else {
+                if (!appRegistry.launchPackage("com.spotify.music")) {
+                    Toast.makeText(this, "Spotify não instalado nesta central.", Toast.LENGTH_SHORT).show();
+                } else {
+                    uiHandler.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            MediaMonitorService.sendMediaCommand(MainActivity.this, "com.spotify.music", KeyEvent.KEYCODE_MEDIA_PLAY);
+                        }
+                    }, 1200L);
+                }
+            }
+            buildDashboard();
+            uiHandler.postDelayed(new Runnable() {
+                @Override public void run() { updateCenterAudioWidget(); }
+            }, 600L);
+            return;
+        }
+
+        if (MediaSlotConfig.AUDIO_YTMUSIC.equals(targetMode)) {
+            rpPlaying = false;
+            sendRegisCarPlayerCommand("com.regiscar.player.ACTION_PAUSE");
+            MediaMonitorService.pauseAllOtherSessions(this, "com.google.android.apps.youtube.music");
+            switchNwdAudioSource((byte) 0);
+            MediaMonitorService.NowPlaying yt = MediaMonitorService.querySession(this, "com.google.android.apps.youtube.music");
+            if (yt != null && yt.hasActiveSession) {
+                if (!yt.isPlaying) {
+                    MediaMonitorService.sendMediaCommand(this, "com.google.android.apps.youtube.music", KeyEvent.KEYCODE_MEDIA_PLAY);
+                }
+            } else {
+                if (!appRegistry.launchPackage("com.google.android.apps.youtube.music")) {
+                    Toast.makeText(this, "YouTube Music não instalado nesta central.", Toast.LENGTH_SHORT).show();
+                } else {
+                    uiHandler.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            MediaMonitorService.sendMediaCommand(MainActivity.this, "com.google.android.apps.youtube.music", KeyEvent.KEYCODE_MEDIA_PLAY);
+                        }
+                    }, 1200L);
+                }
+            }
+            buildDashboard();
+            uiHandler.postDelayed(new Runnable() {
+                @Override public void run() { updateCenterAudioWidget(); }
+            }, 600L);
+            return;
+        }
+
+        buildDashboard();
+        updateCenterAudioWidget();
+    }
+
     private void executeDolphinShortcut(DolphinShortcutConfig.ShortcutDef def, boolean isFooter) {
         if (def == null) return;
         String id = def.id;
@@ -2849,31 +2950,31 @@ public class MainActivity extends Activity {
             return;
         }
         if ("radio".equals(id)) {
-            mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_RADIO);
             if (isFooter) {
-                buildDashboard();
+                switchAudioSourceAndPlay(MediaSlotConfig.AUDIO_RADIO);
             } else {
+                switchAudioSourceAndPlay(MediaSlotConfig.AUDIO_RADIO);
                 appRegistry.launchPackage("com.lelong.k4811.radio", "com.nwd.radio");
             }
         } else if ("music".equals(id)) {
-            mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_MP3);
             if (isFooter) {
-                buildDashboard();
+                switchAudioSourceAndPlay(MediaSlotConfig.AUDIO_MP3);
             } else {
+                switchAudioSourceAndPlay(MediaSlotConfig.AUDIO_MP3);
                 appRegistry.launchPackage("com.regiscar.player", "com.spotify.music");
             }
         } else if ("spotify".equals(id)) {
-            mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_SPOTIFY);
             if (isFooter) {
-                buildDashboard();
+                switchAudioSourceAndPlay(MediaSlotConfig.AUDIO_SPOTIFY);
             } else {
+                switchAudioSourceAndPlay(MediaSlotConfig.AUDIO_SPOTIFY);
                 appRegistry.launchPackage("com.spotify.music");
             }
         } else if ("ytmusic".equals(id)) {
-            mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_YTMUSIC);
             if (isFooter) {
-                buildDashboard();
+                switchAudioSourceAndPlay(MediaSlotConfig.AUDIO_YTMUSIC);
             } else {
+                switchAudioSourceAndPlay(MediaSlotConfig.AUDIO_YTMUSIC);
                 appRegistry.launchPackage("com.google.android.apps.youtube.music");
             }
         } else if ("cam360".equals(id)) {

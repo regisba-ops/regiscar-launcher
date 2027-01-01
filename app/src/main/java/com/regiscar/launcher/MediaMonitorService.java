@@ -193,6 +193,12 @@ public class MediaMonitorService extends NotificationListenerService {
                         } else if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) {
                             tc.skipToNext();
                             return;
+                        } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY) {
+                            tc.play();
+                            return;
+                        } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+                            tc.pause();
+                            return;
                         } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
                             PlaybackState st = target.getPlaybackState();
                             if (st != null && st.getState() == PlaybackState.STATE_PLAYING) {
@@ -217,6 +223,39 @@ public class MediaMonitorService extends NotificationListenerService {
                 am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0));
             }
         } catch (Exception ignored) {
+        }
+    }
+
+    public static void pauseAllOtherSessions(Context ctx, String exceptPackage) {
+        if (isNotificationAccessEnabled(ctx)) {
+            try {
+                MediaSessionManager msm = (MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
+                if (msm != null) {
+                    ComponentName cn = new ComponentName(ctx, MediaMonitorService.class);
+                    List<MediaController> controllers = msm.getActiveSessions(cn);
+                    if (controllers != null) {
+                        for (MediaController mc : controllers) {
+                            String p = mc.getPackageName();
+                            if (!TextUtils.isEmpty(exceptPackage) && exceptPackage.equals(p)) continue;
+                            PlaybackState st = mc.getPlaybackState();
+                            if (st != null && st.getState() == PlaybackState.STATE_PLAYING) {
+                                mc.getTransportControls().pause();
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        // Also dispatch a global PAUSE key when switching away from all streaming apps (e.g. to FM Radio)
+        if (TextUtils.isEmpty(exceptPackage)) {
+            try {
+                AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+                if (am != null && am.isMusicActive()) {
+                    long now = SystemClock.uptimeMillis();
+                    am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE, 0));
+                    am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE, 0));
+                }
+            } catch (Throwable ignored) {}
         }
     }
 
