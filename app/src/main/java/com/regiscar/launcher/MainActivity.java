@@ -864,6 +864,8 @@ public class MainActivity extends Activity {
             lastAppliedLang = curLang;
             lastAppliedSkin = curSkin;
             buildDashboard();
+        } else if (SkinConfig.isGaragemViva(this)) {
+            buildDashboard();
         } else {
             applySelectedCar();
             applyCustomWallpaperIfPresent();

@@ -28,6 +28,7 @@ import android.view.View;
 public class VivaCarShowcaseView extends View {
 
     private Bitmap basePhoto;
+    private Bitmap wheelsPhoto;
     private Bitmap paintMask;
     private Bitmap tintedMaskCache;
     private int cachedPaintColor = -1;
@@ -46,6 +47,7 @@ public class VivaCarShowcaseView extends View {
     private final Paint pImg = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint pFx = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF dstRect = new RectF();
+    private final RectF wheelDstRect = new RectF();
     private final Path beamPath = new Path();
 
     public VivaCarShowcaseView(Context ctx) {
@@ -63,6 +65,7 @@ public class VivaCarShowcaseView extends View {
 
         if (id.contains("honda_fit")) {
             basePhoto = BitmapFactory.decodeResource(getResources(), R.drawable.viva_fit_2007_photo, opts);
+            wheelsPhoto = BitmapFactory.decodeResource(getResources(), R.drawable.viva_fit_2007_wheels, opts);
             paintMask = BitmapFactory.decodeResource(getResources(), R.drawable.viva_fit_2007_mask, opts);
             isLayeredStudioCar = (basePhoto != null && paintMask != null);
             // Calibrated for 1024x540 studio canvas (86% fill of 1000x608)
@@ -72,6 +75,7 @@ public class VivaCarShowcaseView extends View {
             fogRightX = 0.300f; fogRightY = 0.790f;
         } else if (id.contains("onix")) {
             basePhoto = BitmapFactory.decodeResource(getResources(), R.drawable.viva_onix_2020_photo, opts);
+            wheelsPhoto = BitmapFactory.decodeResource(getResources(), R.drawable.viva_onix_2020_wheels, opts);
             paintMask = BitmapFactory.decodeResource(getResources(), R.drawable.viva_onix_2020_mask, opts);
             isLayeredStudioCar = (basePhoto != null && paintMask != null);
             // Calibrated for 1024x540 studio canvas (88% fill of 1000x562)
@@ -183,17 +187,17 @@ public class VivaCarShowcaseView extends View {
         float dh = bh * scale;
         float dx = (vw - dw) * 0.5f;
         float dy = (vh - dh) * 0.5f;
-        if (rebaixado) {
-            dy += dh * 0.042f; // Lowered stance closer to studio floor!
-        }
-        dstRect.set(dx, dy, dx + dw, dy + dh);
+        // Wheels stay FIXED on the studio floor; when REBAIXADO, ONLY the body drops DOWN over the wheels!
+        wheelDstRect.set(dx, dy, dx + dw, dy + dh);
+        float bodyDrop = rebaixado ? (dh * 0.048f) : 0f;
+        dstRect.set(dx, dy + bodyDrop, dx + dw, dy + dh + bodyDrop);
 
-        // 1. Studio floor contact shadow under the car
-        float shY = dstRect.bottom - dh * (rebaixado ? 0.08f : 0.11f);
+        // 1. Studio floor contact shadow under the wheels/chassis
+        float shY = wheelDstRect.bottom - dh * 0.09f;
         float shRx = dw * (rebaixado ? 0.44f : 0.41f);
         float shRy = dh * (rebaixado ? 0.085f : 0.07f);
         pFx.setShader(new RadialGradient(vw * 0.5f, shY, Math.max(10f, shRx),
-                new int[]{Color.argb(rebaixado ? 240 : 210, 0, 0, 0),
+                new int[]{Color.argb(rebaixado ? 242 : 210, 0, 0, 0),
                           Color.argb(120, 0, 0, 0),
                           Color.TRANSPARENT},
                 new float[]{0f, 0.65f, 1f}, Shader.TileMode.CLAMP));
@@ -205,8 +209,8 @@ public class VivaCarShowcaseView extends View {
 
         // 2. If headlights are ON, draw forward ground light projection BEFORE the car so it glows beneath the nose
         if (lightMode > VivaCarConfig.LIGHT_OFF && isLayeredStudioCar) {
-            float floorX = dstRect.left + dw * 0.08f;
-            float floorY = dstRect.bottom - dh * 0.08f;
+            float floorX = wheelDstRect.left + dw * 0.08f;
+            float floorY = wheelDstRect.bottom - dh * 0.08f;
             float coneR = dw * (lightMode == VivaCarConfig.LIGHT_FULL_FOG ? 0.46f : 0.32f);
             pFx.setShader(new RadialGradient(floorX, floorY, Math.max(10f, coneR),
                     new int[]{Color.argb(lightMode == VivaCarConfig.LIGHT_FULL_FOG ? 125 : 75, 190, 232, 255),
@@ -218,6 +222,12 @@ public class VivaCarShowcaseView extends View {
             c.drawCircle(floorX, floorY, coneR, pFx);
             c.restore();
             pFx.setShader(null);
+        }
+
+        // 2.5. Draw FIXED Wheels layer first so the lowered body fenders tuck cleanly OVER the top of the tires!
+        if (wheelsPhoto != null) {
+            pImg.setColorFilter(null);
+            c.drawBitmap(wheelsPhoto, null, wheelDstRect, pImg);
         }
 
         // 3. Draw base car photo (with subtle fallback tint for non-layered cars)
@@ -318,6 +328,7 @@ public class VivaCarShowcaseView extends View {
     private void recycleBitmaps() {
         if (tintedMaskCache != null) { tintedMaskCache.recycle(); tintedMaskCache = null; }
         basePhoto = null;
+        wheelsPhoto = null;
         paintMask = null;
     }
 
