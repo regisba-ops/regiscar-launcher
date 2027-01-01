@@ -1054,6 +1054,9 @@
             const on = isOnline(v.lastSeen);
             const gps = v.gps_live || {};
             const hasGps = gps.lat && gps.lon && (Math.abs(gps.lat) > 0.0001 || Math.abs(gps.lon) > 0.0001);
+            const safeUidV = esc(uid).replace(/'/g, "\\'");
+            const safeVid = esc(vid).replace(/'/g, "\\'");
+            const safeVLabel = esc((vh.model || vh.garageCarName || 'Veículo') + ' (' + (vh.plate || vid) + ')').replace(/'/g, "\\'");
             return '<div class="veh-row">'
               + '<div><b>🚗 ' + esc(vh.model || vh.garageCarName || 'Veículo') + (vh.year ? ' (' + esc(vh.year) + ')' : '') + '</b>'
               + '<div class="muted" style="font-size:12px;">Placa: <b style="color:var(--accent);">' + esc(vh.plate || '—') + '</b> • Motorista: ' + esc(dr.activeName || '—') + '</div></div>'
@@ -1062,8 +1065,11 @@
               + '<div class="muted" style="font-size:11px; margin-top:4px;">Visto: ' + formatDate(v.lastSeen) + '</div></div>'
               + '<div><div class="muted" style="font-size:12px;">RAM: <b>' + (tel.sysRamUsedPct != null ? tel.sysRamUsedPct + '%' : '—') + '</b> • CPU: <b>' + (tel.sysCpuPct != null ? tel.sysCpuPct + '%' : '—') + '</b> • Temp: <b>' + (tel.cpuTempC != null ? tel.cpuTempC + '°C' : '—') + '</b></div>'
               + '<div class="muted" style="font-size:11px;">' + esc(v.deviceModel || vid) + '</div></div>'
+              + '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">'
               + '<div><div class="muted" style="font-size:12px;">⛽ ' + (bd.fuelCount || 0) + ' abast. • 🛣 ' + (bd.tripCount || 0) + ' viagens</div>'
               + '<div class="muted" style="font-size:11px;">GPS: ' + (hasGps ? (gps.lat.toFixed(4) + ', ' + gps.lon.toFixed(4)) : 'Sem fix') + '</div></div>'
+              + '<button class="btn sm danger" title="Excluir registro desta central" onclick="deleteVehicleRecord(\'' + safeUidV + '\',\'' + safeVid + '\',\'' + safeVLabel + '\')">🗑 Excluir</button>'
+              + '</div>'
               + '</div>';
           }).join('');
         }
@@ -1090,6 +1096,9 @@
           } else {
             adminActionBtn += ' <button class="btn sm primary" onclick="toggleUserTester(\'' + safeUid + '\',\'' + safeEm + '\',\'' + safeNm + '\',true)">🧪 Tornar Tester</button>';
           }
+        }
+        if (!isTargetSuper) {
+          adminActionBtn += ' <button class="btn sm danger" title="Excluir conta e todas as centrais vinculadas" onclick="deleteUserRecord(\'' + safeUid + '\',\'' + safeEm + '\')">🗑 Excluir Conta</button>';
         }
 
         cards.push(
@@ -1137,6 +1146,30 @@
         }
       } catch (e) {
         alert('Erro ao atualizar perfil Tester: ' + (e.message || e));
+      }
+    }
+
+    async function deleteVehicleRecord(uid, vid, label) {
+      if (!uid || !vid) return;
+      if (!confirm('Deseja realmente EXCLUIR o registro da central:\n\n' + (label || vid) + '\n\nEsta ação remove os dados sincronizados desta central no Firebase.')) {
+        return;
+      }
+      try {
+        await fbDb.ref('users/' + uid + '/vehicles/' + vid).remove();
+      } catch (e) {
+        alert('Erro ao excluir central: ' + (e.message || e) + '\nVerifique se a regra .write de admin em "users" foi publicada no Firebase.');
+      }
+    }
+
+    async function deleteUserRecord(uid, email) {
+      if (!uid) return;
+      if (!confirm('Deseja realmente EXCLUIR toda a conta "' + (email || uid) + '" e todas as centrais vinculadas a ela do painel?')) {
+        return;
+      }
+      try {
+        await fbDb.ref('users/' + uid).remove();
+      } catch (e) {
+        alert('Erro ao excluir conta: ' + (e.message || e) + '\nVerifique se a regra .write de admin em "users" foi publicada no Firebase.');
       }
     }
 
