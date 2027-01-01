@@ -55,34 +55,65 @@ public class VivaCarShowcaseView extends View {
         setLayerType(LAYER_TYPE_SOFTWARE, null);
     }
 
-    public void setCarModel(CarCatalog.CarModel car, CloudGarageManager cloudMgr, CarCatalog catalog) {
+    private CarCatalog.CarModel boundCar;
+    private CloudGarageManager boundCloudMgr;
+    private CarCatalog boundCatalog;
+
+    public void setCarModel(final CarCatalog.CarModel car, final CloudGarageManager cloudMgr, final CarCatalog catalog) {
+        boundCar = car;
+        boundCloudMgr = cloudMgr;
+        boundCatalog = catalog;
         recycleBitmaps();
         isLayeredStudioCar = false;
-        String id = (car != null && car.id != null) ? car.id.toLowerCase() : "";
+        String slug = VivaCarAssetManager.resolveSlug(car);
 
         BitmapFactory.Options opts = new BitmapFactory.Options();
         opts.inSampleSize = 1;
 
-        if (id.contains("honda_fit")) {
+        if ("fit_2007".equals(slug)) {
             basePhoto = BitmapFactory.decodeResource(getResources(), R.drawable.viva_fit_2007_photo, opts);
             wheelsPhoto = BitmapFactory.decodeResource(getResources(), R.drawable.viva_fit_2007_wheels, opts);
             paintMask = BitmapFactory.decodeResource(getResources(), R.drawable.viva_fit_2007_mask, opts);
             isLayeredStudioCar = (basePhoto != null && paintMask != null);
-            // Calibrated for 1024x540 studio canvas (86% fill of 1000x608)
             hlLeftX = 0.128f;  hlLeftY = 0.562f;
             hlRightX = 0.365f; hlRightY = 0.585f;
             fogLeftX = 0.112f; fogLeftY = 0.752f;
             fogRightX = 0.300f; fogRightY = 0.790f;
-        } else if (id.contains("onix")) {
+        } else if ("onix_2020".equals(slug)) {
             basePhoto = BitmapFactory.decodeResource(getResources(), R.drawable.viva_onix_2020_photo, opts);
             wheelsPhoto = BitmapFactory.decodeResource(getResources(), R.drawable.viva_onix_2020_wheels, opts);
             paintMask = BitmapFactory.decodeResource(getResources(), R.drawable.viva_onix_2020_mask, opts);
             isLayeredStudioCar = (basePhoto != null && paintMask != null);
-            // Calibrated for 1024x540 studio canvas (88% fill of 1000x562)
             hlLeftX = 0.108f;  hlLeftY = 0.535f;
             hlRightX = 0.352f; hlRightY = 0.580f;
             fogLeftX = 0.095f; fogLeftY = 0.720f;
             fogRightX = 0.362f; fogRightY = 0.768f;
+        } else if (slug != null) {
+            VivaCarAssetManager.LoadedPack pack = VivaCarAssetManager.loadCachedPack(getContext(), slug);
+            if (pack != null && pack.photo != null) {
+                basePhoto = pack.photo;
+                wheelsPhoto = pack.wheels;
+                paintMask = pack.mask;
+                isLayeredStudioCar = true;
+                hlLeftX = 0.135f;  hlLeftY = 0.545f;
+                hlRightX = 0.360f; hlRightY = 0.575f;
+                fogLeftX = 0.115f; fogLeftY = 0.725f;
+                fogRightX = 0.335f; fogRightY = 0.760f;
+            } else {
+                // Show garage fallback immediately while downloading 3/4 studio pack in background (~0.8s)
+                if (car != null) {
+                    if (cloudMgr != null) basePhoto = cloudMgr.loadCarBitmap(car.id, true);
+                    if (basePhoto == null && catalog != null) basePhoto = catalog.loadBitmap(car, 720);
+                }
+                final String targetSlug = slug;
+                VivaCarAssetManager.ensureDownloadedAsync(getContext(), targetSlug, new VivaCarAssetManager.OnAssetsReadyListener() {
+                    @Override public void onReady(String readySlug) {
+                        if (targetSlug.equals(readySlug) && boundCar == car) {
+                            setCarModel(boundCar, boundCloudMgr, boundCatalog);
+                        }
+                    }
+                });
+            }
         } else if (car != null) {
             if (cloudMgr != null) {
                 basePhoto = cloudMgr.loadCarBitmap(car.id, true);
@@ -90,7 +121,6 @@ public class VivaCarShowcaseView extends View {
             if (basePhoto == null && catalog != null) {
                 basePhoto = catalog.loadBitmap(car, 720);
             }
-            // Generic headlight/taillight positions
             hlLeftX = 0.22f;  hlLeftY = 0.54f;
             hlRightX = 0.78f; hlRightY = 0.54f;
             fogLeftX = 0.20f; fogLeftY = 0.72f;
