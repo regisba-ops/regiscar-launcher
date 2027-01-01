@@ -95,12 +95,14 @@
       color: var(--muted);
       font-weight: 600;
     }
+    .nav-links a { white-space: nowrap; }
     .nav-links a:hover { color: var(--text); }
 
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      white-space: nowrap;
       gap: 8px;
       padding: 12px 22px;
       border-radius: 12px;
@@ -2039,47 +2041,55 @@
       .then(function (data) { renderInstallationsQueue(data && Array.isArray(data.instalacoes) ? data.instalacoes : []); })
       .catch(function () { renderInstallationsQueue([]); });
 
-    // Auto-sync latest GitHub Releases across all 5 apps dynamically
-    function syncLatestApp(repo, verElId, apkElId, isHero) {
-      fetch('https://api.github.com/repos/regisba-ops/' + repo + '/releases/latest')
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (rel) {
-          if (!rel || !rel.tag_name) return;
-          var tag = rel.tag_name;
-          var apk = (rel.assets || []).find(function (a) { return a.name && a.name.endsWith('.apk'); });
-          var verEl = document.getElementById(verElId);
-          if (verEl) verEl.textContent = tag;
-          if (apk && apk.browser_download_url) {
-            var apkEl = document.getElementById(apkElId);
-            if (apkEl) apkEl.href = apk.browser_download_url;
-            if (isHero) {
-              document.getElementById('heroVersionBadge').textContent = 'Versão ' + tag + ' • 100% Gratuito & Código Aberto (MIT)';
-              document.getElementById('heroDownloadBtn').href = apk.browser_download_url;
-              document.getElementById('heroDownloadBtn').textContent = '⬇ Baixar REGISCAR Launcher (' + tag + ')';
-              document.getElementById('navDownloadBtn').href = apk.browser_download_url;
-            }
-          }
-        })
-        .catch(function () {});
-    }
-    syncLatestApp('regiscar-launcher', 'cardLauncherVer', 'cardLauncherApk', true);
-    syncLatestApp('regiscar-360', 'card360Ver', 'card360Apk', false);
-    syncLatestApp('k4811-radio', 'cardRadioVer', 'cardRadioApk', false);
-    syncLatestApp('regiscar-player', 'cardPlayerVer', 'cardPlayerApk', false);
-    syncLatestApp('regiscar-fone', 'cardFoneVer', 'cardFoneApk', false);
-    syncLatestApp('regiscar-boot', 'cardBootVer', 'cardBootApk', false);
-
     // =========================================================================
-    // AUTOMATIC LIVE CHANGELOG ACROSS ALL 6 REGISCAR REPOSITORIES
+    // AUTO-SYNC APPROVED PUBLIC RELEASES VIA FIREBASE (release_control + releases_cache)
+    // Whenever Admin approves a Beta in admin.html (forcePublic=true), the site
+    // automatically publishes it as latest AND lists all previously approved versions!
     // =========================================================================
-    var CL_REPOS = [
-      { key: 'launcher', label: '🚘 REGISCAR Launcher', repo: 'regiscar-launcher' },
-      { key: 'radio',    label: '📻 RegisCar Rádio',    repo: 'k4811-radio' },
-      { key: 'player',   label: '🎧 RegisCar Player',   repo: 'regiscar-player' },
-      { key: 'cam360',   label: '📷 RegisCar 360°',     repo: 'regiscar-360' },
-      { key: 'fone',     label: '📞 RegisCar Fone',     repo: 'regiscar-fone' },
-      { key: 'boot',     label: '🛡 RegisCar Boot',     repo: 'regiscar-boot' }
+    var FB_RTDB_BASE = 'https://regiscar-e09c4-default-rtdb.firebaseio.com';
+    var APP_CARDS_META = [
+      { key: 'launcher', label: '🚘 REGISCAR Launcher', repo: 'regiscar-launcher', verEl: 'cardLauncherVer', apkEl: 'cardLauncherApk', isHero: true },
+      { key: 'cam360',   label: '📷 RegisCar 360°',     repo: 'regiscar-360',      verEl: 'card360Ver',      apkEl: 'card360Apk',      isHero: false },
+      { key: 'radio',    label: '📻 RegisCar Rádio',    repo: 'k4811-radio',       verEl: 'cardRadioVer',    apkEl: 'cardRadioApk',    isHero: false },
+      { key: 'player',   label: '🎧 RegisCar Player',   repo: 'regiscar-player',   verEl: 'cardPlayerVer',   apkEl: 'cardPlayerApk',   isHero: false },
+      { key: 'fone',     label: '📞 RegisCar Fone',     repo: 'regiscar-fone',     verEl: 'cardFoneVer',     apkEl: 'cardFoneApk',     isHero: false },
+      { key: 'boot',     label: '🛡 RegisCar Boot',     repo: 'regiscar-boot',     verEl: 'cardBootVer',     apkEl: 'cardBootApk',     isHero: false }
     ];
+    var CL_REPOS = APP_CARDS_META;
+
+    function isReleaseApprovedPublic(rel, ctrlMap) {
+      if (!rel || rel.draft) return false;
+      var tag = String(rel.tag_name || '').trim();
+      if (!tag) return false;
+      var safeTag = tag.replace(/[./]/g, '_');
+      var ctrl = (ctrlMap && ctrlMap[safeTag]) ? ctrlMap[safeTag] : {};
+      if (ctrl.disabled) return false;
+      var isPre = !!rel.prerelease || !!ctrl.betaOnly;
+      return !isPre || !!ctrl.forcePublic;
+    }
+
+    function applyLatestToAppCard(cfg, rel) {
+      if (!rel || !rel.tag_name) return;
+      var tag = rel.tag_name;
+      var apk = (rel.assets || []).find(function (a) { return a && a.name && a.name.toLowerCase().endsWith('.apk'); });
+      var verEl = document.getElementById(cfg.verEl);
+      if (verEl) verEl.textContent = tag;
+      if (apk && apk.browser_download_url) {
+        var apkEl = document.getElementById(cfg.apkEl);
+        if (apkEl) apkEl.href = apk.browser_download_url;
+        if (cfg.isHero) {
+          var badge = document.getElementById('heroVersionBadge');
+          if (badge) badge.textContent = 'Versão ' + tag + ' • Skin Pioneer Golfinho + Assistente Multiplataforma • 100% Gratuito';
+          var heroBtn = document.getElementById('heroDownloadBtn');
+          if (heroBtn) {
+            heroBtn.href = apk.browser_download_url;
+            heroBtn.textContent = '⬇ Baixar REGISCAR Launcher (' + tag + ')';
+          }
+          var navBtn = document.getElementById('navDownloadBtn');
+          if (navBtn) navBtn.href = apk.browser_download_url;
+        }
+      }
+    }
 
     var CL_FALLBACK = [
       {
@@ -2278,50 +2288,60 @@
     function loadLiveChangelog() {
       renderChangelog(); // immediate render with curated fallback
       var statusEl = document.getElementById('clSyncStatus');
-      var cacheKey = 'regiscar_cl_v1';
-      try {
-        var cached = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
-        if (cached && cached.ts && (Date.now() - cached.ts < 5 * 60 * 1000) && Array.isArray(cached.items) && cached.items.length) {
-          clAllItems = cached.items;
-          renderChangelog();
-          if (statusEl) statusEl.innerHTML = '<span class="live-dot"></span><span>' + clAllItems.length + ' releases sincronizadas ao vivo do GitHub</span>';
-          return;
-        }
-      } catch (e) {}
 
-      Promise.all(CL_REPOS.map(function (cfg) {
-        return fetch('https://api.github.com/repos/regisba-ops/' + cfg.repo + '/releases?per_page=5')
-          .then(function (r) { return r.ok ? r.json() : []; })
-          .then(function (list) {
-            if (!Array.isArray(list)) return [];
-            return list.filter(function (rel) { return rel && !rel.draft; }).map(function (rel) {
-              var apk = (rel.assets || []).find(function (a) { return a && a.name && a.name.endsWith('.apk'); });
-              var rawTitle = (rel.name || rel.tag_name || '').replace(/^REGISCAR\s+(Launcher|Rádio|Player|360°?|Fone)\s+v?[\d.]+\s*[—-]\s*/i, '').trim();
+      Promise.all([
+        fetch(FB_RTDB_BASE + '/release_control.json').then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; }),
+        fetch(FB_RTDB_BASE + '/releases_cache.json').then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
+      ]).then(function (pair) {
+        var allCtrl = pair[0] || {};
+        var allCache = pair[1] || {};
+
+        return Promise.all(APP_CARDS_META.map(function (cfg) {
+          var ctrlMap = allCtrl[cfg.key] || {};
+          var cachedWrap = allCache[cfg.key];
+          var listPromise = (cachedWrap && Array.isArray(cachedWrap.items) && cachedWrap.items.length)
+            ? Promise.resolve(cachedWrap.items)
+            : fetch('https://api.github.com/repos/regisba-ops/' + cfg.repo + '/releases?per_page=15')
+                .then(function (r) { return r.ok ? r.json() : []; })
+                .catch(function () { return []; });
+
+          return listPromise.then(function (rawList) {
+            if (!Array.isArray(rawList)) return [];
+            var approved = rawList.filter(function (rel) {
+              if (!isReleaseApprovedPublic(rel, ctrlMap)) return false;
+              var apk = (rel.assets || []).find(function (a) { return a && a.name && a.name.toLowerCase().endsWith('.apk'); });
+              return !!(apk && apk.browser_download_url);
+            });
+            if (approved.length) {
+              applyLatestToAppCard(cfg, approved[0]);
+            }
+            return approved.map(function (rel) {
+              var apk = (rel.assets || []).find(function (a) { return a && a.name && a.name.toLowerCase().endsWith('.apk'); });
+              var rawTitle = (rel.name || rel.tag_name || '').replace(/^REGISCAR\s+(Launcher|Rádio|Player|360°?|Fone|Boot)\s+v?[\d.]+\s*(\(BETA\))?\s*[—-]\s*/i, '').trim();
               return {
                 appKey: cfg.key,
                 appLabel: cfg.label,
                 tag: rel.tag_name || '',
                 title: rawTitle || (cfg.label + ' ' + (rel.tag_name || '')),
                 date: rel.published_at || rel.created_at || '',
-                url: rel.html_url || ('https://github.com/regisba-ops/' + cfg.repo + '/releases'),
+                url: rel.html_url || ('https://github.com/regisba-ops/' + cfg.repo + '/releases/tag/' + (rel.tag_name || '')),
                 apkUrl: apk && apk.browser_download_url ? apk.browser_download_url : '',
                 notes: parseReleaseBullets(rel.body)
               };
             });
-          })
-          .catch(function () { return []; });
-      })).then(function (groups) {
+          });
+        }));
+      }).then(function (groups) {
         var merged = [];
         groups.forEach(function (g) { merged = merged.concat(g); });
         if (merged.length) {
           clAllItems = merged;
-          try { sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), items: merged })); } catch (e) {}
           renderChangelog();
-          if (statusEl) statusEl.innerHTML = '<span class="live-dot"></span><span>' + merged.length + ' releases sincronizadas ao vivo do GitHub</span>';
+          if (statusEl) statusEl.innerHTML = '<span class="live-dot"></span><span>' + merged.length + ' versões aprovadas disponíveis para download</span>';
         } else if (statusEl) {
-          statusEl.innerHTML = '<span class="live-dot"></span><span>Exibindo destaques mais recentes (v4.7.1 / v2.2.1)</span>';
+          statusEl.innerHTML = '<span class="live-dot"></span><span>Exibindo versões aprovadas mais recentes</span>';
         }
-      });
+      }).catch(function () {});
     }
     loadLiveChangelog();
   </script>
