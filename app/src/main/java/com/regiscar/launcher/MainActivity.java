@@ -812,6 +812,8 @@ public class MainActivity extends Activity {
         super.onResume();
         ScreenOrientationHelper.applyToActivity(this);
         mainActivityInForeground = true;
+        // Keep Top Floating Volume Bar running across ALL ecosystem apps (Radio, Player, 360, Fone, Waze, etc.)
+        FloatingNavBarService.startIfPermitted(this);
         // Prevent phantom Bluetooth HFP/SCO "calling own number" screen on paired iPhone/Android
         try {
             if (audioManager != null && audioManager.isBluetoothScoOn()) {

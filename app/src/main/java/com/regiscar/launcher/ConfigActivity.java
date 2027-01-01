@@ -3976,15 +3976,14 @@ public class ConfigActivity extends Activity {
         card.addView(sub);
 
         boolean active = FloatingNavBarService.isEnabled(this);
-        boolean onLeft = FloatingNavBarService.isOnLeftSide(this);
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        String curPos = FloatingNavBarService.getPosition(this);
 
-        Button bToggle = makeBtn(active ? "✓ Barra Flutuante ATIVA" : "Ativar Barra Flutuante",
+        Button bToggle = makeBtn(active ? "✓ Barra Flutuante ATIVA (Todos os Apps)" : "Ativar Barra Flutuante",
                 active ? Color.parseColor("#2EE59D") : palette.btnBg,
                 active ? Color.parseColor("#040D1C") : palette.textPrimary);
-        bToggle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f));
+        LinearLayout.LayoutParams tglLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        tglLp.bottomMargin = dp(8);
+        bToggle.setLayoutParams(tglLp);
         bToggle.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 boolean next = !FloatingNavBarService.isEnabled(ConfigActivity.this);
@@ -3995,26 +3994,42 @@ public class ConfigActivity extends Activity {
                 } else {
                     FloatingNavBarService.setEnabled(ConfigActivity.this, next);
                     driverProfileManager.saveCurrentStateToActiveProfile();
-                    Toast.makeText(ConfigActivity.this, next ? "Barra lateral flutuante ativada neste perfil!" : "Barra lateral desativada neste perfil.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(ConfigActivity.this, next ? "Barra flutuante ativada em todos os apps!" : "Barra flutuante desativada.", Toast.LENGTH_SHORT).show();
                 }
                 selectTab(TAB_DRIVER_PROFILE);
             }
         });
-        row.addView(bToggle);
+        card.addView(bToggle);
 
-        Button bSide = makeBtn(onLeft ? "Posição: Lateral Esq. ⇄" : "Posição: Topo ⇄", palette.btnBg, palette.accent);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        slp.leftMargin = dp(8);
-        bSide.setLayoutParams(slp);
-        bSide.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                FloatingNavBarService.toggleSide(ConfigActivity.this);
-                driverProfileManager.saveCurrentStateToActiveProfile();
-                selectTab(TAB_DRIVER_PROFILE);
-            }
-        });
-        row.addView(bSide);
-        card.addView(row);
+        LinearLayout posRow = new LinearLayout(this);
+        posRow.setOrientation(LinearLayout.HORIZONTAL);
+        posRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        String[][] posOpts = new String[][]{
+                {FloatingNavBarService.POS_TOP, "⬆ Topo"},
+                {FloatingNavBarService.POS_BOTTOM, "⬇ Rodapé"},
+                {FloatingNavBarService.POS_LEFT, "⬅ Esquerda"},
+                {FloatingNavBarService.POS_RIGHT, "➡ Direita"}
+        };
+        for (int pi = 0; pi < posOpts.length; pi++) {
+            final String pId = posOpts[pi][0];
+            boolean sel = pId.equals(curPos);
+            Button bp = makeBtn(posOpts[pi][1],
+                    sel ? palette.accent : palette.btnBg,
+                    sel ? (palette.isLight ? Color.WHITE : Color.parseColor("#040D1C")) : palette.textPrimary);
+            bp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (pi > 0) plp.leftMargin = dp(6);
+            bp.setLayoutParams(plp);
+            bp.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    FloatingNavBarService.setPosition(ConfigActivity.this, pId);
+                    driverProfileManager.saveCurrentStateToActiveProfile();
+                    selectTab(TAB_DRIVER_PROFILE);
+                }
+            });
+            posRow.addView(bp);
+        }
+        card.addView(posRow);
         body.addView(card);
     }
 
