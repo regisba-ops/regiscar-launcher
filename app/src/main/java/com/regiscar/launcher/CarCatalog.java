@@ -106,6 +106,21 @@ public class CarCatalog {
 
     public List<CarModel> getAllCars() {
         List<CarModel> list = new ArrayList<>();
+        // Dynamic Cloud Garage cars registered by Admin in Firebase (/garage_catalog) — NO APK update needed!
+        try {
+            CloudGarageManager cgm = new CloudGarageManager(ctx);
+            for (CloudGarageManager.CloudCar cc : cgm.loadCachedCars()) {
+                java.io.File rearF = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "RegisCar/cloud_garage/" + cc.id + "_rear.jpg");
+                java.io.File vivaF = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "RegisCar/cloud_garage/" + cc.id + "_viva.jpg");
+                String imgPath = (rearF.exists() && rearF.length() > 1024) ? rearF.getAbsolutePath()
+                        : ((vivaF.exists() && vivaF.length() > 1024) ? vivaF.getAbsolutePath() : null);
+                StringBuilder sub = new StringBuilder("☁ Garagem Cloud");
+                if (cc.version != null && !cc.version.isEmpty()) sub.append(" • ").append(cc.version);
+                if (cc.year != null && !cc.year.isEmpty()) sub.append(" • ").append(cc.year);
+                if (cc.fipeValue != null && !cc.fipeValue.isEmpty()) sub.append(" • FIPE ").append(cc.fipeValue);
+                list.add(new CarModel(cc.id, cc.name, sub.toString(), 0, imgPath, cc.defaultColor));
+            }
+        } catch (Throwable ignored) {}
         list.add(new CarModel(
                 "honda_fit_2007_prata",
                 "Honda Fit 2007 Prata",

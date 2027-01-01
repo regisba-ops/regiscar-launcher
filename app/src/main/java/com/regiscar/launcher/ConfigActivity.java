@@ -2949,6 +2949,23 @@ public class ConfigActivity extends Activity {
             }
         });
         row.addView(bDolphin);
+
+        boolean isViva = SkinConfig.SKIN_GARAGEM_VIVA.equals(activeSkin);
+        Button bViva = makeBtn((isViva ? "✓ " : "") + "✨ Garagem Viva\nRota • OBD2 & FIPE",
+                isViva ? Color.parseColor("#FF2E93") : Color.parseColor("#1D1036"),
+                isViva ? Color.WHITE : Color.parseColor("#E9D5FF"));
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        vlp.leftMargin = dp(8);
+        bViva.setLayoutParams(vlp);
+        bViva.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                SkinConfig.setActiveSkin(ConfigActivity.this, SkinConfig.SKIN_GARAGEM_VIVA);
+                driverProfileManager.saveCurrentStateToActiveProfile();
+                Toast.makeText(ConfigActivity.this, "Skin 3 — Garagem Viva salva no perfil! Volte à Home!", Toast.LENGTH_SHORT).show();
+                selectTab(TAB_DRIVER_PROFILE);
+            }
+        });
+        row.addView(bViva);
         card.addView(row);
 
         Button bEq = makeBtn("🎚 Abrir Equalizador Gráfico Pioneer Golfinho (7 Bandas EEQ + Loudness + BMX + MOSFET)",
