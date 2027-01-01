@@ -1151,7 +1151,7 @@
               + '<div><span class="badge ' + (on ? 'on' : 'off') + '">' + (on ? '● ONLINE' : '○ OFFLINE') + '</span> '
               + '<span class="badge ver">v' + esc(v.appVersion || '?') + '</span>'
               + '<div class="muted" style="font-size:11px; margin-top:4px;">Visto: ' + formatDate(v.lastSeen) + '</div></div>'
-              + '<div><div class="muted" style="font-size:12px;">RAM: <b>' + (tel.sysRamUsedPct != null ? tel.sysRamUsedPct + '%' : '—') + '</b> • CPU: <b>' + (tel.sysCpuPct != null ? tel.sysCpuPct + '%' : '—') + '</b> • Temp: <b>' + (tel.cpuTempC != null ? tel.cpuTempC + '°C' : '—') + '</b></div>'
+              + '<div><div class="muted" style="font-size:12px;">RAM: <b>' + (tel.sysRamUsedPct != null ? tel.sysRamUsedPct + '%' : '—') + '</b> • CPU: <b>' + (tel.sysCpuPct != null ? tel.sysCpuPct + '%' : '—') + '</b> • Temp: <b>' + (tel.cpuTempC != null ? Number(tel.cpuTempC).toFixed(1) + '°C' : '—') + '</b></div>'
               + '<div class="muted" style="font-size:11px;">' + esc(v.deviceModel || vid) + '</div></div>'
               + '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">'
               + '<div><div class="muted" style="font-size:12px;">⛽ ' + (bd.fuelCount || 0) + ' abast. • 🛣 ' + (bd.tripCount || 0) + ' viagens</div>'

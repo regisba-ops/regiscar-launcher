@@ -597,7 +597,14 @@ public class RegisCarCloudManager {
             JSONObject dev = new JSONObject();
             dev.put("deviceId", acc.deviceId);
             dev.put("deviceModel", Build.MANUFACTURER + " " + Build.MODEL);
-            dev.put("appVersion", "4.7.0");
+            String installedVer = "5.1.6";
+            try {
+                android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+                if (pi != null && pi.versionName != null && !pi.versionName.trim().isEmpty()) {
+                    installedVer = pi.versionName.trim();
+                }
+            } catch (Exception ignored) {}
+            dev.put("appVersion", installedVer);
             dev.put("online", true);
             dev.put("lastSeen", System.currentTimeMillis());
             dev.put("lastSeenIso", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(new Date()));
