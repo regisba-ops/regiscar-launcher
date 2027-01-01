@@ -2951,7 +2951,7 @@ public class ConfigActivity extends Activity {
         row.addView(bDolphin);
 
         boolean isViva = SkinConfig.SKIN_GARAGEM_VIVA.equals(activeSkin);
-        Button bViva = makeBtn((isViva ? "✓ " : "") + "✨ Garagem Viva\nRota • OBD2 & FIPE",
+        Button bViva = makeBtn((isViva ? "✓ " : "") + "✨ Garagem Viva\nEstúdio • OBD2 & FIPE",
                 isViva ? Color.parseColor("#FF2E93") : Color.parseColor("#1D1036"),
                 isViva ? Color.WHITE : Color.parseColor("#E9D5FF"));
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);

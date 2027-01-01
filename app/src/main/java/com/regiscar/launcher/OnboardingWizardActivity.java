@@ -33,7 +33,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * First-run Onboarding Wizard ("Vamos preparar sua central") inspired by Rota Launcher,
+ * First-run Onboarding Wizard ("Vamos preparar sua central") for REGISCAR Launcher,
  * upgraded with REGISCAR multi-platform detection (NWD, FYT/SYU, Topway, XYAuto, MTC, Allwinner, AOSP)
  * and 1-tap RegisCar Boot rescue app installation.
  */
