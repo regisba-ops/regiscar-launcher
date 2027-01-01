@@ -194,6 +194,7 @@ public class MainActivity extends Activity {
     private PioneerDspEngine pioneerDsp;
     private TextView tvDolphinPresetPill;
     private TextView tvDolphinSourcePill;
+    private ImageView ivDolphinMuteBtn;
     private long lastCloudFullSyncMs = 0L;
     private final Runnable cloudPollTicker = new Runnable() {
         @Override public void run() {
@@ -1461,6 +1462,12 @@ public class MainActivity extends Activity {
     }
 
     private void updateVolumeLabel() {
+        if (ivDolphinMuteBtn != null) {
+            ivDolphinMuteBtn.setImageResource(nwdIsMuted ? R.drawable.ic_float_mute : R.drawable.ic_float_unmute);
+            ivDolphinMuteBtn.setBackground(makeRounded(
+                    nwdIsMuted ? Color.parseColor("#66FFB74D") : Color.parseColor("#AA132845"),
+                    Color.parseColor("#5500D4FF"), 12, 1));
+        }
         if (tvVolumeLabel == null) return;
         String volStr = "";
         if (nwdCurVolume >= 0) {
@@ -2369,23 +2376,28 @@ public class MainActivity extends Activity {
         spEq.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         eqBot.addView(spEq);
 
-        Button bVolDn = makeDolphinVolBtn("−");
+        tvVolumeLabel = null;
+
+        ImageView bMute = makeDolphinEqIconBtn(
+                nwdIsMuted ? R.drawable.ic_float_mute : R.drawable.ic_float_unmute,
+                nwdIsMuted ? Color.parseColor("#66FFB74D") : Color.parseColor("#AA132845"));
+        ivDolphinMuteBtn = bMute;
+        bMute.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleMute(); }
+        });
+
+        ImageView bVolDn = makeDolphinEqIconBtn(R.drawable.ic_float_vol_down, Color.parseColor("#AA132845"));
         bVolDn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { adjustVolume(AudioManager.ADJUST_LOWER); }
         });
-        tvVolumeLabel = new TextView(this);
-        tvVolumeLabel.setText("VOL 10");
-        tvVolumeLabel.setTextColor(Color.WHITE);
-        tvVolumeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tvVolumeLabel.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvVolumeLabel.setPadding(dp(6), 0, dp(6), 0);
 
-        Button bVolUp = makeDolphinVolBtn("+");
+        ImageView bVolUp = makeDolphinEqIconBtn(R.drawable.ic_float_vol_up, Color.parseColor("#AA132845"));
         bVolUp.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { adjustVolume(AudioManager.ADJUST_RAISE); }
         });
+
+        eqBot.addView(bMute);
         eqBot.addView(bVolDn);
-        eqBot.addView(tvVolumeLabel);
         eqBot.addView(bVolUp);
         eqCard.addView(eqBot);
         rightCol.addView(eqCard);
@@ -2601,6 +2613,18 @@ public class MainActivity extends Activity {
         lp.rightMargin = dp(10);
         b.setLayoutParams(lp);
         return b;
+    }
+
+    private ImageView makeDolphinEqIconBtn(int resId, int fill) {
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(resId);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setPadding(dp(10), dp(8), dp(10), dp(8));
+        iv.setBackground(makeRounded(fill, Color.parseColor("#5500D4FF"), 12, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(40));
+        lp.leftMargin = dp(5);
+        iv.setLayoutParams(lp);
+        return iv;
     }
 
     private Button makeDolphinVolBtn(String txt) {
