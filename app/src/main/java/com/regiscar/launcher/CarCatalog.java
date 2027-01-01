@@ -124,8 +124,15 @@ public class CarCatalog {
         list.add(new CarModel(
                 "honda_fit_2007_prata",
                 "Honda Fit 2007 Prata",
-                "Hatchback • 1ª Geração (GD) • Prata Metálico",
+                "Hatchback • 1ª Geração (GD) • Prata Metálico • 3/4 Garagem Viva",
                 R.drawable.car_honda_fit_2007_prata,
+                null
+        ));
+        list.add(new CarModel(
+                "chevrolet_onix_2020_preto",
+                "Chevrolet Onix Premier 2020 Preto",
+                "Hatchback • 2ª Geração Premier • Preto Ônix • 3/4 Garagem Viva",
+                R.drawable.car_top06_chevrolet_onix,
                 null
         ));
         list.add(new CarModel(

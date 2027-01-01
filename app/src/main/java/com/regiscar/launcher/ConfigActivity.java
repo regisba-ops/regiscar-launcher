@@ -574,13 +574,456 @@ public class ConfigActivity extends Activity {
     }
 
     // =========================================================================
+    // MONTE O SEU CARRO — INTERACTIVE 3/4 STUDIO CONFIGURATOR
+    // =========================================================================
+    private void buildMonteSeuCarroCard(LinearLayout body) {
+        final CarCatalog.CarModel activeCar = carCatalog.getSelectedCar();
+        final CloudGarageManager cloudMgr = new CloudGarageManager(this);
+        boolean isPort = ScreenOrientationHelper.isPortrait(this);
+
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(dp(16), dp(14), dp(16), dp(16));
+        outer.setBackground(makeRounded(Color.parseColor("#0A101D"), Color.parseColor("#1E293B"), 16, 1));
+        LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        oLp.bottomMargin = dp(12);
+        outer.setLayoutParams(oLp);
+
+        TextView tTag = new TextView(this);
+        tTag.setText("CONFIGURADOR INTERATIVO");
+        tTag.setTextColor(Color.parseColor("#EF4444"));
+        tTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        tTag.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        outer.addView(tTag);
+
+        TextView tTitle = new TextView(this);
+        tTitle.setText("MONTE O SEU CARRO");
+        tTitle.setTextColor(Color.WHITE);
+        tTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f);
+        tTitle.setTypeface(null, Typeface.BOLD);
+        tTitle.setPadding(0, dp(2), 0, dp(2));
+        outer.addView(tTitle);
+
+        TextView tSub = new TextView(this);
+        tSub.setText("Escolha o carro, o estilo (Original ou Rebaixado), a cor da lataria e teste os faróis + milha. É assim que ele aparece na tela principal da Garagem Viva.");
+        tSub.setTextColor(Color.parseColor("#94A3B8"));
+        tSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tSub.setPadding(0, 0, 0, dp(12));
+        outer.addView(tSub);
+
+        // Two-column split (Left: Live Studio Preview | Right: 1 Carro / 2 Estilo / 3 Cor)
+        LinearLayout split = new LinearLayout(this);
+        split.setOrientation(isPort ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        split.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // --- LEFT COLUMN: STUDIO PREVIEW + FAROL & VER NA GARAGEM VIVA ---
+        LinearLayout leftCol = new LinearLayout(this);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
+        leftCol.setLayoutParams(isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f));
+
+        LinearLayout previewBox = new LinearLayout(this);
+        previewBox.setOrientation(LinearLayout.VERTICAL);
+        previewBox.setPadding(dp(14), dp(12), dp(14), dp(10));
+        GradientDrawable prevBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#0D1526"), Color.parseColor("#070C17"), Color.parseColor("#0D1B32")});
+        prevBg.setCornerRadius(dp(14));
+        prevBg.setStroke(dp(1), Color.parseColor("#24344D"));
+        previewBox.setBackground(prevBg);
+
+        // Preview Top Header (Car Name + Style + Clock)
+        LinearLayout prevHdr = new LinearLayout(this);
+        prevHdr.setOrientation(LinearLayout.HORIZONTAL);
+        prevHdr.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout nameCol = new LinearLayout(this);
+        nameCol.setOrientation(LinearLayout.VERTICAL);
+        nameCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView tvPrevName = new TextView(this);
+        tvPrevName.setText(activeCar != null ? activeCar.name.toUpperCase(Locale.ROOT) : "HONDA FIT 2007 PRATA");
+        tvPrevName.setTextColor(Color.WHITE);
+        tvPrevName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        tvPrevName.setTypeface(null, Typeface.BOLD);
+        nameCol.addView(tvPrevName);
+
+        final TextView tvPrevStyle = new TextView(this);
+        tvPrevStyle.setText((VivaCarConfig.isRebaixado(this) ? "Rebaixado" : "Original")
+                + " • " + VivaCarConfig.getActiveColorLabel(this)
+                + " • " + VivaCarConfig.getLightModeLabel(VivaCarConfig.getLightMode(this)));
+        tvPrevStyle.setTextColor(Color.parseColor("#94A3B8"));
+        tvPrevStyle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        nameCol.addView(tvPrevStyle);
+        prevHdr.addView(nameCol);
+
+        TextView tvPrevClock = new TextView(this);
+        tvPrevClock.setText(new java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(new java.util.Date()));
+        tvPrevClock.setTextColor(Color.parseColor("#CBD5E1"));
+        tvPrevClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        tvPrevClock.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        prevHdr.addView(tvPrevClock);
+        previewBox.addView(prevHdr);
+
+        // Live 3/4 Car Showcase View
+        final VivaCarShowcaseView showcase = new VivaCarShowcaseView(this);
+        showcase.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+        showcase.setCarModel(activeCar, cloudMgr, carCatalog);
+        showcase.setPaintColor(VivaCarConfig.getActivePaintColor(this));
+        showcase.setRebaixado(VivaCarConfig.isRebaixado(this));
+        showcase.setLightMode(VivaCarConfig.getLightMode(this));
+        previewBox.addView(showcase);
+        leftCol.addView(previewBox);
+
+        // Preview Action Buttons (FAROL + VER NA GARAGEM VIVA)
+        LinearLayout prevBtns = new LinearLayout(this);
+        prevBtns.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        pbLp.topMargin = dp(10);
+        prevBtns.setLayoutParams(pbLp);
+
+        final Button bFarol = makeBtn("💡 FAROL: " + VivaCarConfig.getLightModeLabel(VivaCarConfig.getLightMode(this)).toUpperCase(Locale.ROOT),
+                Color.parseColor("#111A2E"), Color.parseColor("#E0F2FE"));
+        bFarol.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        bFarol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        View.OnClickListener cycleLightAction = new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int next = VivaCarConfig.cycleLightMode(ConfigActivity.this);
+                showcase.setLightMode(next);
+                bFarol.setText("💡 FAROL: " + VivaCarConfig.getLightModeLabel(next).toUpperCase(Locale.ROOT));
+                tvPrevStyle.setText((VivaCarConfig.isRebaixado(ConfigActivity.this) ? "Rebaixado" : "Original")
+                        + " • " + VivaCarConfig.getActiveColorLabel(ConfigActivity.this)
+                        + " • " + VivaCarConfig.getLightModeLabel(next));
+            }
+        };
+        bFarol.setOnClickListener(cycleLightAction);
+        showcase.setOnClickListener(cycleLightAction);
+        prevBtns.addView(bFarol);
+
+        Button bUseViva = makeBtn("✨ VER NA GARAGEM VIVA", Color.parseColor("#1D4ED8"), Color.WHITE);
+        bUseViva.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        LinearLayout.LayoutParams uvLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        uvLp.leftMargin = dp(8);
+        bUseViva.setLayoutParams(uvLp);
+        bUseViva.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                SkinConfig.setActiveSkin(ConfigActivity.this, SkinConfig.SKIN_GARAGEM_VIVA);
+                driverProfileManager.saveCurrentStateToActiveProfile();
+                Toast.makeText(ConfigActivity.this, "Garagem Viva ativada com seu carro personalizado!", Toast.LENGTH_SHORT).show();
+                finish();
+            }
+        });
+        prevBtns.addView(bUseViva);
+        leftCol.addView(prevBtns);
+        split.addView(leftCol);
+
+        // --- RIGHT COLUMN: 1 CARRO | 2 ESTILO | 3 COR DA LATARIA ---
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+        rightCol.setPadding(dp(14), dp(12), dp(14), dp(12));
+        rightCol.setBackground(makeRounded(Color.parseColor("#0F172A"), Color.parseColor("#1E293B"), 14, 1));
+        LinearLayout.LayoutParams rcLp = isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.95f);
+        if (isPort) rcLp.topMargin = dp(12);
+        else rcLp.leftMargin = dp(14);
+        rightCol.setLayoutParams(rcLp);
+
+        // 1 CARRO
+        TextView t1 = new TextView(this);
+        t1.setText("1  CARRO (MODELOS 3/4 ESTÚDIO)");
+        t1.setTextColor(Color.parseColor("#94A3B8"));
+        t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        t1.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        rightCol.addView(t1);
+
+        LinearLayout carPickRow = new LinearLayout(this);
+        carPickRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams cprLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        cprLp.topMargin = dp(6);
+        cprLp.bottomMargin = dp(12);
+        carPickRow.setLayoutParams(cprLp);
+
+        boolean isFit = activeCar != null && activeCar.id != null && activeCar.id.contains("honda_fit");
+        boolean isOnix = activeCar != null && activeCar.id != null && activeCar.id.contains("onix");
+
+        Button bFit = makeBtn((isFit ? "✓ " : "") + "Fit 2007",
+                isFit ? Color.parseColor("#1E3A8A") : Color.parseColor("#162033"),
+                isFit ? Color.WHITE : Color.parseColor("#CBD5E1"));
+        bFit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        bFit.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bFit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                carCatalog.setSelectedCarId("honda_fit_2007_prata");
+                driverProfileManager.saveCurrentStateToActiveProfile();
+                selectTab(TAB_GARAGE);
+            }
+        });
+        carPickRow.addView(bFit);
+
+        Button bOnix = makeBtn((isOnix ? "✓ " : "") + "Onix 2020",
+                isOnix ? Color.parseColor("#1E3A8A") : Color.parseColor("#162033"),
+                isOnix ? Color.WHITE : Color.parseColor("#CBD5E1"));
+        bOnix.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        LinearLayout.LayoutParams onLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        onLp.leftMargin = dp(6);
+        bOnix.setLayoutParams(onLp);
+        bOnix.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                carCatalog.setSelectedCarId("chevrolet_onix_2020_preto");
+                driverProfileManager.saveCurrentStateToActiveProfile();
+                selectTab(TAB_GARAGE);
+            }
+        });
+        carPickRow.addView(bOnix);
+
+        Button bTrocar = makeBtn("Trocar", Color.parseColor("#0B253A"), Color.parseColor("#38BDF8"));
+        bTrocar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.78f);
+        trLp.leftMargin = dp(6);
+        bTrocar.setLayoutParams(trLp);
+        bTrocar.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final List<CarCatalog.CarModel> all = carCatalog.getAllCars();
+                String[] names = new String[all.size()];
+                for (int i = 0; i < all.size(); i++) names[i] = all.get(i).name;
+                new AlertDialog.Builder(ConfigActivity.this)
+                        .setTitle("Escolha seu Carro")
+                        .setItems(names, new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                carCatalog.setSelectedCarId(all.get(w).id);
+                                driverProfileManager.saveCurrentStateToActiveProfile();
+                                selectTab(TAB_GARAGE);
+                            }
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            }
+        });
+        carPickRow.addView(bTrocar);
+        rightCol.addView(carPickRow);
+
+        // 2 ESTILO (ORIGINAL | REBAIXADO)
+        TextView t2 = new TextView(this);
+        t2.setText("2  ESTILO");
+        t2.setTextColor(Color.parseColor("#94A3B8"));
+        t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        t2.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        rightCol.addView(t2);
+
+        LinearLayout styleRow = new LinearLayout(this);
+        styleRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        stLp.topMargin = dp(6);
+        stLp.bottomMargin = dp(12);
+        styleRow.setLayoutParams(stLp);
+
+        final boolean isReb = VivaCarConfig.isRebaixado(this);
+        final Button bOrig = new Button(this);
+        bOrig.setText("ORIGINAL");
+        bOrig.setAllCaps(false);
+        bOrig.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        bOrig.setTypeface(null, Typeface.BOLD);
+        bOrig.setTextColor(Color.WHITE);
+        bOrig.setBackground(makeRounded(
+                !isReb ? Color.parseColor("#2A1219") : Color.parseColor("#111827"),
+                !isReb ? Color.parseColor("#EF4444") : Color.parseColor("#283548"), 10, !isReb ? 2 : 1));
+        bOrig.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+        final Button bReb = new Button(this);
+        bReb.setText("REBAIXADO");
+        bReb.setAllCaps(false);
+        bReb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        bReb.setTypeface(null, Typeface.BOLD);
+        bReb.setTextColor(Color.WHITE);
+        bReb.setBackground(makeRounded(
+                isReb ? Color.parseColor("#2A1219") : Color.parseColor("#111827"),
+                isReb ? Color.parseColor("#EF4444") : Color.parseColor("#283548"), 10, isReb ? 2 : 1));
+        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        rbLp.leftMargin = dp(8);
+        bReb.setLayoutParams(rbLp);
+
+        bOrig.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                VivaCarConfig.setStyle(ConfigActivity.this, VivaCarConfig.STYLE_ORIGINAL);
+                showcase.setRebaixado(false);
+                bOrig.setBackground(makeRounded(Color.parseColor("#2A1219"), Color.parseColor("#EF4444"), 10, 2));
+                bReb.setBackground(makeRounded(Color.parseColor("#111827"), Color.parseColor("#283548"), 10, 1));
+                tvPrevStyle.setText("Original • " + VivaCarConfig.getActiveColorLabel(ConfigActivity.this)
+                        + " • " + VivaCarConfig.getLightModeLabel(VivaCarConfig.getLightMode(ConfigActivity.this)));
+            }
+        });
+        bReb.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                VivaCarConfig.setStyle(ConfigActivity.this, VivaCarConfig.STYLE_REBAIXADO);
+                showcase.setRebaixado(true);
+                bReb.setBackground(makeRounded(Color.parseColor("#2A1219"), Color.parseColor("#EF4444"), 10, 2));
+                bOrig.setBackground(makeRounded(Color.parseColor("#111827"), Color.parseColor("#283548"), 10, 1));
+                tvPrevStyle.setText("Rebaixado • " + VivaCarConfig.getActiveColorLabel(ConfigActivity.this)
+                        + " • " + VivaCarConfig.getLightModeLabel(VivaCarConfig.getLightMode(ConfigActivity.this)));
+            }
+        });
+        styleRow.addView(bOrig);
+        styleRow.addView(bReb);
+        rightCol.addView(styleRow);
+
+        // 3 COR DA LATARIA (2 rows x 7 glossy circular swatches)
+        TextView t3 = new TextView(this);
+        t3.setText("3  COR DA LATARIA");
+        t3.setTextColor(Color.parseColor("#94A3B8"));
+        t3.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        t3.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        rightCol.addView(t3);
+
+        final TextView tvColorLabel = new TextView(this);
+        tvColorLabel.setText("Cor: " + VivaCarConfig.getActiveColorLabel(this));
+        tvColorLabel.setTextColor(Color.parseColor("#CBD5E1"));
+        tvColorLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tvColorLabel.setTypeface(null, Typeface.BOLD);
+        tvColorLabel.setPadding(0, dp(8), 0, 0);
+
+        String activeColorId = VivaCarConfig.getColorId(this);
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout swRow = new LinearLayout(this);
+            swRow.setOrientation(LinearLayout.HORIZONTAL);
+            swRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            swLp.topMargin = dp(8);
+            swRow.setLayoutParams(swLp);
+
+            for (int colIdx = 0; colIdx < 7; colIdx++) {
+                int idx = rowIdx * 7 + colIdx;
+                if (idx >= VivaCarConfig.SWATCHES.length) break;
+                final VivaCarConfig.PaintOption opt = VivaCarConfig.SWATCHES[idx];
+                boolean sel = opt.id.equals(activeColorId);
+
+                FrameLayout swWrap = new FrameLayout(this);
+                LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+                swWrap.setLayoutParams(wlp);
+
+                View dot = new View(this);
+                int dSz = dp(36);
+                FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dSz, dSz, Gravity.CENTER);
+                dot.setLayoutParams(dlp);
+
+                GradientDrawable circle;
+                if (opt.isRainbow) {
+                    circle = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                            new int[]{Color.RED, Color.YELLOW, Color.GREEN, Color.CYAN, Color.BLUE, Color.MAGENTA});
+                } else {
+                    circle = new GradientDrawable();
+                    circle.setColor(opt.swatchColor);
+                }
+                circle.setShape(GradientDrawable.OVAL);
+                circle.setStroke(dp(sel ? 3 : 1), sel ? Color.WHITE : Color.parseColor("#475569"));
+                dot.setBackground(circle);
+                swWrap.addView(dot);
+
+                swWrap.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (opt.isRainbow) {
+                            openCustomPaintColorDialog(showcase, tvColorLabel, tvPrevStyle);
+                            return;
+                        }
+                        VivaCarConfig.setColorId(ConfigActivity.this, opt.id);
+                        showcase.setPaintColor(VivaCarConfig.getActivePaintColor(ConfigActivity.this));
+                        tvColorLabel.setText("Cor: " + opt.label);
+                        tvPrevStyle.setText((VivaCarConfig.isRebaixado(ConfigActivity.this) ? "Rebaixado" : "Original")
+                                + " • " + opt.label
+                                + " • " + VivaCarConfig.getLightModeLabel(VivaCarConfig.getLightMode(ConfigActivity.this)));
+                        selectTab(TAB_GARAGE);
+                    }
+                });
+                swRow.addView(swWrap);
+            }
+            rightCol.addView(swRow);
+        }
+        rightCol.addView(tvColorLabel);
+
+        split.addView(rightCol);
+        outer.addView(split);
+        body.addView(outer);
+    }
+
+    private void openCustomPaintColorDialog(final VivaCarShowcaseView showcase,
+                                            final TextView tvColorLabel,
+                                            final TextView tvPrevStyle) {
+        int cur = VivaCarConfig.getCustomColor(this);
+        final int[] rgb = new int[]{Color.red(cur), Color.green(cur), Color.blue(cur)};
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(14), dp(18), dp(10));
+
+        final View preview = new View(this);
+        preview.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        preview.setBackground(makeRounded(cur, Color.WHITE, 10, 1));
+        box.addView(preview);
+
+        final String[] names = new String[]{"Vermelho (R)", "Verde (G)", "Azul (B)"};
+        for (int i = 0; i < 3; i++) {
+            final int ch = i;
+            TextView lbl = new TextView(this);
+            lbl.setText(names[i] + ": " + rgb[i]);
+            lbl.setTextColor(Color.WHITE);
+            lbl.setPadding(0, dp(8), 0, dp(2));
+            box.addView(lbl);
+
+            android.widget.SeekBar sb = new android.widget.SeekBar(this);
+            sb.setMax(255);
+            sb.setProgress(rgb[i]);
+            final TextView fLbl = lbl;
+            sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(android.widget.SeekBar s, int p, boolean u) {
+                    rgb[ch] = p;
+                    fLbl.setText(names[ch] + ": " + p);
+                    int c = Color.rgb(rgb[0], rgb[1], rgb[2]);
+                    preview.setBackground(makeRounded(c, Color.WHITE, 10, 1));
+                    showcase.setPaintColor(c);
+                }
+                @Override public void onStartTrackingTouch(android.widget.SeekBar s) {}
+                @Override public void onStopTrackingTouch(android.widget.SeekBar s) {}
+            });
+            box.addView(sb);
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("🎨 Cor Personalizada da Lataria")
+                .setView(box)
+                .setPositiveButton("Aplicar Cor", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        int c = Color.rgb(rgb[0], rgb[1], rgb[2]);
+                        VivaCarConfig.setCustomColor(ConfigActivity.this, c);
+                        showcase.setPaintColor(c);
+                        tvColorLabel.setText("Cor: Personalizada");
+                        tvPrevStyle.setText((VivaCarConfig.isRebaixado(ConfigActivity.this) ? "Rebaixado" : "Original")
+                                + " • Personalizada • " + VivaCarConfig.getLightModeLabel(VivaCarConfig.getLightMode(ConfigActivity.this)));
+                        selectTab(TAB_GARAGE);
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    // =========================================================================
     // TAB 0: GARAGE & ONLINE REAR-VIEW CAR SEARCH
     // =========================================================================
     private void buildGarageTab(LinearLayout body) {
-        body.addView(makePageHeader("Garagem de Carros & Busca Online",
-                "Pesquise qualquer modelo na internet para baixar fotos da traseira e escolher na tela principal."));
+        body.addView(makePageHeader("Monte o Seu Carro & Garagem",
+                "Personalize o carro, estilo (Original ou Rebaixado), cor da lataria e faróis — sincronizado ao vivo na Garagem Viva."));
 
-        // Quick Default Launcher / System Theme bar right at the start of Configurações!
+        // "MONTE O SEU CARRO" Interactive 2-Column Studio Configurator
+        buildMonteSeuCarroCard(body);
+
+        // Quick Default Launcher / System Theme bar
         buildDefaultLauncherCard(body, true);
 
         // Search bar
