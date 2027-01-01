@@ -195,6 +195,8 @@ public class MainActivity extends Activity {
     private TextView tvDolphinPresetPill;
     private TextView tvDolphinSourcePill;
     private ImageView ivDolphinMuteBtn;
+    private final List<TextView> dolphinFooterPills = new ArrayList<>();
+    private final List<DolphinShortcutConfig.ShortcutDef> dolphinFooterDefs = new ArrayList<>();
     private long lastCloudFullSyncMs = 0L;
     private final Runnable cloudPollTicker = new Runnable() {
         @Override public void run() {
@@ -856,6 +858,9 @@ public class MainActivity extends Activity {
         homeRadioFavsLastMod = -2L;
         lastRadioFavHighlightKey = "";
         radioLogoCache.clear();
+        loadRegisCarPlayerStateFromDisk();
+        requestRegisCarPlayerState();
+        autoSyncActiveAudioModeFromPlayback();
         updateCenterAudioWidget();
         if (tripTracker == null || !tripTracker.isActive()) {
             updateBordoPill(0, 0, false);
@@ -863,13 +868,14 @@ public class MainActivity extends Activity {
         if (obd2Manager != null) {
             updateObdHomeOverlay(obd2Manager.getData());
         }
-        if (MediaSlotConfig.AUDIO_MP3.equals(mediaSlots.getAudioMode())) {
-            requestRegisCarPlayerState();
-        }
         updateVideoAppMetaIfNeeded();
         updateVolumeLabel();
         rebuildDock();
         syncAudioEqualizerVisibility();
+        if (SkinConfig.isPioneerDolphin(this) && audioEqualizerView != null) {
+            audioEqualizerView.start();
+            updateAudioEqStateOnly();
+        }
         if (radarManager != null && radarOverlay != null) {
             RadarManager.AlertState demo = radarManager.getActiveDemoAlert();
             if (demo != null) {
@@ -1546,8 +1552,58 @@ public class MainActivity extends Activity {
         updateCenterAudioWidget();
     }
 
+    private void autoSyncActiveAudioModeFromPlayback() {
+        if (mediaSlots == null) return;
+        String detected = null;
+        try {
+            if (rpPlaying) {
+                detected = MediaSlotConfig.AUDIO_MP3;
+            } else {
+                MediaMonitorService.NowPlaying any = MediaMonitorService.querySession(this, "");
+                boolean sysMusic = (audioManager != null && audioManager.isMusicActive());
+                if (any != null && any.hasActiveSession && (any.isPlaying || sysMusic)) {
+                    String p = any.packageName != null ? any.packageName.toLowerCase(Locale.US) : "";
+                    if (p.contains("spotify")) {
+                        detected = MediaSlotConfig.AUDIO_SPOTIFY;
+                    } else if (p.contains("youtube.music") || p.contains("ytmusic")) {
+                        detected = MediaSlotConfig.AUDIO_YTMUSIC;
+                    } else if (p.contains("regiscar.player")) {
+                        detected = MediaSlotConfig.AUDIO_MP3;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        if (detected != null && !detected.equals(mediaSlots.getAudioMode())) {
+            mediaSlots.setAudioMode(detected);
+            refreshDolphinFooterHighlights();
+        }
+    }
+
+    private void refreshDolphinFooterHighlights() {
+        if (mediaSlots == null || dolphinFooterPills.isEmpty()) return;
+        String curAudio = mediaSlots.getAudioMode();
+        int cyan = Color.parseColor("#00E5FF");
+        int green = Color.parseColor("#2EE59D");
+        int glassBg = Color.parseColor("#66051833");
+        int glassStroke = Color.parseColor("#7700D4FF");
+        int n = Math.min(dolphinFooterPills.size(), dolphinFooterDefs.size());
+        for (int i = 0; i < n; i++) {
+            TextView p = dolphinFooterPills.get(i);
+            DolphinShortcutConfig.ShortcutDef def = dolphinFooterDefs.get(i);
+            if (p == null || def == null) continue;
+            boolean sel = ("radio".equals(def.id) && MediaSlotConfig.AUDIO_RADIO.equals(curAudio))
+                    || ("spotify".equals(def.id) && MediaSlotConfig.AUDIO_SPOTIFY.equals(curAudio))
+                    || ("ytmusic".equals(def.id) && MediaSlotConfig.AUDIO_YTMUSIC.equals(curAudio))
+                    || ("music".equals(def.id) && MediaSlotConfig.AUDIO_MP3.equals(curAudio));
+            p.setTextColor(sel ? Color.parseColor("#041022") : Color.parseColor("#CBE4FA"));
+            p.setBackground(makeRounded(sel ? green : glassBg, sel ? cyan : glassStroke, 18, 1));
+        }
+    }
+
     private void updateCenterAudioWidget() {
         if (tvRadioFreq == null || mediaSlots == null) return;
+        autoSyncActiveAudioModeFromPlayback();
+        refreshDolphinFooterHighlights();
         String mode = mediaSlots.getAudioMode();
 
         if (MediaSlotConfig.AUDIO_RADIO.equals(mode)) {
@@ -2152,9 +2208,6 @@ public class MainActivity extends Activity {
         // Transparent spacer so the HD swimming dolphins shine unobstructed in the upper-center ocean!
         View oceanWindow = new View(this);
         oceanWindow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        oceanWindow.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, CockpitActivity.class)); }
-        });
         centerCol.addView(oceanWindow);
 
         // Now Playing block
@@ -2243,6 +2296,8 @@ public class MainActivity extends Activity {
         srcRow.setLayoutParams(srLp);
 
         String curAudio = mediaSlots.getAudioMode();
+        dolphinFooterPills.clear();
+        dolphinFooterDefs.clear();
         for (int i = 0; i < DolphinShortcutConfig.BOTTOM_COUNT; i++) {
             final int bIdx = i;
             final DolphinShortcutConfig.ShortcutDef def = dolphinCfg.resolve(dolphinCfg.getBottomSlotRaw(i));
@@ -2252,6 +2307,8 @@ public class MainActivity extends Activity {
                     || ("music".equals(def.id) && MediaSlotConfig.AUDIO_MP3.equals(curAudio));
 
             TextView p = new TextView(this);
+            dolphinFooterPills.add(p);
+            dolphinFooterDefs.add(def);
             p.setText(def.footerLabel);
             p.setGravity(Gravity.CENTER);
             p.setSingleLine(true);
@@ -8147,7 +8204,11 @@ public class MainActivity extends Activity {
             tvEqArtist.setText(baseSub.isEmpty() ? badge : (baseSub + "  •  " + badge));
         }
         if (audioEqualizerView != null) {
-            audioEqualizerView.setAudioState(isPlaying, nwdIsMuted, isHardwareRadio);
+            boolean sysMusic = (audioManager != null && audioManager.isMusicActive());
+            audioEqualizerView.setAudioState(isPlaying || sysMusic || rpPlaying, nwdIsMuted, isHardwareRadio);
+            if (SkinConfig.isPioneerDolphin(this)) {
+                audioEqualizerView.start();
+            }
         }
         if (btnEqToggle != null && audioVisualizerMode) {
             btnEqToggle.setText(isHardwareRadio ? "Ícones" : "Capa");
@@ -8157,7 +8218,16 @@ public class MainActivity extends Activity {
     private void updateAudioEqStateOnly() {
         if (audioEqualizerView == null || mediaSlots == null) return;
         boolean isRadio = MediaSlotConfig.AUDIO_RADIO.equals(mediaSlots.getAudioMode());
-        audioEqualizerView.setAudioState(isRadio || rpPlaying, nwdIsMuted, isRadio);
+        boolean sysMusic = (audioManager != null && audioManager.isMusicActive());
+        boolean sessionPlaying = false;
+        try {
+            MediaMonitorService.NowPlaying np = MediaMonitorService.querySession(this, "");
+            sessionPlaying = (np != null && np.isPlaying);
+        } catch (Throwable ignored) {}
+        audioEqualizerView.setAudioState(isRadio || rpPlaying || sysMusic || sessionPlaying, nwdIsMuted, isRadio);
+        if (SkinConfig.isPioneerDolphin(this)) {
+            audioEqualizerView.start();
+        }
     }
 
     private int dp(int val) { return Math.round(val * getResources().getDisplayMetrics().density); }
