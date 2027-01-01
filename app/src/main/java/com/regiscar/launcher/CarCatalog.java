@@ -186,6 +186,13 @@ public class CarCatalog {
                 null
         ));
         list.add(new CarModel(
+                "mitsubishi_tr4_2015_cinza",
+                "Mitsubishi Pajero TR4 2015 Cinza",
+                "SUV 4x4 Flex • Capa Estepe PAJERO TR4 • Cinza Grafite",
+                R.drawable.car_mitsubishi_tr4_2015_cinza,
+                null
+        ));
+        list.add(new CarModel(
                 "toyota_corolla_xei_2013_prata",
                 "Toyota Corolla XEi 2013 Prata",
                 "Sedan Médio • 10ª Geração (E140) • Prata Metálico",
