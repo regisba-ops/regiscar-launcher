@@ -29,12 +29,22 @@ public class SkinConfig {
     public static final String SCENE_AURORA = "aurora";
     public static final String SCENE_SUNSET = "sunset";
 
+    public static boolean canUseSkin3(Context ctx) {
+        try {
+            return new UpdateManager(ctx).isTestAccount();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static String getActiveSkin(Context ctx) {
         try {
             SharedPreferences sp = ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String s = sp.getString(KEY_SKIN, SKIN_CLASSIC);
             if (SKIN_PIONEER_DOLPHIN.equals(s)) return SKIN_PIONEER_DOLPHIN;
-            if (SKIN_GARAGEM_VIVA.equals(s)) return SKIN_GARAGEM_VIVA;
+            if (SKIN_GARAGEM_VIVA.equals(s)) {
+                return canUseSkin3(ctx) ? SKIN_GARAGEM_VIVA : SKIN_CLASSIC;
+            }
             return SKIN_CLASSIC;
         } catch (Throwable ignored) {
             return SKIN_CLASSIC;
@@ -52,7 +62,7 @@ public class SkinConfig {
     public static void setActiveSkin(Context ctx, String skinId) {
         String safe = SKIN_CLASSIC;
         if (SKIN_PIONEER_DOLPHIN.equals(skinId)) safe = SKIN_PIONEER_DOLPHIN;
-        else if (SKIN_GARAGEM_VIVA.equals(skinId)) safe = SKIN_GARAGEM_VIVA;
+        else if (SKIN_GARAGEM_VIVA.equals(skinId) && canUseSkin3(ctx)) safe = SKIN_GARAGEM_VIVA;
         ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putString(KEY_SKIN, safe).apply();
         publishEcosystemSkin(ctx, safe);
@@ -60,8 +70,15 @@ public class SkinConfig {
 
     public static String toggleSkin(Context ctx) {
         String cur = getActiveSkin(ctx);
-        String next = SKIN_CLASSIC.equals(cur) ? SKIN_PIONEER_DOLPHIN
-                : (SKIN_PIONEER_DOLPHIN.equals(cur) ? SKIN_GARAGEM_VIVA : SKIN_CLASSIC);
+        boolean allow3 = canUseSkin3(ctx);
+        String next;
+        if (SKIN_CLASSIC.equals(cur)) {
+            next = SKIN_PIONEER_DOLPHIN;
+        } else if (SKIN_PIONEER_DOLPHIN.equals(cur)) {
+            next = allow3 ? SKIN_GARAGEM_VIVA : SKIN_CLASSIC;
+        } else {
+            next = SKIN_CLASSIC;
+        }
         setActiveSkin(ctx, next);
         return next;
     }

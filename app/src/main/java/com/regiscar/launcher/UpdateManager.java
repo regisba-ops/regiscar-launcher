@@ -100,6 +100,11 @@ public class UpdateManager {
                 if (cachedRemoteTester != null && (System.currentTimeMillis() - cachedRemoteTesterMs) < 300000L) {
                     return cachedRemoteTester;
                 }
+                // Fallback to persisted tester cache from last online check (for cold boot offline)
+                SharedPreferences sp = ctx.getSharedPreferences("regiscar_tester_cache", Context.MODE_PRIVATE);
+                if (em.equals(sp.getString("email", ""))) {
+                    return sp.getBoolean("is_tester", false);
+                }
             }
         } catch (Throwable ignored) {}
         return false;
@@ -134,6 +139,10 @@ public class UpdateManager {
                     boolean isT = raw.startsWith("{") && !raw.equals("null");
                     cachedRemoteTester = isT;
                     cachedRemoteTesterMs = System.currentTimeMillis();
+                    try {
+                        ctx.getSharedPreferences("regiscar_tester_cache", Context.MODE_PRIVATE)
+                                .edit().putString("email", em).putBoolean("is_tester", isT).apply();
+                    } catch (Throwable ignored) {}
                     return isT;
                 }
             } finally {

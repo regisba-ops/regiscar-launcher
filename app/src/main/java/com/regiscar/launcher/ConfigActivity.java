@@ -705,13 +705,20 @@ public class ConfigActivity extends Activity {
         showcase.setOnClickListener(cycleLightAction);
         prevBtns.addView(bFarol);
 
-        Button bUseViva = makeBtn("✨ VER NA GARAGEM VIVA", Color.parseColor("#1D4ED8"), Color.WHITE);
+        final boolean allowSkin3Card = SkinConfig.canUseSkin3(this);
+        Button bUseViva = makeBtn(allowSkin3Card ? "✨ VER NA GARAGEM VIVA" : "🔒 GARAGEM VIVA (TESTER)",
+                allowSkin3Card ? Color.parseColor("#1D4ED8") : Color.parseColor("#1E293B"),
+                allowSkin3Card ? Color.WHITE : Color.parseColor("#94A3B8"));
         bUseViva.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         LinearLayout.LayoutParams uvLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         uvLp.leftMargin = dp(8);
         bUseViva.setLayoutParams(uvLp);
         bUseViva.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                if (!SkinConfig.canUseSkin3(ConfigActivity.this)) {
+                    Toast.makeText(ConfigActivity.this, "A Skin 3 (Garagem Viva) está liberada apenas para contas Testadores Beta.", Toast.LENGTH_LONG).show();
+                    return;
+                }
                 SkinConfig.setActiveSkin(ConfigActivity.this, SkinConfig.SKIN_GARAGEM_VIVA);
                 driverProfileManager.saveCurrentStateToActiveProfile();
                 Toast.makeText(ConfigActivity.this, "Garagem Viva ativada com seu carro personalizado!", Toast.LENGTH_SHORT).show();
@@ -3393,15 +3400,23 @@ public class ConfigActivity extends Activity {
         });
         row.addView(bDolphin);
 
-        boolean isViva = SkinConfig.SKIN_GARAGEM_VIVA.equals(activeSkin);
-        Button bViva = makeBtn((isViva ? "✓ " : "") + "✨ Garagem Viva\nEstúdio • OBD2 & FIPE",
-                isViva ? Color.parseColor("#FF2E93") : Color.parseColor("#1D1036"),
-                isViva ? Color.WHITE : Color.parseColor("#E9D5FF"));
+        final boolean canSkin3 = SkinConfig.canUseSkin3(this);
+        boolean isViva = canSkin3 && SkinConfig.SKIN_GARAGEM_VIVA.equals(activeSkin);
+        Button bViva = makeBtn(
+                canSkin3
+                        ? ((isViva ? "✓ " : "") + "✨ Garagem Viva\nEstúdio • OBD2 & FIPE")
+                        : "🔒 Garagem Viva\nExclusivo Testadores",
+                isViva ? Color.parseColor("#FF2E93") : (canSkin3 ? Color.parseColor("#1D1036") : Color.parseColor("#161B26")),
+                isViva ? Color.WHITE : (canSkin3 ? Color.parseColor("#E9D5FF") : Color.parseColor("#64748B")));
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         vlp.leftMargin = dp(8);
         bViva.setLayoutParams(vlp);
         bViva.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                if (!SkinConfig.canUseSkin3(ConfigActivity.this)) {
+                    Toast.makeText(ConfigActivity.this, "A Skin 3 (Garagem Viva) está liberada apenas para contas Testadores Beta.", Toast.LENGTH_LONG).show();
+                    return;
+                }
                 SkinConfig.setActiveSkin(ConfigActivity.this, SkinConfig.SKIN_GARAGEM_VIVA);
                 driverProfileManager.saveCurrentStateToActiveProfile();
                 Toast.makeText(ConfigActivity.this, "Skin 3 — Garagem Viva salva no perfil! Volte à Home!", Toast.LENGTH_SHORT).show();
@@ -3411,27 +3426,29 @@ public class ConfigActivity extends Activity {
         row.addView(bViva);
         card.addView(row);
 
-        final boolean showVivaTel = SkinConfig.isVivaShowTelemetry(this);
-        Button bVivaTel = makeBtn(
-                (showVivaTel ? "✓ " : "○ ") + "Skin 3 (Garagem Viva): Exibir Velocidade e Consumo do Bordo à Esquerda — "
-                        + (showVivaTel ? "ATIVADO" : "DESATIVADO"),
-                showVivaTel ? Color.parseColor("#0D2B3E") : Color.parseColor("#161B26"),
-                showVivaTel ? Color.parseColor("#7DD3FC") : Color.parseColor("#94A3B8"));
-        LinearLayout.LayoutParams vtLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        vtLp.topMargin = dp(8);
-        bVivaTel.setLayoutParams(vtLp);
-        bVivaTel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        bVivaTel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                boolean next = !SkinConfig.isVivaShowTelemetry(ConfigActivity.this);
-                SkinConfig.setVivaShowTelemetry(ConfigActivity.this, next);
-                Toast.makeText(ConfigActivity.this,
-                        next ? "Velocidade e Consumo ativados na Skin 3!" : "Velocidade e Consumo ocultados na Skin 3!",
-                        Toast.LENGTH_SHORT).show();
-                selectTab(TAB_DRIVER_PROFILE);
-            }
-        });
-        card.addView(bVivaTel);
+        if (canSkin3) {
+            final boolean showVivaTel = SkinConfig.isVivaShowTelemetry(this);
+            Button bVivaTel = makeBtn(
+                    (showVivaTel ? "✓ " : "○ ") + "Skin 3 (Garagem Viva): Exibir Velocidade e Consumo do Bordo à Esquerda — "
+                            + (showVivaTel ? "ATIVADO" : "DESATIVADO"),
+                    showVivaTel ? Color.parseColor("#0D2B3E") : Color.parseColor("#161B26"),
+                    showVivaTel ? Color.parseColor("#7DD3FC") : Color.parseColor("#94A3B8"));
+            LinearLayout.LayoutParams vtLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+            vtLp.topMargin = dp(8);
+            bVivaTel.setLayoutParams(vtLp);
+            bVivaTel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            bVivaTel.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    boolean next = !SkinConfig.isVivaShowTelemetry(ConfigActivity.this);
+                    SkinConfig.setVivaShowTelemetry(ConfigActivity.this, next);
+                    Toast.makeText(ConfigActivity.this,
+                            next ? "Velocidade e Consumo ativados na Skin 3!" : "Velocidade e Consumo ocultados na Skin 3!",
+                            Toast.LENGTH_SHORT).show();
+                    selectTab(TAB_DRIVER_PROFILE);
+                }
+            });
+            card.addView(bVivaTel);
+        }
 
         Button bEq = makeBtn("🎚 Abrir Equalizador Gráfico Pioneer Golfinho (7 Bandas EEQ + Loudness + BMX + MOSFET)",
                 Color.parseColor("#0D2D2A"), Color.parseColor("#2EE59D"));
