@@ -345,6 +345,70 @@ public class HeadUnitPlatformDetector {
         return null;
     }
 
+    public static final String NWD_LAUNCHER_PROP = "persist.nwd.launcher.default";
+    public static final String NWD_FACTORY_LAUNCHER_PKG = "com.android.launcher";
+    public static final String REGISCAR_LAUNCHER_PKG = "com.regiscar.launcher";
+
+    public static class SetPropResult {
+        public boolean success;
+        public String currentValue;
+        public String detail;
+    }
+
+    public static String getNwdDefaultLauncherProp() {
+        String v = getSysProp(NWD_LAUNCHER_PROP);
+        if (!v.isEmpty()) return v;
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"getprop", NWD_LAUNCHER_PROP});
+            java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+            String line = br.readLine();
+            br.close();
+            p.waitFor();
+            return line != null ? line.trim() : "";
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    public static SetPropResult applyNwdDefaultLauncherProp(String targetPkg) {
+        SetPropResult res = new SetPropResult();
+        String safePkg = targetPkg == null ? "" : targetPkg.trim();
+        if (safePkg.isEmpty() || safePkg.contains(" ") || safePkg.contains(";")) {
+            res.success = false;
+            res.detail = "Package name inválido.";
+            res.currentValue = getNwdDefaultLauncherProp();
+            return res;
+        }
+        StringBuilder errLog = new StringBuilder();
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"setprop", NWD_LAUNCHER_PROP, safePkg});
+            java.io.BufferedReader eb = new java.io.BufferedReader(new java.io.InputStreamReader(p.getErrorStream()));
+            String ln;
+            while ((ln = eb.readLine()) != null) {
+                if (errLog.length() > 0) errLog.append(" ");
+                errLog.append(ln);
+            }
+            eb.close();
+            p.waitFor();
+        } catch (Throwable t) {
+            errLog.append(t.getMessage());
+        }
+        String after = getNwdDefaultLauncherProp();
+        if (!safePkg.equals(after)) {
+            try {
+                Class<?> sp = Class.forName("android.os.SystemProperties");
+                Method m = sp.getMethod("set", String.class, String.class);
+                m.invoke(null, NWD_LAUNCHER_PROP, safePkg);
+                after = getNwdDefaultLauncherProp();
+            } catch (Throwable ignored) {}
+        }
+        res.currentValue = after;
+        res.success = safePkg.equals(after);
+        res.detail = res.success
+                ? "Propriedade " + NWD_LAUNCHER_PROP + " definida para " + safePkg + "!"
+                : ("Execução bloqueada pelo firmware (" + (errLog.length() > 0 ? errLog.toString() : "SELinux") + ").");
+        return res;
+    }
+
     private static String getSysProp(String key) {
         try {
             Class<?> sp = Class.forName("android.os.SystemProperties");

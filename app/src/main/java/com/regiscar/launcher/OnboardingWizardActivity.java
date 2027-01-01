@@ -258,13 +258,32 @@ public class OnboardingWizardActivity extends Activity {
         tvSteps.setPadding(0, 0, 0, dp(8));
         cardHome.addView(tvSteps);
 
+        LinearLayout homeBtnsRow = new LinearLayout(this);
+        homeBtnsRow.setOrientation(LinearLayout.HORIZONTAL);
+        homeBtnsRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         Button btnChooseHome = makePillBtn("Escolher tela inicial", ACCENT_BLUE, Color.WHITE);
         btnChooseHome.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 showHomeChooserDialog();
             }
         });
-        cardHome.addView(btnChooseHome);
+        homeBtnsRow.addView(btnChooseHome);
+
+        Button btnNwdProp = makePillBtn("⚡ Forçar via Terminal NWD (setprop)", Color.parseColor("#1E293B"), ACCENT_AMBER);
+        LinearLayout.LayoutParams nwdLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        nwdLp.topMargin = dp(10);
+        nwdLp.leftMargin = dp(10);
+        btnNwdProp.setLayoutParams(nwdLp);
+        btnNwdProp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showNwdSetPropDialog();
+            }
+        });
+        homeBtnsRow.addView(btnNwdProp);
+        cardHome.addView(homeBtnsRow);
         root.addView(cardHome);
 
         // =========================================================================
@@ -395,6 +414,50 @@ public class OnboardingWizardActivity extends Activity {
         root.addView(btnFinish);
 
         setContentView(sv);
+    }
+
+    private void showNwdSetPropDialog() {
+        String curVal = HeadUnitPlatformDetector.getNwdDefaultLauncherProp();
+        final String cmdSet = "setprop " + HeadUnitPlatformDetector.NWD_LAUNCHER_PROP + " " + HeadUnitPlatformDetector.REGISCAR_LAUNCHER_PKG;
+        final String cmdRestore = "setprop " + HeadUnitPlatformDetector.NWD_LAUNCHER_PROP + " " + HeadUnitPlatformDetector.NWD_FACTORY_LAUNCHER_PKG;
+
+        new AlertDialog.Builder(this)
+                .setTitle("⚡ Modo Terminal NWD (setprop)")
+                .setMessage("Para centrais NWD que não exibem a RegisCar Launcher na lista de Temas Padrão (sem precisar de root):\n\n"
+                        + "Valor atual: " + (curVal.isEmpty() ? "(não definido)" : curVal) + "\n\n"
+                        + "• Ativar REGISCAR:\n" + cmdSet + "\n\n"
+                        + "• Restaurar Original:\n" + cmdRestore + "\n\n"
+                        + "⚠ Aviso: altera a propriedade de boot da multimídia. Use por sua conta e risco e reinicie a central após aplicar.")
+                .setPositiveButton("⚡ Ativar REGISCAR", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        executeNwdSetPropWithFallback(HeadUnitPlatformDetector.REGISCAR_LAUNCHER_PKG, cmdSet);
+                    }
+                })
+                .setNeutralButton("🛡 Restaurar Original", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        executeNwdSetPropWithFallback(HeadUnitPlatformDetector.NWD_FACTORY_LAUNCHER_PKG, cmdRestore);
+                    }
+                })
+                .setNegativeButton("Fechar", null)
+                .show();
+    }
+
+    private void executeNwdSetPropWithFallback(String pkg, String cmd) {
+        HeadUnitPlatformDetector.SetPropResult r = HeadUnitPlatformDetector.applyNwdDefaultLauncherProp(pkg);
+        if (r.success) {
+            Toast.makeText(this, "✅ " + r.detail + " Reinicie a central!", Toast.LENGTH_LONG).show();
+            buildUi();
+        } else {
+            try {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("setprop_nwd", cmd));
+            } catch (Throwable ignored) {}
+            new AlertDialog.Builder(this)
+                    .setTitle("Comando copiado para o Termux")
+                    .setMessage(r.detail + "\n\nO comando exato foi COPIADO para a área de transferência. Abra o Termux e cole:\n\n" + cmd)
+                    .setPositiveButton("OK", null)
+                    .show();
+        }
     }
 
     private void showHomeChooserDialog() {
