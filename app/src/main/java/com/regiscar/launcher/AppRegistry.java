@@ -44,9 +44,18 @@ public class AppRegistry {
             "com.android.car.setting"
     };
 
+    public interface OnAppLaunchListener {
+        void onBeforeLaunch(String packageName);
+    }
+
     private final Context ctx;
     private final PackageManager pm;
     private final SharedPreferences prefs;
+    private OnAppLaunchListener launchListener;
+
+    public void setOnAppLaunchListener(OnAppLaunchListener listener) {
+        this.launchListener = listener;
+    }
 
     public AppRegistry(Context ctx) {
         this.ctx = ctx.getApplicationContext();
@@ -169,6 +178,9 @@ public class AppRegistry {
     public boolean launchComponent(String pkg, String activityName) {
         if (pkg == null || pkg.isEmpty()) return false;
         markUserLaunch();
+        if (launchListener != null) {
+            try { launchListener.onBeforeLaunch(pkg); } catch (Exception ignored) {}
+        }
         if (activityName != null && !activityName.isEmpty()) {
             try {
                 Intent i = new Intent(Intent.ACTION_MAIN);
@@ -190,6 +202,9 @@ public class AppRegistry {
             try {
                 Intent i = pm.getLaunchIntentForPackage(pkg);
                 if (i != null) {
+                    if (launchListener != null) {
+                        try { launchListener.onBeforeLaunch(pkg); } catch (Exception ignored) {}
+                    }
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     ctx.startActivity(i);
                     return true;

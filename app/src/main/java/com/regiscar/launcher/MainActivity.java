@@ -571,6 +571,12 @@ public class MainActivity extends Activity {
         palette = themeConfig.getCurrent();
         lastAppliedVisualKey = themeConfig.getEffectiveStateKey();
         appRegistry = new AppRegistry(this);
+        appRegistry.setOnAppLaunchListener(new AppRegistry.OnAppLaunchListener() {
+            @Override
+            public void onBeforeLaunch(String packageName) {
+                prepareAudioRouteForPackage(packageName);
+            }
+        });
         carCatalog = new CarCatalog(this);
         mediaSlots = new MediaSlotConfig(this);
         tripStore = new TripComputerStore(this);
@@ -5276,19 +5282,112 @@ public class MainActivity extends Activity {
                 + "</script></body></html>";
     }
 
-    private void switchNwdAudioSource(byte sourceId) {
+    private void prepareAudioRouteForPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        String low = pkg.toLowerCase(Locale.US);
+        // Radio apps keep FM/AM hardware source (4)
+        if ("com.lelong.k4811.radio".equals(low) || "com.nwd.radio".equals(low) || "com.navimods.radio".equals(low)) {
+            rpPlaying = false;
+            sendRegisCarPlayerCommand("com.regiscar.player.ACTION_PAUSE");
+            MediaMonitorService.pauseAllOtherSessions(this, "");
+            switchNwdAudioSource((byte) 4);
+            return;
+        }
+        // Any Android audio/video/streaming app MUST release FM Radio and switch MCU to ARM (0) + unmute
+        boolean isAndroidMedia = low.contains("spotify")
+                || low.contains("youtube")
+                || low.contains("ytmusic")
+                || low.contains("netflix")
+                || low.contains("amazon.avod")
+                || low.contains("disney")
+                || low.contains("globoplay")
+                || low.contains("hbo")
+                || low.contains("deezer")
+                || low.contains("tidal")
+                || low.contains("soundcloud")
+                || low.contains("amazon.mp3")
+                || low.contains("regiscar.player")
+                || low.contains("android.music")
+                || low.contains("bt.music")
+                || low.contains("vlc")
+                || low.contains("mxtech")
+                || low.contains("zlink")
+                || low.contains("autokit")
+                || low.contains("tlink")
+                || low.contains("player")
+                || low.contains("music")
+                || low.contains("video")
+                || low.contains("radio"); // web radios (TuneIn, RadiosNet, etc.)
+        if (isAndroidMedia) {
+            if (!low.contains("regiscar.player")) {
+                rpPlaying = false;
+                sendRegisCarPlayerCommand("com.regiscar.player.ACTION_PAUSE");
+            }
+            MediaMonitorService.pauseAllOtherSessions(this, pkg);
+            if (mediaSlots != null) {
+                if (low.contains("spotify")) {
+                    mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_SPOTIFY);
+                } else if (low.contains("youtube.music") || low.contains("ytmusic")) {
+                    mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_YTMUSIC);
+                } else if (low.contains("regiscar.player")) {
+                    mediaSlots.setAudioMode(MediaSlotConfig.AUDIO_MP3);
+                }
+            }
+            switchNwdAudioSource((byte) 0);
+        }
+    }
+
+    private void switchNwdAudioSource(final byte sourceId) {
         try {
-            // 4 = FM/AM Radio hardware source, 0 = ARM / Android (Spotify, YouTube, MP3)
-            Intent src = new Intent("com.nwd.action.ACTION_REQUEST_CHANGE_SOURCE");
-            src.putExtra("extra_source_id", sourceId);
-            sendBroadcast(src);
-            if (sourceId == (byte) 4) {
+            if (sourceId == (byte) 0) {
+                // 1. Release NWD FM/AM Radio background service FIRST so MCU frees the amplifier mux
+                if (radioFeature != null) {
+                    try { radioFeature.setRadioBackServiceOn(false); } catch (Exception ignored) {}
+                }
+                // 2. Switch hardware audio mux to ARM / Android (Spotify, YouTube Music, YouTube, Netflix, MP3)
+                Intent src = new Intent("com.nwd.action.ACTION_REQUEST_CHANGE_SOURCE");
+                src.putExtra("extra_source_id", (byte) 0);
+                sendBroadcast(src);
+                // 3. Unmute MCU and Android STREAM_MUSIC
                 nwdIsMuted = false;
                 Intent unmute = new Intent("com.nwd.action.ACTION_SET_MUTE");
                 unmute.putExtra("extra_mute", false);
                 sendBroadcast(unmute);
-                if (radioFeature != null) {
-                    radioFeature.setRadioBackServiceOn(true);
+                try {
+                    if (audioManager != null && Build.VERSION.SDK_INT >= 23) {
+                        audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
+                    }
+                } catch (Exception ignored) {}
+                // 4. Re-confirm ARM source + unmute after 350ms (NWD MCU sometimes briefly mutes when FM chip closes)
+                uiHandler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            if (radioFeature != null) {
+                                try { radioFeature.setRadioBackServiceOn(false); } catch (Exception ignored) {}
+                            }
+                            Intent src2 = new Intent("com.nwd.action.ACTION_REQUEST_CHANGE_SOURCE");
+                            src2.putExtra("extra_source_id", (byte) 0);
+                            sendBroadcast(src2);
+                            Intent unmute2 = new Intent("com.nwd.action.ACTION_SET_MUTE");
+                            unmute2.putExtra("extra_mute", false);
+                            sendBroadcast(unmute2);
+                        } catch (Exception ignored) {}
+                    }
+                }, 350L);
+            } else {
+                // 4 = FM/AM Radio hardware source
+                Intent src = new Intent("com.nwd.action.ACTION_REQUEST_CHANGE_SOURCE");
+                src.putExtra("extra_source_id", sourceId);
+                sendBroadcast(src);
+                if (sourceId == (byte) 4) {
+                    nwdIsMuted = false;
+                    Intent unmute = new Intent("com.nwd.action.ACTION_SET_MUTE");
+                    unmute.putExtra("extra_mute", false);
+                    sendBroadcast(unmute);
+                    if (radioFeature != null) {
+                        radioFeature.setRadioBackServiceOn(true);
+                    }
                 }
             }
         } catch (Exception ignored) {}
@@ -5330,6 +5429,7 @@ public class MainActivity extends Activity {
             tab.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    manualAudioSwitchUntilMs = SystemClock.elapsedRealtime() + 8000L;
                     mediaSlots.setAudioMode(modeId);
                     if (MediaSlotConfig.AUDIO_RADIO.equals(modeId)) {
                         if (miniWebActive || miniWebView != null) {
@@ -5337,8 +5437,19 @@ public class MainActivity extends Activity {
                             releaseMiniVideoViews();
                             renderMiniVideoSlot();
                         }
+                        rpPlaying = false;
+                        sendRegisCarPlayerCommand("com.regiscar.player.ACTION_PAUSE");
+                        MediaMonitorService.pauseAllOtherSessions(MainActivity.this, "");
                         switchNwdAudioSource((byte) 4);
                     } else {
+                        if (!MediaSlotConfig.AUDIO_MP3.equals(modeId)) {
+                            rpPlaying = false;
+                            sendRegisCarPlayerCommand("com.regiscar.player.ACTION_PAUSE");
+                        }
+                        String keepPkg = MediaSlotConfig.AUDIO_SPOTIFY.equals(modeId) ? "com.spotify.music"
+                                : (MediaSlotConfig.AUDIO_YTMUSIC.equals(modeId) ? "com.google.android.apps.youtube.music"
+                                : "com.regiscar.player");
+                        MediaMonitorService.pauseAllOtherSessions(MainActivity.this, keepPkg);
                         switchNwdAudioSource((byte) 0);
                     }
                     rebuildAudioTabs();
@@ -5354,18 +5465,22 @@ public class MainActivity extends Activity {
         if (MediaSlotConfig.AUDIO_RADIO.equals(mode)) {
             openRadioApp();
         } else if (MediaSlotConfig.AUDIO_SPOTIFY.equals(mode)) {
+            switchNwdAudioSource((byte) 0);
             if (!appRegistry.launchPackage("com.spotify.music")) {
                 Toast.makeText(this, "Spotify não instalado", Toast.LENGTH_SHORT).show();
             }
         } else if (MediaSlotConfig.AUDIO_YTMUSIC.equals(mode)) {
+            switchNwdAudioSource((byte) 0);
             if (!appRegistry.launchPackage("com.google.android.apps.youtube.music", "com.google.android.youtube")) {
                 Toast.makeText(this, "YouTube Music não instalado", Toast.LENGTH_SHORT).show();
             }
         } else if (MediaSlotConfig.AUDIO_MP3.equals(mode)) {
+            switchNwdAudioSource((byte) 0);
             if (!appRegistry.launchPackage("com.regiscar.player", "com.nwd.android.music.ui", "com.nwd.bt.music", "com.android.music")) {
                 openCustomAudioAppPicker();
             }
         } else {
+            switchNwdAudioSource((byte) 0);
             String customPkg = mediaSlots.getCustomAudioPackage();
             if (!appRegistry.launchPackage(customPkg)) {
                 openCustomAudioAppPicker();
