@@ -4586,6 +4586,9 @@ public class ConfigActivity extends Activity {
         // DEFAULT LAUNCHER / SYSTEM THEME SELECTOR (RIGHT AT THE START OF SYSTEM SETTINGS!)
         buildDefaultLauncherCard(body, false);
 
+        // BENCH / ANDROID-ONLY AUDIO FIX CARD (FOR UNITS WITH DEFECTIVE FM CHIP / NO ANTENNA)
+        buildAndroidOnlyAudioCard(body);
+
         // DRIVE-SAFE UI 4.0 ERGONOMICS CARD (BIG TOUCH TARGETS + TAP FEEDBACK)
         buildDriveSafeCard(body);
 
@@ -8055,6 +8058,101 @@ public class ConfigActivity extends Activity {
                 })
                 .setNegativeButton("Cancelar", null)
                 .show();
+    }
+
+    private void buildAndroidOnlyAudioCard(LinearLayout body) {
+        final android.content.SharedPreferences sp = getSharedPreferences("regiscar_audio_fix", MODE_PRIVATE);
+        final boolean enabled = sp.getBoolean("disable_radio_bg", false);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setBackground(makeRounded(palette.cardBg, palette.cardStroke, 14, 1));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(10);
+        card.setLayoutParams(clp);
+
+        TextView tHdr = new TextView(this);
+        tHdr.setText("🔇 Modo Somente Áudio Android (Correção de Corte de Áudio / Bancada)");
+        tHdr.setTextColor(palette.textPrimary);
+        tHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        tHdr.setTypeface(null, Typeface.BOLD);
+        card.addView(tHdr);
+
+        TextView tDesc = new TextView(this);
+        tDesc.setText("Desativa a conexão em segundo plano com o serviço de Rádio FM da central e trava o amplificador no áudio Android (MP3, Spotify, YouTube). Use apenas em centrais de bancada sem antena FM ou com chip de rádio com defeito que corta o som a cada 2 segundos.");
+        tDesc.setTextColor(palette.textSecondary);
+        tDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tDesc.setPadding(0, dp(4), 0, dp(8));
+        card.addView(tDesc);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+
+        Button bToggle = makeBtn(
+                enabled ? "✓ ATIVADO (Rádio FM em 2º plano bloqueado)" : "○ DESATIVADO (Padrão normal com Rádio FM)",
+                enabled ? Color.parseColor("#0F2D24") : palette.btnBg,
+                enabled ? Color.parseColor("#2EE59D") : palette.textPrimary);
+        bToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        bToggle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.4f));
+        bToggle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean next = !sp.getBoolean("disable_radio_bg", false);
+                sp.edit().putBoolean("disable_radio_bg", next).apply();
+                if (next) {
+                    try {
+                        Intent src = new Intent("com.nwd.action.ACTION_REQUEST_CHANGE_SOURCE");
+                        src.putExtra("extra_source_id", (byte) 0);
+                        sendBroadcast(src);
+                        Intent unm = new Intent("com.nwd.action.ACTION_SET_MUTE");
+                        unm.putExtra("extra_mute", false);
+                        sendBroadcast(unm);
+                    } catch (Throwable ignored) {}
+                }
+                Toast.makeText(ConfigActivity.this,
+                        next ? "Modo Somente Áudio Android ATIVADO! Reinicie ou volte à Home." : "Modo normal com Rádio FM restaurado.",
+                        Toast.LENGTH_LONG).show();
+                selectTab(TAB_SYSTEM);
+            }
+        });
+        row.addView(bToggle);
+
+        Button bLog = makeBtn("🩺 Diagnóstico Áudio", Color.parseColor("#1B3152"), Color.parseColor("#7DD3FC"));
+        bLog.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.8f);
+        llp.leftMargin = dp(8);
+        bLog.setLayoutParams(llp);
+        bLog.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                StringBuilder sb = new StringBuilder();
+                try {
+                    Process p = Runtime.getRuntime().exec(new String[]{"logcat", "-d", "-t", "120"});
+                    java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        String low = line.toLowerCase(Locale.US);
+                        if (low.contains("audio") || low.contains("radio") || low.contains("nwd") || low.contains("mute") || low.contains("focus")) {
+                            sb.append(line).append("\n");
+                        }
+                    }
+                    br.close();
+                } catch (Throwable t) {
+                    sb.append("Erro ao ler logcat: ").append(t.getMessage());
+                }
+                if (sb.length() == 0) sb.append("Nenhum evento recente de áudio/rádio no buffer do app.");
+                new AlertDialog.Builder(ConfigActivity.this)
+                        .setTitle("🩺 Log Recente de Áudio / Rádio")
+                        .setMessage(sb.toString())
+                        .setPositiveButton("Fechar", null)
+                        .show();
+            }
+        });
+        row.addView(bLog);
+
+        card.addView(row);
+        body.addView(card);
     }
 
     private void buildDefaultLauncherCard(LinearLayout body, boolean compact) {

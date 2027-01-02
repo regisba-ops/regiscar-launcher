@@ -1308,8 +1308,17 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+    private boolean isAndroidOnlyAudioMode() {
+        return getSharedPreferences("regiscar_audio_fix", MODE_PRIVATE).getBoolean("disable_radio_bg", false);
+    }
+
     private void bindRadioService() {
         try {
+            if (isAndroidOnlyAudioMode()) {
+                // Bench / defective FM chip mode: do NOT bind RadioService; lock MCU audio to Android ARM (0)
+                switchNwdAudioSource((byte) 0);
+                return;
+            }
             if (FytHardwareBridge.isFytPlatform(this)) {
                 fytBridge = new FytHardwareBridge(this, new FytHardwareBridge.Listener() {
                     @Override public void onFytRadioUpdate(boolean isAm, int freqRaw, String psName) {
