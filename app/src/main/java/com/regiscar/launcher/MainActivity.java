@@ -163,6 +163,7 @@ public class MainActivity extends Activity {
     private AudioManager audioManager;
     private LocationManager locationManager;
     private RadioFeature radioFeature;
+    private FytHardwareBridge fytBridge;
     private boolean isRadioBound = false;
 
     // Live state
@@ -1309,6 +1310,18 @@ public class MainActivity extends Activity {
 
     private void bindRadioService() {
         try {
+            if (FytHardwareBridge.isFytPlatform(this)) {
+                fytBridge = new FytHardwareBridge(this, new FytHardwareBridge.Listener() {
+                    @Override public void onFytRadioUpdate(boolean isAm, int freqRaw, String psName) {
+                        curRadioBand = isAm ? (byte) 3 : (byte) 0;
+                        curRadioFreqRaw = freqRaw;
+                        if (psName != null && !psName.isEmpty()) curRadioPs = psName;
+                        updateCenterAudioWidget();
+                    }
+                });
+                fytBridge.start();
+                return;
+            }
             HeadUnitPlatformDetector.PlatformInfo plat = HeadUnitPlatformDetector.detect(this);
             if (!plat.supportsNwdRadioAidl) {
                 return;
@@ -3677,7 +3690,8 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "RegisCar 360 não instalado.", Toast.LENGTH_SHORT).show();
             }
         } else if ("fone".equals(id)) {
-            appRegistry.launchPackage("com.regiscar.fone", "com.nwd.android.phone");
+            if (FytHardwareBridge.isFytPlatform(this) && appRegistry.launchPackage("com.syu.bt", "com.syu.bluetooth")) return;
+            appRegistry.launchPackage("com.regiscar.fone", "com.syu.bt", "com.nwd.android.phone", "com.ts.bt", "com.xyauto.bt", "com.microntek.bluetooth");
         } else if ("eq".equals(id)) {
             startActivity(new Intent(MainActivity.this, PioneerEqActivity.class));
         } else if ("apps".equals(id)) {
@@ -5468,6 +5482,11 @@ public class MainActivity extends Activity {
 
     private void switchNwdAudioSource(final byte sourceId) {
         try {
+            if (fytBridge != null && fytBridge.isConnected()) {
+                fytBridge.requestAudioSource(sourceId == (byte) 4
+                        ? FytHardwareBridge.APP_ID_RADIO
+                        : FytHardwareBridge.APP_ID_ANDROID);
+            }
             if (sourceId == (byte) 0) {
                 // 1. Release NWD FM/AM Radio background service FIRST so MCU frees the amplifier mux
                 if (radioFeature != null) {
@@ -5530,7 +5549,10 @@ public class MainActivity extends Activity {
             renderMiniVideoSlot();
         }
         switchNwdAudioSource((byte) 4);
-        if (!appRegistry.launchPackage("com.lelong.k4811.radio", "com.nwd.radio", "com.navimods.radio")) {
+        if (!appRegistry.launchPackage(
+                "com.lelong.k4811.radio", "com.syu.radio", "com.syu.carradio",
+                "com.nwd.radio", "com.navimods.radio", "com.ts.MainUI",
+                "com.xyauto.radio", "com.microntek.radio")) {
             Toast.makeText(this, "Nenhum app de rádio encontrado", Toast.LENGTH_SHORT).show();
         }
     }
@@ -5817,6 +5839,11 @@ public class MainActivity extends Activity {
 
     private void stepRegisteredRadioStation(boolean next) {
         switchNwdAudioSource((byte) 4);
+        if (fytBridge != null && fytBridge.isConnected()) {
+            if (next) fytBridge.radioNextStation();
+            else fytBridge.radioPrevStation();
+            return;
+        }
         boolean isAm = curRadioBand >= 3;
         List<Double> stations = loadRegisteredRadioStationsSorted(isAm);
         if (stations.isEmpty()) {
@@ -7630,14 +7657,21 @@ public class MainActivity extends Activity {
         final AlertDialog[] dlgRef = new AlertDialog[1];
         String eqLbl = audioVisualizerMode ? "📻\nVer Ícones Rádio" : "📊\nEqualizador LED";
         final Object[][] opts = new Object[][]{
-                {"📞\nBluetooth / Fone", palette.accent, new Runnable() { @Override public void run() { appRegistry.launchPackage("com.regiscar.fone", "com.nwd.android.phone", "com.nwd.bt.music"); } }},
+                {"📞\nBluetooth / Fone", palette.accent, new Runnable() { @Override public void run() {
+                    if (FytHardwareBridge.isFytPlatform(MainActivity.this) && appRegistry.launchPackage("com.syu.bt", "com.syu.bluetooth")) return;
+                    appRegistry.launchPackage("com.regiscar.fone", "com.syu.bt", "com.nwd.android.phone", "com.nwd.bt.music", "com.ts.bt", "com.xyauto.bt", "com.microntek.bluetooth");
+                } }},
                 {eqLbl, Color.parseColor("#2EE59D"), new Runnable() { @Override public void run() { toggleAudioEqualizerMode(); } }},
                 {"📱\nCarPlay / ZLink", palette.textPrimary, new Runnable() { @Override public void run() {
-                    if (!appRegistry.launchPackage("com.zjinnova.zlink")) {
-                        Toast.makeText(MainActivity.this, "ZLink não encontrado", Toast.LENGTH_SHORT).show();
+                    if (!appRegistry.launchPackage("com.zjinnova.zlink", "com.syu.carlink", "com.carlinkit.autokit", "com.tlink.app")) {
+                        Toast.makeText(MainActivity.this, "CarPlay / ZLink não encontrado", Toast.LENGTH_SHORT).show();
                     }
                 } }},
-                {"🎚\nEqualizador DSP", Color.parseColor("#FFB74D"), new Runnable() { @Override public void run() { appRegistry.launchPackage("com.nwd.audioset"); } }},
+                {"🎚\nEqualizador DSP", Color.parseColor("#FFB74D"), new Runnable() { @Override public void run() {
+                    if (!appRegistry.launchPackage("com.syu.eq", "com.nwd.audioset", "com.ts.eq", "com.xyauto.eq")) {
+                        startActivity(new Intent(MainActivity.this, PioneerEqActivity.class));
+                    }
+                } }},
                 {"🎵\nTrocar App Áudio", palette.accent, new Runnable() { @Override public void run() { openAudioSourceDialog(); } }},
                 {"🚗\nTrocar Carro", Color.parseColor("#2EE59D"), new Runnable() { @Override public void run() { openCarPickerDialog(); } }}
         };

@@ -8148,6 +8148,47 @@ public class ConfigActivity extends Activity {
         row.addView(bCarSet);
         row.addView(bWizard);
         card.addView(row);
+
+        if (!compact) {
+            Button bUninstall = makeBtn("🗑 Desinstalar REGISCAR Launcher (Voltar ao Tema Original e Remover App)",
+                    Color.parseColor("#2D1518"), Color.parseColor("#FCA5A5"));
+            bUninstall.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+            ulp.topMargin = dp(8);
+            bUninstall.setLayoutParams(ulp);
+            bUninstall.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    new AlertDialog.Builder(ConfigActivity.this)
+                            .setTitle("🗑 Desinstalar REGISCAR Launcher")
+                            .setMessage("Para desinstalar com segurança, primeiro certifique-se de que o Tema Original da central está selecionado.\n\nDeseja abrir a desinstalação do REGISCAR Launcher agora?")
+                            .setPositiveButton("Desinstalar Agora", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) {
+                                    try { stopService(new Intent(ConfigActivity.this, FloatingNavBarService.class)); } catch (Throwable ignored) {}
+                                    try {
+                                        Intent del = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + getPackageName()));
+                                        del.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                        startActivity(del);
+                                    } catch (Throwable t) {
+                                        try {
+                                            Intent info = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                    Uri.parse("package:" + getPackageName()));
+                                            info.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                            startActivity(info);
+                                        } catch (Throwable ignored) {}
+                                    }
+                                }
+                            })
+                            .setNeutralButton("Voltar Tema Original Primeiro", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) {
+                                    openDefaultLauncherSelector(false);
+                                }
+                            })
+                            .setNegativeButton("Cancelar", null)
+                            .show();
+                }
+            });
+            card.addView(bUninstall);
+        }
         body.addView(card);
     }
 

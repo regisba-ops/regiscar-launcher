@@ -101,15 +101,29 @@ public class AppRegistry {
         }
         String def = (slot >= 0 && slot < DEFAULT_DOCK_PACKAGES.length) ? DEFAULT_DOCK_PACKAGES[slot] : "";
         if (def.isEmpty()) return "";
-        if (slot == 3 && isInstalled("com.regiscar.fone")) {
-            return "com.regiscar.fone";
+        if (slot == 3) {
+            if (FytHardwareBridge.isFytPlatform(ctx) && isInstalled("com.syu.bt")) return "com.syu.bt";
+            if (isInstalled("com.regiscar.fone")) return "com.regiscar.fone";
         }
         if (!isInstalled(def)) {
-            // Smart fallbacks for common K4811 apps
-            if (slot == 0 && isInstalled("com.nwd.radio")) return "com.nwd.radio";
+            // Smart fallbacks across NWD/K4811, FYT/SYU, Topway, XYAuto & MTC head units
+            if (slot == 0) {
+                if (isInstalled("com.syu.radio")) return "com.syu.radio";
+                if (isInstalled("com.syu.carradio")) return "com.syu.carradio";
+                if (isInstalled("com.nwd.radio")) return "com.nwd.radio";
+                if (isInstalled("com.xyauto.radio")) return "com.xyauto.radio";
+                if (isInstalled("com.microntek.radio")) return "com.microntek.radio";
+            }
             if (slot == 1 && isInstalled("com.google.android.apps.maps")) return "com.google.android.apps.maps";
             if (slot == 2 && isInstalled("com.google.android.apps.youtube.music")) return "com.google.android.apps.youtube.music";
             if (slot == 2 && isInstalled("com.google.android.youtube")) return "com.google.android.youtube";
+            if (slot == 3) {
+                if (isInstalled("com.syu.bt")) return "com.syu.bt";
+                if (isInstalled("com.ts.bt")) return "com.ts.bt";
+                if (isInstalled("com.xyauto.bt")) return "com.xyauto.bt";
+                if (isInstalled("com.microntek.bluetooth")) return "com.microntek.bluetooth";
+            }
+            if (slot == 4 && isInstalled("com.syu.carlink")) return "com.syu.carlink";
             if (slot == 5 && isInstalled("com.android.settings")) return "com.android.settings";
         }
         return def;
