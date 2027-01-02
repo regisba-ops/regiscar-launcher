@@ -8750,7 +8750,9 @@ public class ConfigActivity extends Activity {
             Button bSt = makeBtn((st.isCustom ? "★ " : "") + st.name,
                     sel ? palette.accent : palette.btnBg,
                     sel ? onAccentText : palette.textPrimary);
-            bSt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            bSt.setTypeface(FontStyleManager.resolveTypefaceForFamily(st.fontFamily, true));
+            FontStyleManager.markPreserveFont(bSt);
+            bSt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             bSt.setPadding(dp(10), dp(4), dp(10), dp(4));
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
@@ -8845,7 +8847,9 @@ public class ConfigActivity extends Activity {
             final FontStyleManager.FontOption fo = FontStyleManager.FONT_OPTIONS[i];
             boolean sel = fo.id.equals(curFam);
             Button b = makeBtn(fo.label, sel ? palette.accent : palette.btnBg, sel ? onAccentText : palette.textPrimary);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            b.setTypeface(FontStyleManager.resolveTypefaceForFamily(fo.id, true));
+            FontStyleManager.markPreserveFont(b);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             b.setPadding(dp(10), dp(4), dp(10), dp(4));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
             if (i > 0) lp.leftMargin = dp(6);

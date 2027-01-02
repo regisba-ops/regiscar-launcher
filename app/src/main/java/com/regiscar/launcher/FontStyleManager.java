@@ -39,6 +39,7 @@ public class FontStyleManager {
     public static final String ROLE_ICON = "icon";
     public static final String ROLE_NO_COLOR = "no_color";
     public static final String ROLE_TOPBAR = "topbar";
+    public static final String ROLE_PREVIEW_FONT = "preview_font";
 
     // Font family IDs
     public static final String FONT_MODERN = "modern";
@@ -289,7 +290,10 @@ public class FontStyleManager {
     }
 
     public Typeface resolveTypeface(boolean originallyBold) {
-        String fam = getFontFamily();
+        return resolveTypefaceForFamily(getFontFamily(), originallyBold);
+    }
+
+    public static Typeface resolveTypefaceForFamily(String fam, boolean originallyBold) {
         int style = (originallyBold || FONT_BOLD_SPORT.equals(fam)) ? Typeface.BOLD : Typeface.NORMAL;
         if (FONT_CONDENSED.equals(fam)) {
             return Typeface.create("sans-serif-condensed", style);
@@ -303,6 +307,11 @@ public class FontStyleManager {
             return Typeface.create(Typeface.SERIF, style);
         }
         return Typeface.create(Typeface.SANS_SERIF, style);
+    }
+
+    /** Marks a TextView/Button so applyToTree keeps its own preview typeface untouched. */
+    public static void markPreserveFont(View v) {
+        if (v != null) v.setTag(TAG_ROLE, ROLE_PREVIEW_FONT);
     }
 
     /** Marks a TextView as an icon label (Dock, All Apps, Radio Favs) so it uses Icon % scale. */
@@ -379,7 +388,9 @@ public class FontStyleManager {
                 factor = infoFactor;
             }
             tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, basePx * factor);
-            tv.setTypeface(resolveTypeface(baseBold));
+            if (!ROLE_PREVIEW_FONT.equals(role)) {
+                tv.setTypeface(resolveTypeface(baseBold));
+            }
 
             // Smart contrast-safe text coloring
             if (!ROLE_NO_COLOR.equals(role)) {

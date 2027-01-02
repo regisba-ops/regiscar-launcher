@@ -34,9 +34,9 @@ public class BootAccGuardReceiver extends BroadcastReceiver {
         // Immediately bring REGISCAR Launcher to front and arm the post-ignition guard window
         launchHomeGuard(context, action);
 
-        // Secondary re-assert pulses to beat delayed OEM radio launch (com.nwd.radio opens 1-5s after ACC ON)
+        // Secondary re-assert pulses to beat delayed OEM radio launch (com.nwd.radio / com.syu.radio opens 1-9s after ACC ON)
         final Handler h = new Handler(Looper.getMainLooper());
-        final int[] delaysMs = new int[]{1500, 3500, 6000};
+        final int[] delaysMs = new int[]{800, 2200, 4500, 7200, 10000};
         for (int d : delaysMs) {
             h.postDelayed(new Runnable() {
                 @Override public void run() {

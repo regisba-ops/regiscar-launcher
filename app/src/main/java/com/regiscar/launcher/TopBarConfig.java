@@ -13,6 +13,9 @@ import java.util.Set;
  * Synchronized per Driver Profile via exportHiddenCsv() / importHiddenCsv().
  */
 public class TopBarConfig {
+    public static final String KEY_CLOUD = "cloud_account";
+    public static final String KEY_VOICE = "voice_cmd";
+    public static final String KEY_QUICK_ACTIONS = "quick_actions";
     public static final String KEY_HUD_NIGHT = "hud_night";
     public static final String KEY_SCREEN_OFF = "screen_off";
     public static final String KEY_BRIGHTNESS = "brightness";
@@ -40,10 +43,13 @@ public class TopBarConfig {
     }
 
     public static final ShortcutItem[] ALL_ITEMS = new ShortcutItem[]{
-            new ShortcutItem(KEY_HUD_NIGHT, "🌙 HUD Noturno", true),
-            new ShortcutItem(KEY_SCREEN_OFF, "Tela Off", true),
+            new ShortcutItem(KEY_CLOUD, "☁ Conta Google", true),
+            new ShortcutItem(KEY_VOICE, "🎤 Comando de Voz", true),
+            new ShortcutItem(KEY_CLEAR_RAM, "🧹 Limpar RAM", true),
+            new ShortcutItem(KEY_SCREEN_OFF, "🌙 Tela Off", true),
             new ShortcutItem(KEY_BRIGHTNESS, "☀ Brilho", true),
-            new ShortcutItem(KEY_CLEAR_RAM, "Limpar RAM", true),
+            new ShortcutItem(KEY_QUICK_ACTIONS, "☰ Ações Rápidas", true),
+            new ShortcutItem(KEY_HUD_NIGHT, "🌙 HUD Noturno", true),
             new ShortcutItem(KEY_POWER_OFF, "Desligar", true),
             new ShortcutItem(KEY_QR, "QR Celular", true),
             new ShortcutItem(KEY_VALET, "Manobrista (Manob.)", true),

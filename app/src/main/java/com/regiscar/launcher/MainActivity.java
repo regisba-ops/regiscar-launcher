@@ -4079,24 +4079,25 @@ public class MainActivity extends Activity {
 
             tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPort ? 22 : 25);
 
+            boolean showVoice = (topBarConfig == null || topBarConfig.isVisible(TopBarConfig.KEY_VOICE));
+            boolean showRam = (topBarConfig == null || topBarConfig.isVisible(TopBarConfig.KEY_CLEAR_RAM));
+            boolean showCloud = (topBarConfig == null || topBarConfig.isVisible(TopBarConfig.KEY_CLOUD));
+            boolean showScreenOff = (topBarConfig == null || topBarConfig.isVisible(TopBarConfig.KEY_SCREEN_OFF));
+            boolean showBright = (topBarConfig == null || topBarConfig.isVisible(TopBarConfig.KEY_BRIGHTNESS));
+            boolean showQuick = (topBarConfig == null || topBarConfig.isVisible(TopBarConfig.KEY_QUICK_ACTIONS));
+
             if (!isPort) {
                 View sp = new View(this);
                 sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
                 topBar.addView(sp);
 
-                // Voice button directly to the LEFT of Limpar RAM!
-                addMarginStart(dsVoiceBtn, 8);
-                topBar.addView(dsVoiceBtn);
-                addMarginStart(dsClearRam, 8);
-                topBar.addView(dsClearRam);
-                addMarginStart(tvCloudTopBtn, 8);
-                topBar.addView(tvCloudTopBtn);
-                addMarginStart(dsScreenOff, 8);
-                topBar.addView(dsScreenOff);
-                addMarginStart(dsBright, 8);
-                topBar.addView(dsBright);
-                addMarginStart(dsQuickGrid, 8);
-                topBar.addView(dsQuickGrid);
+                // Respect user's TopBarConfig choices for every single optional button!
+                if (showVoice) { addMarginStart(dsVoiceBtn, 8); topBar.addView(dsVoiceBtn); }
+                if (showRam) { addMarginStart(dsClearRam, 8); topBar.addView(dsClearRam); }
+                if (showCloud) { addMarginStart(tvCloudTopBtn, 8); topBar.addView(tvCloudTopBtn); }
+                if (showScreenOff) { addMarginStart(dsScreenOff, 8); topBar.addView(dsScreenOff); }
+                if (showBright) { addMarginStart(dsBright, 8); topBar.addView(dsBright); }
+                if (showQuick) { addMarginStart(dsQuickGrid, 8); topBar.addView(dsQuickGrid); }
                 addMarginStart(dsConfig, 8);
                 topBar.addView(dsConfig);
                 if (showDate) topBar.addView(tvDate);
@@ -4111,25 +4112,35 @@ public class MainActivity extends Activity {
                 topBar.addView(tvClock);
                 rootLayout.addView(topBar);
 
-                LinearLayout dsRow2 = new LinearLayout(this);
-                dsRow2.setOrientation(LinearLayout.HORIZONTAL);
-                LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-                r2lp.topMargin = dp(8);
-                dsRow2.setLayoutParams(r2lp);
+                List<TextView> visRow2 = new ArrayList<>();
+                if (showScreenOff) visRow2.add(dsScreenOff);
+                if (showBright) visRow2.add(dsBright);
+                if (showVoice) visRow2.add(dsVoiceBtn);
+                if (showRam) visRow2.add(dsClearRam);
+                if (showCloud) visRow2.add(tvCloudTopBtn);
+                if (showQuick) visRow2.add(dsQuickGrid);
 
-                TextView[] row2Btns = new TextView[]{dsScreenOff, dsBright, dsVoiceBtn, dsClearRam, tvCloudTopBtn, dsQuickGrid};
-                for (int bi = 0; bi < row2Btns.length; bi++) {
-                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-                    if (bi > 0) blp.leftMargin = dp(5);
-                    row2Btns[bi].setLayoutParams(blp);
-                    row2Btns[bi].setGravity(Gravity.CENTER);
-                    row2Btns[bi].setSingleLine(true);
-                    row2Btns[bi].setPadding(dp(4), 0, dp(4), 0);
-                    row2Btns[bi].setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-                    dsRow2.addView(row2Btns[bi]);
+                if (!visRow2.isEmpty()) {
+                    LinearLayout dsRow2 = new LinearLayout(this);
+                    dsRow2.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+                    r2lp.topMargin = dp(8);
+                    dsRow2.setLayoutParams(r2lp);
+
+                    for (int bi = 0; bi < visRow2.size(); bi++) {
+                        TextView btn = visRow2.get(bi);
+                        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                        if (bi > 0) blp.leftMargin = dp(5);
+                        btn.setLayoutParams(blp);
+                        btn.setGravity(Gravity.CENTER);
+                        btn.setSingleLine(true);
+                        btn.setPadding(dp(4), 0, dp(4), 0);
+                        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                        dsRow2.addView(btn);
+                    }
+                    rootLayout.addView(dsRow2);
                 }
-                rootLayout.addView(dsRow2);
             }
         } else if (!isPort) {
             // Classic Horizontal Top Bar:
