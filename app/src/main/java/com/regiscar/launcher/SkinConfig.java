@@ -119,7 +119,7 @@ public class SkinConfig {
 
     public static String getSkinDisplayName(String skinId) {
         if (SKIN_PIONEER_DOLPHIN.equals(skinId)) return "Pioneer Golfinho 1999";
-        if (SKIN_GARAGEM_VIVA.equals(skinId)) return "Garagem Viva (Skin 3)";
+        if (SKIN_GARAGEM_VIVA.equals(skinId)) return "Skin Garagem";
         return "Clássica REGISCAR";
     }
 

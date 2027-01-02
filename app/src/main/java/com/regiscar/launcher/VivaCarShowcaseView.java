@@ -35,7 +35,7 @@ public class VivaCarShowcaseView extends View {
 
     private int paintColor = 0; // 0 = original
     private boolean rebaixado = false;
-    private int lightMode = VivaCarConfig.LIGHT_LOW;
+    private int lightMode = VivaCarConfig.LIGHT_OFF;
 
     // Normalized light positions on the bitmap (0..1)
     private float hlLeftX = 0.135f, hlLeftY = 0.56f;
@@ -139,15 +139,13 @@ public class VivaCarShowcaseView extends View {
     }
 
     public void setRebaixado(boolean lowered) {
-        if (this.rebaixado == lowered) return;
-        this.rebaixado = lowered;
-        invalidate();
+        // Always keep original factory ride height in Skin Garagem
+        this.rebaixado = false;
     }
 
     public void setLightMode(int mode) {
-        if (this.lightMode == mode) return;
-        this.lightMode = mode;
-        invalidate();
+        // Headlight/fog-light overlays disabled in Skin Garagem
+        this.lightMode = VivaCarConfig.LIGHT_OFF;
     }
 
     private void rebuildTintedMaskIfNeeded() {

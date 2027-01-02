@@ -606,7 +606,7 @@ public class ConfigActivity extends Activity {
         outer.addView(tTitle);
 
         TextView tSub = new TextView(this);
-        tSub.setText("Escolha o carro, o estilo (Original ou Rebaixado), a cor da lataria e teste os faróis + milha. É assim que ele aparece na tela principal da Garagem Viva.");
+        tSub.setText("Escolha o carro e a cor da lataria. É assim que ele aparece na tela principal da Skin Garagem.");
         tSub.setTextColor(Color.parseColor("#94A3B8"));
         tSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         tSub.setPadding(0, 0, 0, dp(12));
@@ -652,9 +652,7 @@ public class ConfigActivity extends Activity {
         nameCol.addView(tvPrevName);
 
         final TextView tvPrevStyle = new TextView(this);
-        tvPrevStyle.setText((VivaCarConfig.isRebaixado(this) ? "Rebaixado" : "Original")
-                + " • " + VivaCarConfig.getActiveColorLabel(this)
-                + " • " + VivaCarConfig.getLightModeLabel(VivaCarConfig.getLightMode(this)));
+        tvPrevStyle.setText("Cor: " + VivaCarConfig.getActiveColorLabel(this));
         tvPrevStyle.setTextColor(Color.parseColor("#94A3B8"));
         tvPrevStyle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         nameCol.addView(tvPrevStyle);
@@ -674,12 +672,12 @@ public class ConfigActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
         showcase.setCarModel(activeCar, cloudMgr, carCatalog);
         showcase.setPaintColor(VivaCarConfig.getActivePaintColor(this));
-        showcase.setRebaixado(VivaCarConfig.isRebaixado(this));
-        showcase.setLightMode(VivaCarConfig.getLightMode(this));
+        showcase.setRebaixado(false);
+        showcase.setLightMode(VivaCarConfig.LIGHT_OFF);
         previewBox.addView(showcase);
         leftCol.addView(previewBox);
 
-        // Preview Action Buttons (FAROL + VER NA GARAGEM VIVA)
+        // Preview Action Button (VER NA SKIN GARAGEM)
         LinearLayout prevBtns = new LinearLayout(this);
         prevBtns.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
@@ -687,41 +685,21 @@ public class ConfigActivity extends Activity {
         pbLp.topMargin = dp(10);
         prevBtns.setLayoutParams(pbLp);
 
-        final Button bFarol = makeBtn("💡 FAROL: " + VivaCarConfig.getLightModeLabel(VivaCarConfig.getLightMode(this)).toUpperCase(Locale.ROOT),
-                Color.parseColor("#111A2E"), Color.parseColor("#E0F2FE"));
-        bFarol.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        bFarol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        View.OnClickListener cycleLightAction = new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                int next = VivaCarConfig.cycleLightMode(ConfigActivity.this);
-                showcase.setLightMode(next);
-                bFarol.setText("💡 FAROL: " + VivaCarConfig.getLightModeLabel(next).toUpperCase(Locale.ROOT));
-                tvPrevStyle.setText((VivaCarConfig.isRebaixado(ConfigActivity.this) ? "Rebaixado" : "Original")
-                        + " • " + VivaCarConfig.getActiveColorLabel(ConfigActivity.this)
-                        + " • " + VivaCarConfig.getLightModeLabel(next));
-            }
-        };
-        bFarol.setOnClickListener(cycleLightAction);
-        showcase.setOnClickListener(cycleLightAction);
-        prevBtns.addView(bFarol);
-
         final boolean allowSkin3Card = SkinConfig.canUseSkin3(this);
-        Button bUseViva = makeBtn(allowSkin3Card ? "✨ VER NA GARAGEM VIVA" : "🔒 GARAGEM VIVA (TESTER)",
+        Button bUseViva = makeBtn(allowSkin3Card ? "✨ VER NA SKIN GARAGEM" : "🔒 SKIN GARAGEM (TESTER)",
                 allowSkin3Card ? Color.parseColor("#1D4ED8") : Color.parseColor("#1E293B"),
                 allowSkin3Card ? Color.WHITE : Color.parseColor("#94A3B8"));
-        bUseViva.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        LinearLayout.LayoutParams uvLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        uvLp.leftMargin = dp(8);
-        bUseViva.setLayoutParams(uvLp);
+        bUseViva.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        bUseViva.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         bUseViva.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (!SkinConfig.canUseSkin3(ConfigActivity.this)) {
-                    Toast.makeText(ConfigActivity.this, "A Skin 3 (Garagem Viva) está liberada apenas para contas Testadores Beta.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(ConfigActivity.this, "A Skin Garagem está liberada apenas para contas Testadores Beta.", Toast.LENGTH_LONG).show();
                     return;
                 }
                 SkinConfig.setActiveSkin(ConfigActivity.this, SkinConfig.SKIN_GARAGEM_VIVA);
                 driverProfileManager.saveCurrentStateToActiveProfile();
-                Toast.makeText(ConfigActivity.this, "Garagem Viva ativada com seu carro personalizado!", Toast.LENGTH_SHORT).show();
+                Toast.makeText(ConfigActivity.this, "Skin Garagem ativada com seu carro personalizado!", Toast.LENGTH_SHORT).show();
                 finish();
             }
         });
@@ -816,74 +794,9 @@ public class ConfigActivity extends Activity {
         carPickRow.addView(bTrocar);
         rightCol.addView(carPickRow);
 
-        // 2 ESTILO (ORIGINAL | REBAIXADO)
-        TextView t2 = new TextView(this);
-        t2.setText("2  ESTILO");
-        t2.setTextColor(Color.parseColor("#94A3B8"));
-        t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        t2.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        rightCol.addView(t2);
-
-        LinearLayout styleRow = new LinearLayout(this);
-        styleRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        stLp.topMargin = dp(6);
-        stLp.bottomMargin = dp(12);
-        styleRow.setLayoutParams(stLp);
-
-        final boolean isReb = VivaCarConfig.isRebaixado(this);
-        final Button bOrig = new Button(this);
-        bOrig.setText("ORIGINAL");
-        bOrig.setAllCaps(false);
-        bOrig.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        bOrig.setTypeface(null, Typeface.BOLD);
-        bOrig.setTextColor(Color.WHITE);
-        bOrig.setBackground(makeRounded(
-                !isReb ? Color.parseColor("#2A1219") : Color.parseColor("#111827"),
-                !isReb ? Color.parseColor("#EF4444") : Color.parseColor("#283548"), 10, !isReb ? 2 : 1));
-        bOrig.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-
-        final Button bReb = new Button(this);
-        bReb.setText("REBAIXADO");
-        bReb.setAllCaps(false);
-        bReb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        bReb.setTypeface(null, Typeface.BOLD);
-        bReb.setTextColor(Color.WHITE);
-        bReb.setBackground(makeRounded(
-                isReb ? Color.parseColor("#2A1219") : Color.parseColor("#111827"),
-                isReb ? Color.parseColor("#EF4444") : Color.parseColor("#283548"), 10, isReb ? 2 : 1));
-        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        rbLp.leftMargin = dp(8);
-        bReb.setLayoutParams(rbLp);
-
-        bOrig.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                VivaCarConfig.setStyle(ConfigActivity.this, VivaCarConfig.STYLE_ORIGINAL);
-                showcase.setRebaixado(false);
-                bOrig.setBackground(makeRounded(Color.parseColor("#2A1219"), Color.parseColor("#EF4444"), 10, 2));
-                bReb.setBackground(makeRounded(Color.parseColor("#111827"), Color.parseColor("#283548"), 10, 1));
-                tvPrevStyle.setText("Original • " + VivaCarConfig.getActiveColorLabel(ConfigActivity.this)
-                        + " • " + VivaCarConfig.getLightModeLabel(VivaCarConfig.getLightMode(ConfigActivity.this)));
-            }
-        });
-        bReb.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                VivaCarConfig.setStyle(ConfigActivity.this, VivaCarConfig.STYLE_REBAIXADO);
-                showcase.setRebaixado(true);
-                bReb.setBackground(makeRounded(Color.parseColor("#2A1219"), Color.parseColor("#EF4444"), 10, 2));
-                bOrig.setBackground(makeRounded(Color.parseColor("#111827"), Color.parseColor("#283548"), 10, 1));
-                tvPrevStyle.setText("Rebaixado • " + VivaCarConfig.getActiveColorLabel(ConfigActivity.this)
-                        + " • " + VivaCarConfig.getLightModeLabel(VivaCarConfig.getLightMode(ConfigActivity.this)));
-            }
-        });
-        styleRow.addView(bOrig);
-        styleRow.addView(bReb);
-        rightCol.addView(styleRow);
-
-        // 3 COR DA LATARIA (2 rows x 7 glossy circular swatches)
+        // 2 COR DA LATARIA (2 rows x 7 glossy circular swatches)
         TextView t3 = new TextView(this);
-        t3.setText("3  COR DA LATARIA");
+        t3.setText("2  COR DA LATARIA");
         t3.setTextColor(Color.parseColor("#94A3B8"));
         t3.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         t3.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
@@ -943,9 +856,7 @@ public class ConfigActivity extends Activity {
                         VivaCarConfig.setColorId(ConfigActivity.this, opt.id);
                         showcase.setPaintColor(VivaCarConfig.getActivePaintColor(ConfigActivity.this));
                         tvColorLabel.setText("Cor: " + opt.label);
-                        tvPrevStyle.setText((VivaCarConfig.isRebaixado(ConfigActivity.this) ? "Rebaixado" : "Original")
-                                + " • " + opt.label
-                                + " • " + VivaCarConfig.getLightModeLabel(VivaCarConfig.getLightMode(ConfigActivity.this)));
+                        tvPrevStyle.setText("Cor: " + opt.label);
                         selectTab(TAB_GARAGE);
                     }
                 });
@@ -1011,8 +922,7 @@ public class ConfigActivity extends Activity {
                         VivaCarConfig.setCustomColor(ConfigActivity.this, c);
                         showcase.setPaintColor(c);
                         tvColorLabel.setText("Cor: Personalizada");
-                        tvPrevStyle.setText((VivaCarConfig.isRebaixado(ConfigActivity.this) ? "Rebaixado" : "Original")
-                                + " • Personalizada • " + VivaCarConfig.getLightModeLabel(VivaCarConfig.getLightMode(ConfigActivity.this)));
+                        tvPrevStyle.setText("Cor: Personalizada");
                         selectTab(TAB_GARAGE);
                     }
                 })
@@ -3404,8 +3314,8 @@ public class ConfigActivity extends Activity {
         boolean isViva = canSkin3 && SkinConfig.SKIN_GARAGEM_VIVA.equals(activeSkin);
         Button bViva = makeBtn(
                 canSkin3
-                        ? ((isViva ? "✓ " : "") + "✨ Garagem Viva\nEstúdio • OBD2 & FIPE")
-                        : "🔒 Garagem Viva\nExclusivo Testadores",
+                        ? ((isViva ? "✓ " : "") + "✨ Skin Garagem\nEstúdio • OBD2 & FIPE")
+                        : "🔒 Skin Garagem\nExclusivo Testadores",
                 isViva ? Color.parseColor("#FF2E93") : (canSkin3 ? Color.parseColor("#1D1036") : Color.parseColor("#161B26")),
                 isViva ? Color.WHITE : (canSkin3 ? Color.parseColor("#E9D5FF") : Color.parseColor("#64748B")));
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
@@ -3414,12 +3324,12 @@ public class ConfigActivity extends Activity {
         bViva.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (!SkinConfig.canUseSkin3(ConfigActivity.this)) {
-                    Toast.makeText(ConfigActivity.this, "A Skin 3 (Garagem Viva) está liberada apenas para contas Testadores Beta.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(ConfigActivity.this, "A Skin Garagem está liberada apenas para contas Testadores Beta.", Toast.LENGTH_LONG).show();
                     return;
                 }
                 SkinConfig.setActiveSkin(ConfigActivity.this, SkinConfig.SKIN_GARAGEM_VIVA);
                 driverProfileManager.saveCurrentStateToActiveProfile();
-                Toast.makeText(ConfigActivity.this, "Skin 3 — Garagem Viva salva no perfil! Volte à Home!", Toast.LENGTH_SHORT).show();
+                Toast.makeText(ConfigActivity.this, "Skin Garagem salva no perfil! Volte à Home!", Toast.LENGTH_SHORT).show();
                 selectTab(TAB_DRIVER_PROFILE);
             }
         });
@@ -3429,7 +3339,7 @@ public class ConfigActivity extends Activity {
         if (canSkin3) {
             final boolean showVivaTel = SkinConfig.isVivaShowTelemetry(this);
             Button bVivaTel = makeBtn(
-                    (showVivaTel ? "✓ " : "○ ") + "Skin 3 (Garagem Viva): Exibir Velocidade e Consumo do Bordo à Esquerda — "
+                    (showVivaTel ? "✓ " : "○ ") + "Skin Garagem: Exibir Velocidade e Consumo do Bordo à Esquerda — "
                             + (showVivaTel ? "ATIVADO" : "DESATIVADO"),
                     showVivaTel ? Color.parseColor("#0D2B3E") : Color.parseColor("#161B26"),
                     showVivaTel ? Color.parseColor("#7DD3FC") : Color.parseColor("#94A3B8"));
@@ -3442,7 +3352,7 @@ public class ConfigActivity extends Activity {
                     boolean next = !SkinConfig.isVivaShowTelemetry(ConfigActivity.this);
                     SkinConfig.setVivaShowTelemetry(ConfigActivity.this, next);
                     Toast.makeText(ConfigActivity.this,
-                            next ? "Velocidade e Consumo ativados na Skin 3!" : "Velocidade e Consumo ocultados na Skin 3!",
+                            next ? "Velocidade e Consumo ativados na Skin Garagem!" : "Velocidade e Consumo ocultados na Skin Garagem!",
                             Toast.LENGTH_SHORT).show();
                     selectTab(TAB_DRIVER_PROFILE);
                 }

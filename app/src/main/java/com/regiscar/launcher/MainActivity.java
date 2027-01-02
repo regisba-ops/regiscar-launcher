@@ -2293,11 +2293,11 @@ public class MainActivity extends Activity {
         vivaCarView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         vivaCarView.setCarModel(activeCar, cloudGarageManager, carCatalog);
         vivaCarView.setPaintColor(VivaCarConfig.getActivePaintColor(this));
-        vivaCarView.setRebaixado(VivaCarConfig.isRebaixado(this));
-        vivaCarView.setLightMode(VivaCarConfig.getLightMode(this));
+        vivaCarView.setRebaixado(false);
+        vivaCarView.setLightMode(VivaCarConfig.LIGHT_OFF);
         carWrap.addView(vivaCarView);
 
-        String carTitle = activeCar != null ? activeCar.name : "Garagem REGISCAR";
+        String carTitle = activeCar != null ? activeCar.name : "Skin Garagem";
         String fipeTxt = "";
         if (activeCar != null && cloudGarageManager != null) {
             CloudGarageManager.CloudCar cc = cloudGarageManager.findCarById(activeCar.id);
@@ -2312,37 +2312,15 @@ public class MainActivity extends Activity {
         capLp.topMargin = dp(2);
         capRow.setLayoutParams(capLp);
 
-        final TextView tvLightPill = makeVivaTopPill(
-                "💡 " + VivaCarConfig.getLightModeLabel(VivaCarConfig.getLightMode(this)),
-                Color.parseColor("#88111E36"), Color.parseColor("#4438BDF8"), Color.parseColor("#BAE6FD"));
-        View.OnClickListener toggleLights = new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                int next = VivaCarConfig.cycleLightMode(MainActivity.this);
-                if (vivaCarView != null) vivaCarView.setLightMode(next);
-                tvLightPill.setText("💡 " + VivaCarConfig.getLightModeLabel(next));
-                Toast.makeText(MainActivity.this, "Iluminação: " + VivaCarConfig.getLightModeLabel(next), Toast.LENGTH_SHORT).show();
-            }
+        View.OnClickListener openGarageClick = new View.OnClickListener() {
+            @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_GARAGE); }
         };
-        vivaCarView.setOnClickListener(toggleLights);
-        vivaCarView.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) {
-                openConfigScreen(ConfigActivity.TAB_GARAGE);
-                return true;
-            }
-        });
-        tvLightPill.setOnClickListener(toggleLights);
-        capRow.addView(tvLightPill);
+        vivaCarView.setOnClickListener(openGarageClick);
 
         TextView tvMontePill = makeVivaTopPill(
                 "🎨 " + carTitle + fipeTxt + " • Montar Carro",
                 Color.parseColor("#88111E36"), Color.parseColor("#3394A3B8"), Color.parseColor("#E2E8F0"));
-        LinearLayout.LayoutParams mpLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mpLp.leftMargin = dp(8);
-        tvMontePill.setLayoutParams(mpLp);
-        tvMontePill.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openConfigScreen(ConfigActivity.TAB_GARAGE); }
-        });
+        tvMontePill.setOnClickListener(openGarageClick);
         capRow.addView(tvMontePill);
         carWrap.addView(capRow);
         stage.addView(carWrap);
