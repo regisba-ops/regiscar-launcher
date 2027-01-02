@@ -27,6 +27,8 @@ import java.util.concurrent.Executors;
  */
 public class VivaCarAssetManager {
     private static final String BASE_URL =
+            "https://github.com/regisba-ops/regiscar-garagem/releases/download/v1.0.0/";
+    private static final String FALLBACK_URL =
             "https://github.com/regisba-ops/regiscar-launcher/releases/download/viva-cars-v1/";
 
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
@@ -133,9 +135,14 @@ public class VivaCarAssetManager {
                 try {
                     File dir = getCacheDir(appCtx);
                     boolean ok = downloadFile(BASE_URL + "viva_" + slug + "_photo.png", new File(dir, "viva_" + slug + "_photo.png"));
+                    if (!ok) ok = downloadFile(FALLBACK_URL + "viva_" + slug + "_photo.png", new File(dir, "viva_" + slug + "_photo.png"));
                     if (ok) {
-                        downloadFile(BASE_URL + "viva_" + slug + "_wheels.png", new File(dir, "viva_" + slug + "_wheels.png"));
-                        downloadFile(BASE_URL + "viva_" + slug + "_mask.png", new File(dir, "viva_" + slug + "_mask.png"));
+                        if (!downloadFile(BASE_URL + "viva_" + slug + "_wheels.png", new File(dir, "viva_" + slug + "_wheels.png"))) {
+                            downloadFile(FALLBACK_URL + "viva_" + slug + "_wheels.png", new File(dir, "viva_" + slug + "_wheels.png"));
+                        }
+                        if (!downloadFile(BASE_URL + "viva_" + slug + "_mask.png", new File(dir, "viva_" + slug + "_mask.png"))) {
+                            downloadFile(FALLBACK_URL + "viva_" + slug + "_mask.png", new File(dir, "viva_" + slug + "_mask.png"));
+                        }
                         if (listener != null) {
                             MAIN.post(new Runnable() { @Override public void run() { listener.onReady(slug); } });
                         }

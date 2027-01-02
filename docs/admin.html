@@ -361,6 +361,7 @@
                 <option value="cam360">RegisCar 360°</option>
                 <option value="fone">RegisCar Fone</option>
                 <option value="boot">RegisCar Boot (Resgate de Tema)</option>
+                <option value="garagem">🚗 RegisCar Garagem (Acervo 3/4 Beta)</option>
               </select>
               <button class="btn sm primary" onclick="loadAdminReleases()">↻ Atualizar Lista</button>
             </div>
@@ -661,7 +662,8 @@
       player: 'regisba-ops/regiscar-player',
       cam360: 'regisba-ops/regiscar-360',
       fone: 'regisba-ops/regiscar-fone',
-      boot: 'regisba-ops/regiscar-boot'
+      boot: 'regisba-ops/regiscar-boot',
+      garagem: 'regisba-ops/regiscar-garagem'
     };
     let releaseControlCache = {};
 
@@ -680,8 +682,11 @@
         ]);
         releaseControlCache[appId] = (ctrlSnap && ctrlSnap.val()) ? ctrlSnap.val() : {};
         betaFeedbackCache[appId] = (fbSnap && fbSnap.val()) ? fbSnap.val() : {};
-        const rels = await ghRes.json();
-        if (!Array.isArray(rels) || !rels.length) {
+        const rawRels = await ghRes.json();
+        const rels = Array.isArray(rawRels)
+          ? rawRels.filter(r => r && r.tag_name !== 'viva-cars-v1' && r.tag_name !== 'media-assets')
+          : [];
+        if (!rels.length) {
           box.innerHTML = '<p class="muted">Nenhuma versão encontrada para este app.</p>';
           return;
         }

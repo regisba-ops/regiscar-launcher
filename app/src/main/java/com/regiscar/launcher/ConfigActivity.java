@@ -8164,6 +8164,13 @@ public class ConfigActivity extends Activity {
                             .setPositiveButton("Desinstalar Agora", new DialogInterface.OnClickListener() {
                                 @Override public void onClick(DialogInterface d, int w) {
                                     try { stopService(new Intent(ConfigActivity.this, FloatingNavBarService.class)); } catch (Throwable ignored) {}
+                                    try { getPackageManager().clearPackagePreferredActivities(getPackageName()); } catch (Throwable ignored) {}
+                                    try {
+                                        HeadUnitPlatformDetector.PlatformInfo p = HeadUnitPlatformDetector.detect(ConfigActivity.this);
+                                        if (HeadUnitPlatformDetector.ID_NWD.equals(p.id)) {
+                                            HeadUnitPlatformDetector.applyNwdDefaultLauncherProp(HeadUnitPlatformDetector.NWD_FACTORY_LAUNCHER_PKG);
+                                        }
+                                    } catch (Throwable ignored) {}
                                     try {
                                         Intent del = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + getPackageName()));
                                         del.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

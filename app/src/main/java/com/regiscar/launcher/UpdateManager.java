@@ -67,9 +67,12 @@ public class UpdateManager {
     public static final AppTarget TARGET_BOOT = new AppTarget(
             "boot", "RegisCar Boot", "com.regiscar.boot",
             "regisba-ops/regiscar-boot", "/sdcard/RegisCar/");
+    public static final AppTarget TARGET_GARAGEM = new AppTarget(
+            "garagem", "RegisCar Garagem", "com.regiscar.garagem",
+            "regisba-ops/regiscar-garagem", "/sdcard/RegisCar/viva_cars/");
 
     public static final AppTarget[] ALL_TARGETS = new AppTarget[]{
-            TARGET_LAUNCHER, TARGET_RADIO, TARGET_PLAYER, TARGET_CAM360, TARGET_FONE, TARGET_BOOT
+            TARGET_LAUNCHER, TARGET_RADIO, TARGET_PLAYER, TARGET_CAM360, TARGET_FONE, TARGET_BOOT, TARGET_GARAGEM
     };
 
     public static class ReleaseInfo {
